@@ -1,8 +1,10 @@
-/* Web demo ("KABUZEN") vs the real, login-protected app.
-   - Android/iOS app (Capacitor shell) and the installed home-screen PWA keep the normal login.
-   - A plain browser tab opens the no-login demo with a fictional dataset served in the browser.
-   - "?login=1" lets an authorised user reach the real sign-in from a browser tab (remembered on
-     that device); "?demo=1" goes back to the demo. */
+/* Demo web ("KABUZEN") vs aplikasi asli yang memakai login.
+   - Aplikasi Android/iOS (Capacitor) dan PWA yang dipasang di layar utama tetap memakai login.
+   - Tab browser biasa membuka demo tanpa login. Data demo (fiktif) disimpan bersama di database
+     DEMO lewat proxy /api/demo (lihat demo/data.ts); bila proxy tidak tersedia, tab beralih ke
+     mesin lokal di memori browser.
+   - "?login=1" membuka sign-in asli dari tab browser (diingat di perangkat itu); "?demo=1" kembali
+     ke demo. "?demo=local" juga kembali ke demo dan memaksa mesin lokal (untuk pengujian). */
 
 const FORCE_LOGIN_KEY = "alnav-force-login";
 
@@ -14,16 +16,16 @@ function detect(): boolean {
   try {
     const q = new URLSearchParams(window.location.search);
     if (q.get("login") === "1") localStorage.setItem(FORCE_LOGIN_KEY, "1");
-    if (q.get("demo") === "1") localStorage.removeItem(FORCE_LOGIN_KEY);
+    if (q.get("demo") === "1" || q.get("demo") === "local") localStorage.removeItem(FORCE_LOGIN_KEY);
     if (localStorage.getItem(FORCE_LOGIN_KEY) === "1") return false;
   } catch { /* storage blocked: stay in demo */ }
   return true;
 }
 
-/** True only in a browser tab of the web app (never on the server, never in the native app or installed PWA). */
+/** True hanya di tab browser aplikasi web (tidak pernah di server, aplikasi native, atau PWA terpasang). */
 export const IS_WEB_DEMO = detect();
 
-/** Leave the demo and open the real sign-in on this device. */
+/** Keluar dari demo dan buka sign-in asli di perangkat ini. */
 export function openRealSignIn() {
   try { localStorage.setItem(FORCE_LOGIN_KEY, "1"); } catch { /* ignore */ }
   window.location.href = "/?login=1";

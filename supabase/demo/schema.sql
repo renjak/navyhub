@@ -584,6 +584,8 @@ CREATE INDEX phst_commander_reviews_reviewed_by_idx ON public.phst_commander_rev
 
 -- ===================== objek khusus demo =====================
 -- Sentinel: proxy memeriksa GET demo_meta?select=is_demo&limit=1 = [{"is_demo":true}] sebelum meneruskan.
+-- Barisnya baru ditulis oleh seed.sql setelah data terisi, sehingga database yang setengah jadi
+-- terbaca "offline" oleh proxy (pengunjung memakai mesin cadangan di browser).
 CREATE TABLE public.demo_meta (
   id smallint DEFAULT 1 NOT NULL,
   is_demo boolean DEFAULT true NOT NULL,
@@ -593,7 +595,6 @@ CREATE TABLE public.demo_meta (
   CONSTRAINT demo_meta_single_row CHECK ((id = 1)),
   CONSTRAINT demo_meta_is_demo CHECK (is_demo)
 );
-INSERT INTO public.demo_meta (id, is_demo) VALUES (1, true) ON CONFLICT (id) DO NOTHING;
 
 -- Templat untuk demo_ensure_today() (diisi oleh seed.sql dari src/app/demo/dataset.ts).
 CREATE TABLE private.demo_duty_roster (

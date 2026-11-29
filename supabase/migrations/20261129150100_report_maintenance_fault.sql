@@ -23,9 +23,10 @@
 --   22023  Uraian kerusakan terlalu panjang (maks. 4000 karakter).
 --   22023  Prioritas tidak dikenal (gunakan rendah, sedang, atau tinggi).
 --   22023  Tanggal laporan tidak boleh melewati hari ini (WIB).
---   P0002  Aset tidak ditemukan pada unit ini.
+--   22023  Aset tidak ditemukan pada unit ini.
 --   22023  Kode bagian 3D tidak valid.
 --   22023  Kategori aset harus SEWACO atau PLATFORM.
+-- (PostgREST HTTP status: 42501 -> 403, or 401 without a session; 22023 -> 400.)
 --
 -- Rollback: drop function if exists public.report_maintenance_fault(text, text, uuid, text, text, text, text, date);
 
@@ -98,7 +99,7 @@ begin
     where a.id = p_asset_id and a.unit_id = v_actor.unit_id
     for update;
     if v_asset.id is null then
-      raise exception 'Aset tidak ditemukan pada unit ini.' using errcode = 'P0002';
+      raise exception 'Aset tidak ditemukan pada unit ini.' using errcode = '22023';
     end if;
   elsif v_code is not null then
     if v_code !~ '^3D-[A-Z0-9][A-Z0-9_-]{0,39}$' then

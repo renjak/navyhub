@@ -19,12 +19,13 @@
 --   42501  Komandan Randu memerlukan akun yang sedang masuk.
 --   42501  Komandan Randu hanya dapat dicatat atas nama akun sendiri.
 --   42501  Hanya Komandan atau Admin yang dapat melakukan Komandan Randu.
---   P0002  Logbook PHST tidak ditemukan pada unit ini.
+--   22023  Logbook PHST tidak ditemukan pada unit ini.
 --   23505  Logbook tanggal ini sudah di-Randu Komandan.
 --   23514  Ceklis belum lengkap: masih ada item yang belum ditandai.
 --   23514  Catatan Komandan maksimal 2000 karakter.
 --   42501  Komandan Randu bersifat final dan tidak dapat diubah atau dihapus.
---   55000  Logbook tanggal ini sudah di-Randu Komandan; ceklis tidak dapat diubah.   (phst_checklist_items)
+--   P0001  Logbook tanggal ini sudah di-Randu Komandan; ceklis tidak dapat diubah.   (phst_checklist_items)
+-- (PostgREST HTTP status: 42501 -> 403, or 401 without a session; 23505 -> 409; 22023/23514/P0001 -> 400.)
 --
 -- Note: a PHST re-import (upsert of Section C rows) for a date that has already been reviewed is
 -- refused by the checklist lock as well; the import UI should skip or report such dates.
@@ -91,7 +92,7 @@ begin
   where o.id = new.daily_order_id and o.unit_id = v_actor.unit_id
   for update;
   if v_order.id is null or v_order.unit_id is distinct from coalesce(new.unit_id, v_order.unit_id) then
-    raise exception 'Logbook PHST tidak ditemukan pada unit ini.' using errcode = 'P0002';
+    raise exception 'Logbook PHST tidak ditemukan pada unit ini.' using errcode = '22023';
   end if;
   new.unit_id := v_order.unit_id;
 
@@ -156,7 +157,7 @@ begin
   perform 1 from public.phst_daily_orders o where o.id = any(v_order_ids) order by o.id for key share;
 
   if exists (select 1 from public.phst_commander_reviews r where r.daily_order_id = any(v_order_ids)) then
-    raise exception 'Logbook tanggal ini sudah di-Randu Komandan; ceklis tidak dapat diubah.' using errcode = '55000';
+    raise exception 'Logbook tanggal ini sudah di-Randu Komandan; ceklis tidak dapat diubah.' using errcode = 'P0001';
   end if;
 
   if tg_op = 'DELETE' then

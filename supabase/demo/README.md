@@ -1,0 +1,127 @@
+# Database demo ALNAV DMS (web demo KABUZEN)
+
+File di folder ini membangun database **demo** bersama untuk web demo (P12). Isinya fiktif dan
+diberi tanda "(demo)". **Jangan pernah dijalankan di database produksi.**
+
+| | Proyek Supabase |
+|---|---|
+| Demo (target folder ini) | `rjuldxmnfljslehxzsom` — "ALNAV DMS" |
+| Produksi (DILARANG) | `unrczmuesfcelqeesrnp` |
+
+Setiap file SQL diawali blok penjaga yang berhenti bila menemukan objek khas produksi
+(`private.vessel_gps_ingest_config`, `public.ingest_vessel_gps`, `public.admin_set_profile_role`)
+atau unit selain unit demo. Folder ini sengaja **tidak** berada di `supabase/migrations/`
+(folder itu mencerminkan produksi).
+
+## Isi folder
+
+| File | Fungsi |
+|---|---|
+| `schema.sql` | Tipe, tabel, CHECK/UNIQUE, FK antartabel dan indeks yang sama dengan produksi; tabel P1 `phst_commander_reviews`; tabel penanda `demo_meta`; templat `private.demo_*`; RLS aktif di semua tabel tanpa policy; hak `anon`/`authenticated` dicabut. Dijalankan sekali pada proyek kosong. |
+| `functions.sql` | Helper, trigger bisnis (saldo stok, sinkron kelas stok, identitas Perwira Jaga, persetujuan laporan jaga, audit), trigger P1 (Randu dan kunci ceklis), batas 5000 baris, RPC (`personnel_directory`, `admin_update_account`, `report_maintenance_fault`), fungsi demo (`demo_invite_user`, `demo_manage_user`, `demo_ensure_today`, `demo_reset`) dan hak eksekusi. Dapat dijalankan ulang (hanya `create or replace`). |
+| `seed.sql` | **Dibuat otomatis** oleh `gen-seed.ts` dari `src/app/demo/dataset.ts`. Mengisi templat, membuat `private.demo_seed()`, lalu mengisi data hanya bila database masih kosong, dan terakhir menulis baris sentinel `demo_meta`. Jangan diedit manual. |
+| `gen-seed.ts` | Generator seed (Node 22+). Memeriksa nama kolom terhadap `schema.sql`, id bagian 3D terhadap `src/app/vessel3d/data.ts`, dan konsistensi saldo stok sebelum menulis `seed.sql`. |
+| `verify.sql` | Uji izin/tolak (semua di dalam `BEGIN … ROLLBACK`). |
+
+## Menerapkan ke proyek demo yang masih kosong
+
+Urutan wajib: `schema.sql` → `functions.sql` → `seed.sql`.
+
+- SQL editor Supabase (proyek **rjuldxmnfljslehxzsom**): tempel dan jalankan tiap file berurutan.
+- atau Supabase MCP `apply_migration` dengan `project_id: "rjuldxmnfljslehxzsom"` (selalu tulis
+  `project_id` secara eksplisit). Pesan konfirmasi untuk perintah destruktif bisa muncul karena
+  isi fungsi `demo_reset`/`demo_manage_user` memuat `truncate`/`delete`; di tingkat atas file
+  tidak ada perintah destruktif.
+- atau `psql "<koneksi demo>" -v ON_ERROR_STOP=1 -f supabase/demo/<file>.sql`.
+
+Baris sentinel `demo_meta` baru ditulis di akhir `seed.sql`, sehingga database yang belum selesai
+diisi terbaca **offline** oleh proxy dan pengunjung otomatis memakai mesin cadangan di browser.
+Tetap disarankan: isi `DEMO_SUPABASE_URL`/`DEMO_SUPABASE_SERVICE_ROLE_KEY` di Vercel **setelah**
+ketiga file berhasil dan `verify.sql` lulus.
+
+## Membuat ulang seed setelah mengubah dataset
+
+```bash
+node --experimental-strip-types supabase/demo/gen-seed.ts
+```
+
+Peringatan Node `MODULE_TYPELESS_PACKAGE_JSON` boleh diabaikan. Setelah itu jalankan `seed.sql`
+baru (templat diperbarui, data lama tidak disentuh) lalu `select public.demo_reset();` bila data
+ingin diganti dengan isi baru.
+
+## Reset data demo
+
+Dari **SQL editor** proyek demo (sebagai pemilik `postgres`):
+
+```sql
+select public.demo_reset();
+```
+
+Mengosongkan semua tabel demo (TRUNCATE), mengisi ulang dari `private.demo_seed()` dengan
+tanggal relatif terhadap hari ini (WIB), lalu memanggil `demo_ensure_today()`. Fungsi ini tidak
+diberikan ke peran API mana pun (`anon`, `authenticated`, `service_role` ditolak), jadi tidak bisa
+dipanggil lewat proxy dan tidak ada tombol reset publik.
+
+## Harian: `demo_ensure_today()`
+
+Dipanggil oleh proxy server (paling sering sekali per 10 menit per instance, sebelum permintaan ke
+tabel `phst_*`). Idempoten dan aman dipanggil bersamaan (advisory lock). Bila belum ada:
+order PHST hari ini (WIB) + 12 butir Bagian C (`pending`) + log A/B/C/D/F, papan Jaga Laut hari
+ini, serah terima Perwira Jaga hari ini, dan laporan jaga kemarin berstatus `draft` (meniru job
+produksi 08.00 WIB). Mengembalikan `{date, daily_order_id, created, report_created}`.
+
+## Model akses
+
+- RLS aktif di **semua** tabel `public` tanpa policy; `anon`/`authenticated` tidak punya hak tabel
+  maupun eksekusi fungsi. Linter Supabase akan menampilkan INFO "RLS Enabled No Policy" untuk
+  setiap tabel: itu disengaja.
+- Hanya `service_role` (proxy `/api/demo/[...path]`, kunci di server) yang membaca/menulis:
+  `SELECT, INSERT, UPDATE, DELETE` (tanpa `TRUNCATE`).
+- Schema `private` tidak dapat dipakai peran API; fungsi `public` yang SECURITY DEFINER memakai
+  `search_path = ''`.
+- Tidak ada tabel `vessel_gps_positions`: posisi kapal demo tetap dari `/api/demo-position`
+  (produksi, read-only) dan simulasi tidak pernah disimpan sebagai telemetri.
+
+### Tabel (schema `public`)
+
+`units`, `departments`, `profiles`, `personnel`, `inventory_items`, `stock_movements`,
+`maintenance_assets`, `maintenance_records`, `phst_daily_orders`, `phst_checklist_items`,
+`phst_commander_reviews`, `activity_logs`, `sea_watch_rotations`, `daily_watch_assignments`,
+`daily_watch_reports`, `checklists`, `checklist_items`, `checklist_runs`, `checklist_responses`,
+`phst_templates`, `phst_schedule_items`, `phst_execution_records`, `phst_verifications`,
+`audit_logs`, `demo_meta`.
+
+### RPC yang dapat dieksekusi `service_role`
+
+| Fungsi | Tanda tangan | Hasil |
+|---|---|---|
+| `personnel_directory` | `()` | tabel seperti produksi (termasuk `has_nrp`) |
+| `admin_update_account` | `(p_profile_id uuid, p_role text, p_department_code text, p_is_department_head boolean, p_stock_classes text[], p_is_active boolean)` | `void`; menolak KABUZEN dan akun `admin` |
+| `report_maintenance_fault` | `(p_issue text, p_priority text = 'sedang', p_asset_id uuid = null, p_part_code text = null, p_part_name text = null, p_category text = null, p_location text = null, p_report_date date = null)` | `uuid` laporan baru |
+| `demo_invite_user` | `(p jsonb)` | `{success, profile, message}` atau `{success:false, error}` (email tidak disimpan) |
+| `demo_manage_user` | `(p_profile_id uuid, p_action text)` | `{success, result: deleted/disabled/restored, message?}` atau `{success:false, error}` |
+| `demo_ensure_today` | `()` | `jsonb` |
+
+## Perbedaan khusus demo dibanding produksi
+
+- Tanpa FK ke `auth.users`; `profiles.id` default `gen_random_uuid()`.
+- Helper `private.current_*` dan semua trigger memakai **KABUZEN** (`DEMO_USER_ID`, admin) dan
+  `DEMO_UNIT_ID` bila `auth.uid()` kosong (panggilan `service_role`).
+- Persetujuan laporan jaga (`approval_text = 'APPROVED'`): admin juga boleh (produksi: hanya
+  commander), karena setiap pengunjung adalah KABUZEN yang boleh memakai tampilan Komandan.
+  Pesan galat diterjemahkan ke Bahasa Indonesia.
+- P1 `phst_commander_reviews` dan P11 `report_maintenance_fault` memakai nama trigger, kode galat dan
+  pesan yang sama dengan migrasi produksi `20261129150000_phst_commander_reviews.sql` dan
+  `20261129150100_report_maintenance_fault.sql`; bedanya hanya identitas: bila `auth.uid()` kosong,
+  peninjau/pelapor = KABUZEN dan unit = `DEMO_UNIT_ID`. Tanpa policy RLS (akses hanya `service_role`).
+- Batas 5000 baris per tabel yang dapat ditulis (galat `P0001` → HTTP 400 "Batas data demo tercapai …");
+  `audit_logs` dipangkas otomatis ke 5000 baris terbaru.
+- `demo_manage_user` tidak pernah menghapus permanen akun bawaan demo (id `6440d3a0-0000-4000-8000-…`);
+  akun tersebut hanya dinonaktifkan dan bisa dipulihkan.
+
+## Konstanta
+
+```
+DEMO_UNIT_ID = 6440d3a0-0000-4000-8000-000000000644
+DEMO_USER_ID = 6440d3a0-0000-4000-8000-0000000000a1   (profil "KABUZEN", role admin)
+```

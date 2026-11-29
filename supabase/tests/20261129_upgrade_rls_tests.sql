@@ -33,12 +33,13 @@ set local statement_timeout = '120s';
 --   42501  Komandan Randu memerlukan akun yang sedang masuk.
 --   42501  Komandan Randu hanya dapat dicatat atas nama akun sendiri.
 --   42501  Hanya Komandan atau Admin yang dapat melakukan Komandan Randu.
---   P0002  Logbook PHST tidak ditemukan pada unit ini.
+--   22023  Logbook PHST tidak ditemukan pada unit ini.
 --   23505  Logbook tanggal ini sudah di-Randu Komandan.
 --   23514  Ceklis belum lengkap: masih ada item yang belum ditandai.
 --   23514  Catatan Komandan maksimal 2000 karakter.
 --   42501  Komandan Randu bersifat final dan tidak dapat diubah atau dihapus.
---   55000  Logbook tanggal ini sudah di-Randu Komandan; ceklis tidak dapat diubah.   (phst_checklist_items)
+--   P0001  Logbook tanggal ini sudah di-Randu Komandan; ceklis tidak dapat diubah.   (phst_checklist_items)
+-- (PostgREST HTTP status: 42501 -> 403, or 401 without a session; 23505 -> 409; 22023/23514/P0001 -> 400.)
 --
 -- Note: a PHST re-import (upsert of Section C rows) for a date that has already been reviewed is
 -- refused by the checklist lock as well; the import UI should skip or report such dates.
@@ -105,7 +106,7 @@ begin
   where o.id = new.daily_order_id and o.unit_id = v_actor.unit_id
   for update;
   if v_order.id is null or v_order.unit_id is distinct from coalesce(new.unit_id, v_order.unit_id) then
-    raise exception 'Logbook PHST tidak ditemukan pada unit ini.' using errcode = 'P0002';
+    raise exception 'Logbook PHST tidak ditemukan pada unit ini.' using errcode = '22023';
   end if;
   new.unit_id := v_order.unit_id;
 
@@ -170,7 +171,7 @@ begin
   perform 1 from public.phst_daily_orders o where o.id = any(v_order_ids) order by o.id for key share;
 
   if exists (select 1 from public.phst_commander_reviews r where r.daily_order_id = any(v_order_ids)) then
-    raise exception 'Logbook tanggal ini sudah di-Randu Komandan; ceklis tidak dapat diubah.' using errcode = '55000';
+    raise exception 'Logbook tanggal ini sudah di-Randu Komandan; ceklis tidak dapat diubah.' using errcode = 'P0001';
   end if;
 
   if tg_op = 'DELETE' then
@@ -250,9 +251,10 @@ grant select, insert on table public.phst_commander_reviews to authenticated;
 --   22023  Uraian kerusakan terlalu panjang (maks. 4000 karakter).
 --   22023  Prioritas tidak dikenal (gunakan rendah, sedang, atau tinggi).
 --   22023  Tanggal laporan tidak boleh melewati hari ini (WIB).
---   P0002  Aset tidak ditemukan pada unit ini.
+--   22023  Aset tidak ditemukan pada unit ini.
 --   22023  Kode bagian 3D tidak valid.
 --   22023  Kategori aset harus SEWACO atau PLATFORM.
+-- (PostgREST HTTP status: 42501 -> 403, or 401 without a session; 22023 -> 400.)
 --
 -- Rollback: drop function if exists public.report_maintenance_fault(text, text, uuid, text, text, text, text, date);
 
@@ -325,7 +327,7 @@ begin
     where a.id = p_asset_id and a.unit_id = v_actor.unit_id
     for update;
     if v_asset.id is null then
-      raise exception 'Aset tidak ditemukan pada unit ini.' using errcode = 'P0002';
+      raise exception 'Aset tidak ditemukan pada unit ini.' using errcode = '22023';
     end if;
   elsif v_code is not null then
     if v_code !~ '^3D-[A-Z0-9][A-Z0-9_-]{0,39}$' then
@@ -400,8 +402,8 @@ create temp table t_results (
 );
 
 -- Runs p_sql as p_role ('authenticated' with JWT sub = p_uid, 'anon', or 'owner' = migration role
--- without JWT) and records PASS/FAIL. p_expect: 'ok' | 'rows=N' | 'error' (+ optional message part).
-create function pg_temp.t_run(p_case text, p_role text, p_uid uuid, p_sql text, p_expect text, p_msg text default null)
+-- without JWT) and records PASS/FAIL. p_expect: 'ok' | 'rows=N' | 'error' (+ optional message part and SQLSTATE).
+create function pg_temp.t_run(p_case text, p_role text, p_uid uuid, p_sql text, p_expect text, p_msg text default null, p_code text default null)
 returns void
 language plpgsql
 as $f$
@@ -432,11 +434,11 @@ begin
   v_pass := case
     when p_expect = 'ok' then v_ok
     when p_expect like 'rows=%' then v_ok and v_rows = substr(p_expect, 6)::bigint
-    when p_expect = 'error' then (not v_ok) and (p_msg is null or v_err ilike '%' || p_msg || '%')
+    when p_expect = 'error' then (not v_ok) and (p_msg is null or v_err ilike '%' || p_msg || '%') and (p_code is null or v_state = p_code)
     else false
   end;
   insert into pg_temp.t_results (case_name, expected, outcome, pass, detail)
-  values (p_case, p_expect || coalesce(' [' || p_msg || ']', ''),
+  values (p_case, p_expect || coalesce(' ' || p_code, '') || coalesce(' [' || p_msg || ']', ''),
           case when v_ok then 'ok rows=' || v_rows else 'error ' || v_state end,
           v_pass, v_err);
 end;
@@ -515,7 +517,7 @@ insert into public.maintenance_assets (id, unit_id, asset_code, asset_name, cate
 -- =====================================================================================
 select pg_temp.t_run('P1-01 officer insert review refused', 'authenticated', '7e570000-0000-4000-8000-0000000a0003',
   $q$insert into public.phst_commander_reviews (unit_id, daily_order_id, reviewed_by) values ('7e570000-0000-4000-8000-00000000aaaa', '7e570000-0000-4000-8000-000000d00a05', '7e570000-0000-4000-8000-0000000a0003')$q$,
-  'error', 'Hanya Komandan atau Admin');
+  'error', 'Hanya Komandan atau Admin', '42501');
 select pg_temp.t_run('P1-02 operator insert review refused', 'authenticated', '7e570000-0000-4000-8000-0000000a0004',
   $q$insert into public.phst_commander_reviews (unit_id, daily_order_id, reviewed_by) values ('7e570000-0000-4000-8000-00000000aaaa', '7e570000-0000-4000-8000-000000d00a05', '7e570000-0000-4000-8000-0000000a0004')$q$,
   'error', 'Hanya Komandan atau Admin');
@@ -527,31 +529,31 @@ select pg_temp.t_run('P1-04 inactive commander insert review refused', 'authenti
   'error', 'Hanya Komandan atau Admin');
 select pg_temp.t_run('P1-05 anon insert review refused', 'anon', null,
   $q$insert into public.phst_commander_reviews (unit_id, daily_order_id, reviewed_by) values ('7e570000-0000-4000-8000-00000000aaaa', '7e570000-0000-4000-8000-000000d00a05', '7e570000-0000-4000-8000-0000000a0002')$q$,
-  'error', 'permission denied');
+  'error', 'permission denied', '42501');
 select pg_temp.t_run('P1-06 owner session without signed-in user refused', 'owner', null,
   $q$insert into public.phst_commander_reviews (unit_id, daily_order_id, reviewed_by) values ('7e570000-0000-4000-8000-00000000aaaa', '7e570000-0000-4000-8000-000000d00a05', '7e570000-0000-4000-8000-0000000a0002')$q$,
   'error', 'memerlukan akun yang sedang masuk');
 select pg_temp.t_run('P1-07 commander: incomplete day (pending item) refused', 'authenticated', '7e570000-0000-4000-8000-0000000a0002',
   $q$insert into public.phst_commander_reviews (unit_id, daily_order_id, reviewed_by) values ('7e570000-0000-4000-8000-00000000aaaa', '7e570000-0000-4000-8000-000000d00a03', '7e570000-0000-4000-8000-0000000a0002')$q$,
-  'error', 'Ceklis belum lengkap: masih ada item yang belum ditandai.');
+  'error', 'Ceklis belum lengkap: masih ada item yang belum ditandai.', '23514');
 select pg_temp.t_run('P1-08 commander: day without Section C items refused', 'authenticated', '7e570000-0000-4000-8000-0000000a0002',
   $q$insert into public.phst_commander_reviews (unit_id, daily_order_id, reviewed_by) values ('7e570000-0000-4000-8000-00000000aaaa', '7e570000-0000-4000-8000-000000d00a04', '7e570000-0000-4000-8000-0000000a0002')$q$,
   'error', 'Ceklis belum lengkap');
 select pg_temp.t_run('P1-09 commander: reviewed_by of another account refused', 'authenticated', '7e570000-0000-4000-8000-0000000a0002',
   $q$insert into public.phst_commander_reviews (unit_id, daily_order_id, reviewed_by) values ('7e570000-0000-4000-8000-00000000aaaa', '7e570000-0000-4000-8000-000000d00a05', '7e570000-0000-4000-8000-0000000a0001')$q$,
-  'error', 'atas nama akun sendiri');
+  'error', 'atas nama akun sendiri', '42501');
 select pg_temp.t_run('P1-10 commander A: other unit order with other unit_id refused', 'authenticated', '7e570000-0000-4000-8000-0000000a0002',
   $q$insert into public.phst_commander_reviews (unit_id, daily_order_id, reviewed_by) values ('7e570000-0000-4000-8000-00000000bbbb', '7e570000-0000-4000-8000-000000d00b01', '7e570000-0000-4000-8000-0000000a0002')$q$,
-  'error', 'tidak ditemukan pada unit ini');
+  'error', 'tidak ditemukan pada unit ini', '22023');
 select pg_temp.t_run('P1-11 commander A: other unit order with own unit_id refused', 'authenticated', '7e570000-0000-4000-8000-0000000a0002',
   $q$insert into public.phst_commander_reviews (unit_id, daily_order_id, reviewed_by) values ('7e570000-0000-4000-8000-00000000aaaa', '7e570000-0000-4000-8000-000000d00b01', '7e570000-0000-4000-8000-0000000a0002')$q$,
-  'error', 'tidak ditemukan pada unit ini');
+  'error', 'tidak ditemukan pada unit ini', '22023');
 select pg_temp.t_run('P1-12 commander B: unit A order refused (cross-unit insert)', 'authenticated', '7e570000-0000-4000-8000-0000000b0002',
   $q$insert into public.phst_commander_reviews (unit_id, daily_order_id, reviewed_by) values ('7e570000-0000-4000-8000-00000000aaaa', '7e570000-0000-4000-8000-000000d00a05', '7e570000-0000-4000-8000-0000000b0002')$q$,
-  'error', 'tidak ditemukan pada unit ini');
+  'error', 'tidak ditemukan pada unit ini', '22023');
 select pg_temp.t_run('P1-13 commander: note longer than 2000 characters refused', 'authenticated', '7e570000-0000-4000-8000-0000000a0002',
   $q$insert into public.phst_commander_reviews (unit_id, daily_order_id, reviewed_by, commander_note) values ('7e570000-0000-4000-8000-00000000aaaa', '7e570000-0000-4000-8000-000000d00a05', '7e570000-0000-4000-8000-0000000a0002', repeat('x', 2001))$q$,
-  'error', 'maksimal 2000');
+  'error', 'maksimal 2000', '23514');
 
 -- =====================================================================================
 -- P1 INSERT allow paths
@@ -567,7 +569,7 @@ select pg_temp.t_check('P1-15 review row: duty_date from order, reviewer snapsho
      from public.phst_commander_reviews r where r.daily_order_id = '7e570000-0000-4000-8000-000000d00a01'));
 select pg_temp.t_run('P1-16 commander: second review of the same day refused', 'authenticated', '7e570000-0000-4000-8000-0000000a0002',
   $q$insert into public.phst_commander_reviews (unit_id, daily_order_id, reviewed_by) values ('7e570000-0000-4000-8000-00000000aaaa', '7e570000-0000-4000-8000-000000d00a01', '7e570000-0000-4000-8000-0000000a0002')$q$,
-  'error', 'sudah di-Randu Komandan');
+  'error', 'sudah di-Randu Komandan', '23505');
 select pg_temp.t_run('P1-17 admin: complete day allowed (reviewed_by omitted -> auth.uid())', 'authenticated', '7e570000-0000-4000-8000-0000000a0001',
   $q$insert into public.phst_commander_reviews (unit_id, daily_order_id) values ('7e570000-0000-4000-8000-00000000aaaa', '7e570000-0000-4000-8000-000000d00a02')$q$,
   'rows=1');
@@ -617,7 +619,7 @@ select pg_temp.t_run('P1-32 owner/service session delete review refused by trigg
 -- =====================================================================================
 select pg_temp.t_run('P1-33 operator update item of reviewed day refused', 'authenticated', '7e570000-0000-4000-8000-0000000a0004',
   $q$update public.phst_checklist_items set result = 'completed' where daily_order_id = '7e570000-0000-4000-8000-000000d00a01' and sequence_no = 2$q$,
-  'error', 'sudah di-Randu Komandan; ceklis tidak dapat diubah');
+  'error', 'sudah di-Randu Komandan; ceklis tidak dapat diubah', 'P0001');
 select pg_temp.t_run('P1-34 officer update item of reviewed day refused', 'authenticated', '7e570000-0000-4000-8000-0000000a0003',
   $q$update public.phst_checklist_items set result = 'pending' where daily_order_id = '7e570000-0000-4000-8000-000000d00a01' and sequence_no = 1$q$,
   'error', 'ceklis tidak dapat diubah');
@@ -663,7 +665,7 @@ select pg_temp.t_run('P1-47 commander reviews the day once every item is marked 
   'rows=1');
 select pg_temp.t_run('P1-48 that day is now locked for the operator', 'authenticated', '7e570000-0000-4000-8000-0000000a0004',
   $q$update public.phst_checklist_items set result = 'completed' where daily_order_id = '7e570000-0000-4000-8000-000000d00a03' and sequence_no = 2$q$,
-  'error', 'ceklis tidak dapat diubah');
+  'error', 'ceklis tidak dapat diubah', 'P0001');
 select pg_temp.t_run('P1-49 commander B cannot update unit A items: 0 rows (RLS)', 'authenticated', '7e570000-0000-4000-8000-0000000b0002',
   $q$update public.phst_checklist_items set result = 'completed' where daily_order_id = '7e570000-0000-4000-8000-000000d00a05'$q$, 'rows=0');
 select pg_temp.t_run('P1-50 admin deletes unreviewed empty order (allowed)', 'authenticated', '7e570000-0000-4000-8000-0000000a0001',
@@ -730,17 +732,17 @@ select pg_temp.t_check('P11-16 generic record stored with asset_id null, status 
   (select count(*) = 1 from public.maintenance_records r where r.unit_id = '7e570000-0000-4000-8000-00000000aaaa' and r.asset_id is null
       and r.issue_description = 'Keluhan umum tanpa aset (uji)' and r.status = 'reported'));
 select pg_temp.t_run('P11-17 viewer refused', 'authenticated', '7e570000-0000-4000-8000-0000000a0005',
-  $q$select public.report_maintenance_fault('Uji viewer', 'sedang', '7e570000-0000-4000-8000-000000e00a01')$q$, 'error', 'tidak berwenang');
+  $q$select public.report_maintenance_fault('Uji viewer', 'sedang', '7e570000-0000-4000-8000-000000e00a01')$q$, 'error', 'tidak berwenang', '42501');
 select pg_temp.t_run('P11-18 inactive profile refused', 'authenticated', '7e570000-0000-4000-8000-0000000a0006',
   $q$select public.report_maintenance_fault('Uji nonaktif', 'sedang', '7e570000-0000-4000-8000-000000e00a01')$q$, 'error', 'tidak berwenang');
 select pg_temp.t_run('P11-19 operator A: asset of unit B refused', 'authenticated', '7e570000-0000-4000-8000-0000000a0004',
-  $q$select public.report_maintenance_fault('Uji lintas unit', 'tinggi', '7e570000-0000-4000-8000-000000e00b01')$q$, 'error', 'Aset tidak ditemukan pada unit ini');
+  $q$select public.report_maintenance_fault('Uji lintas unit', 'tinggi', '7e570000-0000-4000-8000-000000e00b01')$q$, 'error', 'Aset tidak ditemukan pada unit ini', '22023');
 select pg_temp.t_run('P11-20 anon refused (no EXECUTE)', 'anon', null,
-  $q$select public.report_maintenance_fault('Uji anon', 'sedang', '7e570000-0000-4000-8000-000000e00a01')$q$, 'error', 'permission denied');
+  $q$select public.report_maintenance_fault('Uji anon', 'sedang', '7e570000-0000-4000-8000-000000e00a01')$q$, 'error', 'permission denied', '42501');
 select pg_temp.t_run('P11-21 owner session without signed-in user refused', 'owner', null,
   $q$select public.report_maintenance_fault('Uji tanpa sesi', 'sedang', '7e570000-0000-4000-8000-000000e00a01')$q$, 'error', 'Sesi tidak valid');
 select pg_temp.t_run('P11-22 unknown priority refused', 'authenticated', '7e570000-0000-4000-8000-0000000a0004',
-  $q$select public.report_maintenance_fault('Uji prioritas', 'darurat', '7e570000-0000-4000-8000-000000e00a01')$q$, 'error', 'Prioritas tidak dikenal');
+  $q$select public.report_maintenance_fault('Uji prioritas', 'darurat', '7e570000-0000-4000-8000-000000e00a01')$q$, 'error', 'Prioritas tidak dikenal', '22023');
 select pg_temp.t_run('P11-23 part code without 3D- prefix refused', 'authenticated', '7e570000-0000-4000-8000-0000000a0004',
   $q$select public.report_maintenance_fault(p_issue => 'Uji kode', p_part_code => 'GUN', p_category => 'SEWACO')$q$, 'error', 'Kode bagian 3D tidak valid');
 select pg_temp.t_run('P11-24 new part code without category refused', 'authenticated', '7e570000-0000-4000-8000-0000000a0004',

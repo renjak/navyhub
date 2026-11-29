@@ -1,236 +1,728 @@
-/* KABUZEN web demo: a fictional dataset and a tiny in-browser stand-in for the Supabase REST API.
-   Every person, item, fault and order here is invented (NRPs are "DEMO-…"). Nothing is sent to
-   the production database: reads and writes stay in this browser tab's memory. The only real value
-   is the vessel position, fetched from /api/demo-position (latest fix only, no other data). */
+/* Demo web KABUZEN — transport supabase-js untuk mode demo di browser.
+   Mode "online" (normal): /rest/v1/* dan /functions/v1/* diteruskan ke proxy same-origin
+   /api/demo/<path yang sama>, yang menyimpan ke database DEMO bersama (proyek Supabase demo,
+   bukan produksi; semua pengunjung melihat data yang sama). Data demo seluruhnya fiktif.
+   Tetap lokal di browser: sesi login KABUZEN (/auth/v1/*), penyimpanan dokumen (ditolak) dan
+   posisi kapal (vessel_gps_positions → /api/demo-position: posisi nyata terakhir, hanya-baca;
+   simulasi tidak pernah disimpan sebagai telemetri).
+   Mode "offline": bila proxy menjawab "x-alnav-demo: offline" atau jaringan gagal, tab ini
+   beralih ke mesin lokal di memori (dibangun dari buildDemoDataset) sampai halaman dimuat ulang.
+   Penulisan yang gagal karena jaringan/timeout TIDAK diulang secara lokal (504), karena mungkin
+   sudah tersimpan di server. "?demo=local" memaksa mode offline (untuk pengujian). */
+import { buildDemoDataset, demoTemplates, wibDateKey, DEMO_UNIT_ID, DEMO_USER_ID, type DemoRow } from "./dataset";
 
-type Row = Record<string, any>;
-const UNIT = "d3m0d3m0-0000-4000-8000-000000000644";
-export const DEMO_USER_ID = "d3m0d3m0-0000-4000-8000-0000000000a1";
+export { DEMO_UNIT_ID, DEMO_USER_ID };
 
-const wib = (d: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta" }).format(d);
-const NOW = Date.now(), iso = (ms: number) => new Date(ms).toISOString();
-const day = (n: number) => wib(new Date(NOW - n * 864e5));
-const TODAY = day(0);
-let seq = 1; const id = (p: string) => `${p}-${(seq++).toString().padStart(4, "0")}`;
-let seed = 644; const rnd = () => (seed = (seed * 9301 + 49297) % 233280) / 233280;
-const pick = <T,>(a: T[]) => a[Math.floor(rnd() * a.length)];
+type Row = DemoRow;
+const UNIT = DEMO_UNIT_ID;
+const DAY = 864e5;
+const iso = (ms: number) => new Date(ms).toISOString();
+const todayKey = () => wibDateKey(Date.now());
 
-/* ---------- accounts (Administration) ---------- */
-const ALL = ["I", "III", "IV", "V", "VIII", "IX"];
-const me = { id: DEMO_USER_ID, full_name: "KABUZEN", rank_title: "", unit_id: UNIT, role: "admin", is_active: true, department_code: null, is_department_head: false, can_access_class_v: true, stock_classes: ALL, email: "kabuzen@demo.alnav", created_at: iso(NOW - 90 * 864e5) };
-const accounts: Row[] = [me,
-  { id: id("acc"), full_name: "Arif Wicaksono", rank_title: "Mayor Laut (P)", role: "commander", department_code: null, is_department_head: false, stock_classes: ALL, can_access_class_v: true },
-  { id: id("acc"), full_name: "Dimas Saputra", rank_title: "Lettu Laut (P)", role: "officer", department_code: "OPS", is_department_head: true, stock_classes: ["I", "III", "IV", "V"], can_access_class_v: true },
-  { id: id("acc"), full_name: "Rizky Hidayat", rank_title: "Letda Laut (T)", role: "officer", department_code: "SIN", is_department_head: true, stock_classes: ["I", "III", "IX"], can_access_class_v: false },
-  { id: id("acc"), full_name: "Yoga Prasetyo", rank_title: "Letda Laut (E)", role: "officer", department_code: "EKA", is_department_head: true, stock_classes: ["I", "IV", "IX"], can_access_class_v: false },
-  { id: id("acc"), full_name: "Bagus Santoso", rank_title: "Serka Ttu", role: "operator", department_code: "LOG", is_department_head: false, stock_classes: ["I", "III", "IV", "VIII"], can_access_class_v: false },
-  { id: id("acc"), full_name: "Fajar Nugroho", rank_title: "Kopda Ekl", role: "viewer", department_code: "EKA", is_department_head: false, stock_classes: ["I"], can_access_class_v: false },
-].map(a => ({ unit_id: UNIT, is_active: true, email: `${String(a.full_name).split(" ")[0].toLowerCase()}@demo.alnav`, created_at: iso(NOW - 60 * 864e5), ...a }));
+/** Teks spanduk demo (dipakai page.tsx sesuai status). */
+export const DEMO_BANNER_TEXT = {
+  online: "Data demo — jangan masukkan data asli.",
+  offline: "Demo offline — perubahan hanya tersimpan sementara di browser ini.",
+} as const;
 
-/* ---------- personnel (fictional crew of 39) ---------- */
-const FIRST = ["Andi", "Budi", "Cahyo", "Dedi", "Eko", "Fikri", "Galih", "Hendra", "Irfan", "Joko", "Kurnia", "Lukman", "Made", "Nanda", "Oki", "Putu", "Rahmat", "Sigit", "Taufik", "Wahyu", "Yusuf", "Zainal", "Agus", "Bayu", "Dwi", "Ferry", "Gilang", "Hari", "Ilham", "Krisna"];
-const LAST = ["Pratama", "Saputra", "Wibowo", "Kurniawan", "Setiawan", "Siregar", "Lubis", "Nugraha", "Ramadhan", "Hakim", "Permana", "Gunawan", "Susanto", "Purnomo", "Firmansyah", "Simanjuntak", "Tanjung", "Harahap"];
-const ROLES: [string, string, string][] = [
-  ["Mayor Laut (P)", "Komandan", "OPS"], ["Kapten Laut (P)", "Perwira Pelaksana", "OPS"], ["Lettu Laut (P)", "Kadep Operasi", "OPS"], ["Letda Laut (T)", "Kadep Mesin", "SIN"],
-  ["Letda Laut (E)", "Kadep Elektronika", "EKA"], ["Letda Laut (S)", "Kadep Logistik", "LOG"], ["Peltu Mes", "Bintara Mesin", "SIN"], ["Pelda Nav", "Bintara Navigasi", "OPS"],
-  ["Serma Ekl", "Bintara Elektronika", "EKA"], ["Serka Ttu", "Bintara Logistik", "LOG"], ["Serka Mes", "Juru Mesin", "SIN"], ["Sertu Ekl", "Juru Radar", "EKA"],
-  ["Sertu Bah", "Juru Mudi", "OPS"], ["Serda Mes", "Juru Mesin", "SIN"], ["Serda Kom", "Juru Komunikasi", "EKA"], ["Serda Ang", "Juru Tembak", "OPS"],
-  ["Kopka Mes", "Juru Motor", "SIN"], ["Kopka Bah", "Juru Bahari", "OPS"], ["Kopda Ekl", "Juru Listrik", "EKA"], ["Kopda Ttu", "Juru Masak", "LOG"],
-  ["Koptu Bah", "Juru Mudi", "OPS"], ["Koptu Mes", "Juru Mesin", "SIN"], ["Kopda Kes", "Juru Kesehatan", "LOG"], ["Klk Bah", "Juru Bahari", "OPS"],
-  ["Klk Mes", "Juru Motor", "SIN"], ["Kls Ekl", "Juru Listrik", "EKA"], ["Kld Bah", "Juru Bahari", "OPS"], ["Kld Mes", "Juru Mesin", "SIN"],
-  ["Klk Ang", "Juru Tembak", "OPS"], ["Kls Kom", "Juru Komunikasi", "EKA"], ["Kld Ttu", "Juru Masak", "LOG"], ["Kls Bah", "Juru Mudi", "OPS"],
-  ["Klk Mes", "Juru Motor", "SIN"], ["Kld Ekl", "Juru Radar", "EKA"], ["Kls Ttu", "Juru Logistik", "LOG"], ["Kld Bah", "Juru Bahari", "OPS"],
-  ["Klk Ang", "Juru Senjata", "OPS"], ["Kls Mes", "Juru Mesin", "SIN"], ["Kld Kom", "Juru Komunikasi", "EKA"]];
-const personnel: Row[] = ROLES.map(([rank, pos, dep], i) => ({ id: id("per"), unit_id: UNIT, roster_period: TODAY, sequence_no: i + 1,
-  full_name: `${FIRST[i % FIRST.length]} ${LAST[(i * 7) % LAST.length]}`, rank_title: rank, position: pos, department_code: dep,
-  nrp: `DEMO-${String(10400 + i * 13)}`, has_nrp: true, created_at: iso(NOW - 120 * 864e5), updated_at: iso(NOW - 3 * 864e5) }));
-
-/* ---------- stock ---------- */
-const INV: [string, string, string, string, number, string, number?][] = [
-  ["III", "BBM", "HSD (solar)", "LOG", 12850, "Liter", 20000], ["I", "Air Tawar", "Air tawar", "LOG", 5620, "Liter", 8000],
-  ["III", "BBM", "Oli mesin SAE 40", "SIN", 420, "Liter"], ["III", "BBM", "Bensin skoci penyelamat", "OPS", 180, "Liter"],
-  ["I", "Class I · Subsistence", "Beras", "LOG", 640, "Kg"], ["I", "Class I · Subsistence", "Air mineral kemasan", "LOG", 96, "Dus"], ["I", "Class I · Subsistence", "Lauk kaleng", "LOG", 210, "Kaleng"],
-  ["IV", "Class IV · Damage Control", "Selang pemadam 2,5 in", "OPS", 6, "Unit"], ["IV", "Class IV · Damage Control", "APAR CO2 5 kg", "OPS", 14, "Unit"], ["IV", "Class IV · Damage Control", "Kayu ganjal & baji", "OPS", 40, "Batang"],
-  ["V", "Class V · Ammunition", "Munisi latihan kaliber kecil (demo)", "OPS", 2400, "Butir"], ["V", "Class V · Ammunition", "Suar isyarat (demo)", "OPS", 24, "Buah"],
-  ["VIII", "Class VIII · Medical Stores", "Kotak P3K", "LOG", 4, "Unit"], ["VIII", "Class VIII · Medical Stores", "Tandu lipat", "LOG", 2, "Unit"], ["VIII", "Class VIII · Medical Stores", "Obat luka & perban", "LOG", 30, "Paket"],
-  ["IX", "Class IX · Spare Parts", "Filter oli mesin utama", "SIN", 8, "Unit"], ["IX", "Class IX · Spare Parts", "Impeller pompa pendingin", "SIN", 3, "Unit"], ["IX", "Class IX · Spare Parts", "Lampu navigasi LED", "EKA", 6, "Unit"], ["IX", "Class IX · Spare Parts", "Fuse 10 A", "EKA", 50, "Buah"]];
-const inventory: Row[] = INV.map(([cls, cat, name, dep, qty, uom, cap], i) => ({ id: id("inv"), unit_id: UNIT, item_code: `${cls}-${String(i + 1).padStart(2, "0")}`, item_name: name, category: cat,
-  supply_class: cls, department_code: dep, capacity_liters: cap ?? null, stock_ready: qty, stock_unready: i % 7 === 3 ? 1 : 0, minimum_stock: Math.round(qty * 0.25),
-  unit_of_measure: uom, is_active: true, created_at: iso(NOW - 80 * 864e5), updated_at: iso(NOW - (i % 5) * 864e5) }));
-const movements: Row[] = [];
-for (let d = 0; d < 14; d++) {
-  const it = inventory[d % inventory.length], out = d % 3 !== 0;
-  movements.push({ id: id("mov"), unit_id: UNIT, item_id: it.id, movement_type: out ? "outbound" : "inbound", quantity: Math.max(1, Math.round(Number(it.stock_ready) * (out ? 0.05 : 0.12))),
-    movement_date: day(d), condition_status: "not_applicable", movement_purpose: out ? "Pemakaian harian" : "Pengisian di dermaga", reference_no: `DEMO/${String(100 + d)}`,
-    notes: out ? "Pemakaian rutin (demo)" : "Penerimaan logistik (demo)", recorded_by: DEMO_USER_ID, created_at: iso(NOW - d * 864e5 - 3600e3) });
+/* =====================================================================================
+   Status backend demo
+   ===================================================================================== */
+export type DemoStatus = "online" | "offline";
+function forcedLocal(): boolean {
+  try { return typeof window !== "undefined" && new URLSearchParams(window.location.search).get("demo") === "local"; } catch { return false; }
+}
+let status: DemoStatus = forcedLocal() ? "offline" : "online";
+const listeners = new Set<(s: DemoStatus) => void>();
+/** "online" = database demo bersama lewat proxy; "offline" = mesin lokal di tab ini. */
+export function getDemoStatus(): DemoStatus { return status; }
+/** Berlangganan perubahan status (cocok untuk useSyncExternalStore). Mengembalikan fungsi berhenti. */
+export function subscribeDemoStatus(cb: (s: DemoStatus) => void): () => void {
+  listeners.add(cb);
+  return () => { listeners.delete(cb); };
+}
+function goOffline() {
+  if (status === "offline") return;
+  status = "offline";
+  listeners.forEach(f => { try { f(status); } catch { /* abaikan */ } });
 }
 
-/* ---------- maintenance ---------- */
-const ASSETS: [string, string, string, string, string][] = [
-  ["ME-1", "Mesin utama 1 (kiri)", "PLATFORM · Propulsion", "Engine room", "Baik"], ["ME-2", "Mesin utama 2 (tengah)", "PLATFORM · Propulsion", "Engine room", "Perlu perhatian"],
-  ["ME-3", "Mesin utama 3 (kanan)", "PLATFORM · Propulsion", "Engine room", "Baik"], ["GEN-1", "Generator 1", "PLATFORM · Electrical", "Generator room", "Baik"],
-  ["GEN-2", "Generator 2", "PLATFORM · Electrical", "Generator room", "Baik"], ["STR-1", "Steering gear", "PLATFORM · Hull", "Aft peak & steering gear", "Baik"],
-  ["RD-1", "Radar navigasi", "SEWACO · Sensors", "Bridge", "Perlu perhatian"], ["GYR-1", "Kompas gyro", "SEWACO · Navigation", "Bridge", "Baik"],
-  ["RAD-1", "Radio HF/VHF", "SEWACO · Communications", "Radio room", "Baik"], ["GUN-1", "Meriam haluan (demo)", "SEWACO · Weapons", "Fore deck", "Baik"],
-  ["FP-1", "Pompa pemadam", "PLATFORM · Damage control", "Engine room", "Baik"], ["AC-1", "Pendingin ruangan anjungan", "PLATFORM · Auxiliary", "Bridge", "Baik"]];
-const assets: Row[] = ASSETS.map(([c, n, cat, loc, cond]) => ({ id: id("ast"), unit_id: UNIT, asset_code: c, asset_name: n, category: cat, location_label: loc, condition_label: cond, is_active: true, created_at: iso(NOW - 200 * 864e5) }));
-const A = (code: string) => assets.find(a => a.asset_code === code)!.id;
-const maintenance: Row[] = [
-  { asset_id: A("RD-1"), report_date: day(0), issue_description: "[3D-RADAR] Navigation radar — Medium: tampilan berkedip saat jarak 12 NM (demo)", status: "reported" },
-  { asset_id: A("ME-2"), report_date: day(1), issue_description: "[3D-ME2] Main engine 2 (centre) — High: getaran tidak normal pada RPM tinggi (demo)", status: "in_progress", action_taken: "Pemeriksaan dudukan mesin" },
-  { asset_id: A("GEN-2"), report_date: day(4), issue_description: "Generator 2 — Low: kebocoran kecil pada sambungan pendingin (demo)", status: "completed", action_taken: "Klem diganti", completed_at: iso(NOW - 3 * 864e5) },
-  { asset_id: A("AC-1"), report_date: day(6), issue_description: "Pendingin anjungan — Low: hembusan lemah (demo)", status: "completed", action_taken: "Filter dibersihkan", completed_at: iso(NOW - 5 * 864e5) },
-].map((r, i) => ({ id: id("mnt"), unit_id: UNIT, reported_by: DEMO_USER_ID, action_taken: null, completed_at: null, created_at: iso(NOW - (i * 1.3 + 0.1) * 864e5), updated_at: iso(NOW - i * 864e5), ...r }));
+/* =====================================================================================
+   Penerus ke proxy /api/demo
+   ===================================================================================== */
+const PROXY_BASE = "/api/demo";
+const PASS_HEADERS = ["accept", "prefer", "content-type", "accept-profile", "content-profile"];
+const READ_TIMEOUT_MS = 12_000, WRITE_TIMEOUT_MS = 20_000;
+const MSG_TIMEOUT = "Server demo tidak merespons. Periksa kembali apakah data tersimpan sebelum mengulang.";
 
-/* ---------- PHST (Jaga Darat) ---------- */
-const C = [["05:30", "Selesai waktu istirahat malam"], ["07:00", "Apel pagi"], ["08:00", "Upacara penaikan bendera"], ["08:00", "Pemeriksaan alat teknis dan senjata"], ["10:00", "Waktu istirahat minum"], ["12:00", "Istirahat siang"], ["14:00", "Apel siang"], ["16:00", "Selesai istirahat siang"], ["18:00", "Upacara penurunan bendera"], ["19:00", "Apel divisi jaga"], ["20:00", "Penempatan penjagaan"], ["22:00", "Pembatasan lampu penerangan"]];
-const OFFICERS = ["Letda Laut (P) Dimas Saputra", "Letda Laut (T) Rizky Hidayat", "Letda Laut (E) Yoga Prasetyo", "Lettu Laut (P) Andi Pratama"];
-const orders: Row[] = [], checks: Row[] = [], logs: Row[] = [];
-for (let d = 0; d < 7; d++) {
-  const date = day(d), o = { id: id("ord"), unit_id: UNIT, activity_date: date, duty_officer: OFFICERS[d % OFFICERS.length], duty_officer_nrp: `DEMO-${10400 + d * 13}`,
-    duty_division: "Jaga Darat", duty_nco: `${pick(["Serka", "Sertu", "Serda"])} ${pick(FIRST)} ${pick(LAST)}`, duty_messenger: `Kld ${pick(FIRST)} ${pick(LAST)}`,
-    duty_attire: d % 2 ? "PDL + Baret" : "PDH + Pet", situation: "Kapal sandar di dermaga (data simulasi)", readiness_level: "Tingkat III", main_task: "Binpang / Tapkonis", source_file: `PHST-DEMO-${date}.docx`, created_at: iso(NOW - d * 864e5) };
-  orders.push(o);
-  C.forEach(([t, a], i) => { const done = d > 0 || i < 4; checks.push({ id: id("chk"), unit_id: UNIT, daily_order_id: o.id, activity_date: date, sequence_no: i + 1, scheduled_time: t + ":00", activity_text: a,
-    result: done ? (d > 0 && i === 7 ? "issue" : "completed") : "pending", execution_notes: d > 0 && i === 7 ? "Lampu tiang bendera redup (demo)" : null, checked_at: done ? iso(NOW - d * 864e5 - (12 - i) * 3600e3) : null, checked_by: done ? DEMO_USER_ID : null }); });
-  const L = (category: string, title: string, description: string, time: string | null = null) => logs.push({ id: id("log"), unit_id: UNIT, activity_date: date, activity_time: time, category, title, description, status: "recorded", created_by: DEMO_USER_ID, created_at: iso(NOW - d * 864e5 - logs.length * 1000) });
-  L("A. SITUASI", "Posisi", "Kapal sandar di dermaga (data simulasi)"); L("A. SITUASI", "Tingkat kesiagaan", "Tingkat III");
-  L("B. TUGAS POKOK", "Tugas Pokok", "Binpang / Tapkonis");
-  L("D. KHUSUS", "OPS", "Kegiatan:\n• Olahraga pagi di geladak\n• Latihan peran kebakaran"); L("D. KHUSUS", "SIN", "Kegiatan:\n• Perawatan mesin bantu\n• Pengecekan level oli");
-  L("D. KHUSUS", "EKA", "Kegiatan:\n• Uji fungsi radio VHF"); L("D. KHUSUS", "LOG", "Kegiatan:\n• Penerimaan air tawar di dermaga");
-  L("F. LAIN-LAIN", "Waspada terhadap tamu yang keluar masuk", ""); L("F. LAIN-LAIN", "Tingkatkan kewaspadaan bahaya kebakaran", "");
-  [["07:00", "Apel pagi dilaksanakan"], ["09:30", "Pengisian air tawar 1.500 L"], ["13:15", "Pemeriksaan ruang mesin"], ["19:00", "Serah terima jaga"]].forEach(([t, x]) => L("KEGIATAN", x, `${x} (demo)`, t + ":00"));
+async function forward(url: URL, method: string, headers: Headers, body: string | null, callerSignal: AbortSignal | null | undefined): Promise<Response | null> {
+  const read = method === "GET" || method === "HEAD";
+  const out = new Headers();                                   // apikey, Authorization, x-client-info tidak diteruskan
+  for (const k of PASS_HEADERS) { const v = headers.get(k); if (v) out.set(k, v); }
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), read ? READ_TIMEOUT_MS : WRITE_TIMEOUT_MS);
+  const onAbort = () => ctl.abort();
+  callerSignal?.addEventListener("abort", onAbort);
+  let res: Response;
+  try {
+    res = await fetch(PROXY_BASE + url.pathname + url.search, {
+      method, headers: out, body: read ? undefined : body ?? undefined, cache: "no-store", credentials: "same-origin", signal: ctl.signal,
+    });
+  } catch (e) {
+    if (callerSignal?.aborted) throw e;                        // dibatalkan pemanggil: perilaku fetch biasa
+    goOffline();
+    if (read) return null;                                     // baca: dijawab mesin lokal
+    return jsonRes({ code: "ALNAV504", message: MSG_TIMEOUT, details: null, hint: null }, 504);
+  } finally {
+    clearTimeout(timer);
+    callerSignal?.removeEventListener("abort", onAbort);
+  }
+  /* Server hanya mengirim "offline" bila permintaan TIDAK diteruskan → aman dijawab lokal
+     (diputuskan di sini, sebelum postgrest-js mencoba ulang 503). */
+  if (res.headers.get("x-alnav-demo") === "offline") { goOffline(); return null; }
+  return res;
 }
-const rotations: Row[] = [["PH-MH", "A"], ["PT-DH", "B"], ["SH-LM", "C"]].map(([w, dv]) => ({ id: id("rot"), unit_id: UNIT, duty_date: TODAY, watch_code: w, division: dv, set_by: accounts[2].id, updated_at: iso(NOW - 2 * 3600e3) }));
-const reports: Row[] = Array.from({ length: 6 }, (_, i) => ({ id: id("rpt"), unit_id: UNIT, duty_date: day(i + 1), status: i ? "approved" : "submitted",
-  approved_at: i ? iso(NOW - i * 864e5) : null, approved_by: i ? accounts[1].id : null, approval_text: i ? "Laporan diterima. (demo)" : null, created_by: accounts[2].id,
-  report_data: { watch_assignment: { new_watch_name: OFFICERS[(i + 1) % OFFICERS.length], new_watch_rank: "" }, activity_logs: [] }, created_at: iso(NOW - (i + 1) * 864e5) }));
-const assignments: Row[] = Array.from({ length: 7 }, (_, d) => ({ id: id("asg"), unit_id: UNIT, duty_date: day(d), duty_role: "Perwira Jaga", watch_type: "Jaga Darat", new_watch_name: OFFICERS[d % OFFICERS.length].replace(/^\S+ \S+ \(\S+\) /, ""), new_watch_rank: "Letda Laut", created_at: iso(NOW - d * 864e5) }));
 
-/* ---------- position fallback (used only when the real latest fix is unavailable) ---------- */
-const fallbackFix = { unit_id: UNIT, position_at: iso(NOW - 600e3), latitude: -6.1036, longitude: 106.8817, speed_knots: 0, course_degrees: 58, source: "demo_fallback", accuracy_m: null, satellites: null, fix_quality: "Demo position (real fix unavailable)" };
+/** fetch() pengganti yang diberikan ke supabase-js di demo web. */
+export async function demoFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+  const req = typeof Request !== "undefined" && input instanceof Request ? input : null;
+  const url = new URL(req ? req.url : String(input));
+  const method = (init?.method || req?.method || "GET").toUpperCase();
+  const headers = new Headers(init?.headers || req?.headers);
+  const bodyText = typeof init?.body === "string" ? init.body : req && method !== "GET" && method !== "HEAD" ? await req.text() : null;
+  const p = url.pathname;
+  const localOnly = p.startsWith("/auth/v1/") || p.startsWith("/storage/v1/") || /^\/rest\/v1\/vessel_gps_positions(\/|$)/.test(p);
+  if (!localOnly && status === "online" && (p.startsWith("/rest/v1/") || p.startsWith("/functions/v1/"))) {
+    const r = await forward(url, method, headers, bodyText, init?.signal ?? req?.signal);
+    if (r) return r;
+  }
+  return handleLocal(url, method, headers, bodyText);
+}
 
-const DB: Record<string, Row[]> = {
-  profiles: accounts, personnel, inventory_items: inventory, stock_movements: movements, maintenance_assets: assets, maintenance_records: maintenance,
-  phst_daily_orders: orders, phst_checklist_items: checks, activity_logs: logs, sea_watch_rotations: rotations, daily_watch_reports: reports, daily_watch_assignments: assignments,
-  vessel_gps_positions: [fallbackFix], checklists: [], checklist_items: [], checklist_runs: [], checklist_responses: [], phst_schedule_items: [], phst_execution_records: [], phst_verifications: [],
-  units: [{ id: UNIT, name: "KRI ALAMANG-644" }], departments: [],
-};
+/* =====================================================================================
+   Sesi KABUZEN (selalu lokal; JWT tidak pernah diteruskan ke proxy)
+   ===================================================================================== */
+const DEMO_EMAIL = "kabuzen@demo.alnav";
+const CREATED = iso(Date.now() - 90 * DAY);
+const b64u = (o: object) => (typeof btoa === "function" ? btoa(JSON.stringify(o)) : "").replace(/=+$/, "").replace(/\+/g, "-").replace(/\//g, "_");
+const DEMO_JWT = () => `${b64u({ alg: "HS256", typ: "JWT" })}.${b64u({ sub: DEMO_USER_ID, role: "authenticated", aud: "authenticated", exp: Math.floor(Date.now() / 1000) + 3600 * 24 * 365, email: DEMO_EMAIL })}.demo`;
+const AUTH_USER = { id: DEMO_USER_ID, aud: "authenticated", role: "authenticated", email: DEMO_EMAIL, app_metadata: { provider: "email" }, user_metadata: { full_name: "KABUZEN" }, created_at: CREATED };
 
-/* real latest fix (position fields only), refreshed every minute */
+/** Penyimpanan auth di memori yang sudah berisi sesi demo (dibaca supabase-js saat mulai). */
+export function demoAuthStorage(storageKey: string) {
+  const session = JSON.stringify({ access_token: DEMO_JWT(), refresh_token: "demo", token_type: "bearer", expires_in: 3600 * 24 * 365, expires_at: Math.floor(Date.now() / 1000) + 3600 * 24 * 365, user: AUTH_USER });
+  const mem: Record<string, string> = { [storageKey]: session };
+  return { getItem: (k: string) => mem[k] ?? null, setItem: (k: string, v: string) => { mem[k] = v; }, removeItem: (k: string) => { delete mem[k]; } };
+}
+
+/* =====================================================================================
+   Posisi kapal (lokal di kedua mode): posisi nyata terakhir dari /api/demo-position
+   ===================================================================================== */
+const fallbackFix = (): Row => ({
+  id: "6440d3a0-00ff-4000-8000-000000000001", unit_id: UNIT, position_at: iso(Date.now() - 600e3), latitude: -6.1036, longitude: 106.8817,
+  speed_knots: 0, course_degrees: 58, source: "demo_fallback", accuracy_m: null, satellites: null, fix_quality: "Posisi demo (posisi nyata tidak tersedia)",
+});
+let positions: Row[] = [fallbackFix()];
 let posLoaded = 0;
 async function refreshPosition() {
-  if (Date.now() - posLoaded < 60_000) return; posLoaded = Date.now();
+  if (Date.now() - posLoaded < 60_000) return;
+  posLoaded = Date.now();
   try {
-    const r = await fetch("/api/demo-position", { cache: "no-store" }); if (!r.ok) return;
-    const j = await r.json(); if (j && Number.isFinite(j.latitude) && Number.isFinite(j.longitude)) DB.vessel_gps_positions = [{ ...fallbackFix, ...j, unit_id: UNIT }];
-  } catch { /* keep fallback */ }
+    const r = await fetch("/api/demo-position", { cache: "no-store" });
+    if (!r.ok) return;
+    const j = await r.json();
+    if (j && Number.isFinite(j.latitude) && Number.isFinite(j.longitude)) positions = [{ ...fallbackFix(), ...j, unit_id: UNIT }];
+  } catch { /* tetap posisi cadangan */ }
 }
 
-/* ---------- PostgREST-like evaluation ---------- */
-const parseVal = (v: string): any => v === "null" ? null : v === "true" ? true : v === "false" ? false : v;
-const cmp = (a: any, b: any) => { const na = Number(a), nb = Number(b); return Number.isFinite(na) && Number.isFinite(nb) && a !== "" && b !== "" && typeof a !== "boolean" ? na - nb : String(a ?? "").localeCompare(String(b ?? "")); };
+/* =====================================================================================
+   Mesin lokal (cadangan offline) — meniru PostgREST + trigger/RPC database demo
+   ===================================================================================== */
+type Spec = { m: string; unit: boolean; upsert?: string[]; required?: string[]; optional?: string[]; strip?: string[]; stripPatch?: string[]; updatedAt?: boolean };
+/* Daftar izin & normalisasi SAMA dengan proxy (src/app/api/demo/[...path]/route.ts). */
+const TABLES: Record<string, Spec> = {
+  profiles: { m: "GH", unit: true, updatedAt: true },
+  personnel: { m: "GHPU", unit: true, updatedAt: true },
+  inventory_items: { m: "GHPU", unit: true, stripPatch: ["stock_ready", "stock_unready", "initial_quantity"], updatedAt: true },
+  stock_movements: { m: "GHP", unit: true, required: ["recorded_by"], strip: ["approved_by", "approved_at"] },
+  maintenance_assets: { m: "GHPU", unit: true, updatedAt: true },
+  maintenance_records: { m: "GHPU", unit: true, required: ["reported_by"], updatedAt: true },
+  activity_logs: { m: "GHPU", unit: true, required: ["created_by"], strip: ["verified_by", "verified_at"], updatedAt: true },
+  phst_daily_orders: { m: "GHPU", unit: true, upsert: ["unit_id,activity_date"], optional: ["created_by"], updatedAt: true },
+  phst_checklist_items: { m: "GHPU", unit: true, upsert: ["daily_order_id,sequence_no"], optional: ["checked_by"] },
+  phst_commander_reviews: { m: "GHP", unit: true, required: ["reviewed_by"] },
+  sea_watch_rotations: { m: "GHP", unit: true, upsert: ["unit_id,duty_date,watch_code"], required: ["set_by"], updatedAt: true },
+  daily_watch_reports: { m: "GHPU", unit: true, required: ["created_by"], strip: ["approved_by", "approved_at"], updatedAt: true },
+  daily_watch_assignments: { m: "GH", unit: true },
+  checklist_runs: { m: "GH", unit: true },
+  checklist_responses: { m: "GH", unit: false },
+  checklist_items: { m: "GH", unit: false },
+  checklists: { m: "GH", unit: true },
+};
+const UNIQUE: Record<string, string[][]> = {
+  inventory_items: [["unit_id", "item_code"]],
+  maintenance_assets: [["unit_id", "asset_code"]],
+  phst_daily_orders: [["unit_id", "activity_date"]],
+  phst_checklist_items: [["daily_order_id", "sequence_no"]],
+  sea_watch_rotations: [["unit_id", "duty_date", "watch_code"]],
+  daily_watch_reports: [["unit_id", "duty_date"]],
+  daily_watch_assignments: [["unit_id", "duty_date"]],
+  phst_commander_reviews: [["daily_order_id"]],
+};
+const NUMERIC = ["quantity", "stock_ready", "stock_unready", "initial_quantity", "minimum_stock", "capacity_liters", "unit_price", "sequence_no", "manufacture_year"];
+const CLASSES = ["I", "III", "IV", "V", "VIII", "IX"];
+const PURPOSE_CODES = ["PENERIMAAN", "OPS", "LAT", "DIK", "PUS", "PENYESUAIAN"];
+const CONDITIONS = ["Baik", "Perlu Perhatian", "Rusak Ringan", "Rusak Berat"];
+const SEEDED_PREFIX = "6440d3a0-0000-4000-8000-";
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+let DB: Record<string, Row[]> | null = null;
+function store(): Record<string, Row[]> {
+  if (!DB) DB = buildDemoDataset(Date.now());
+  return DB;
+}
+const rowsOf = (table: string): Row[] => { const s = store(); return (s[table] = s[table] || []); };
+function clone<T>(v: T): T { return typeof structuredClone === "function" ? structuredClone(v) : JSON.parse(JSON.stringify(v)); }
+/** Satu pernyataan = satu transaksi: bila ada galat, seluruh perubahan dibatalkan. */
+function tx<T>(fn: () => T): T {
+  const snap = clone(store());
+  try { return fn(); } catch (e) { DB = snap; throw e; }
+}
+function uuid(): string {
+  const c = globalThis.crypto;
+  if (c && typeof c.randomUUID === "function") return c.randomUUID();
+  const b = new Uint8Array(16);
+  if (c && typeof c.getRandomValues === "function") c.getRandomValues(b); else for (let i = 0; i < 16; i++) b[i] = Math.floor(Math.random() * 256);
+  b[6] = (b[6] & 0x0f) | 0x40; b[8] = (b[8] & 0x3f) | 0x80;
+  const h = Array.from(b, x => x.toString(16).padStart(2, "0")).join("");
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+}
+
+/* ---------- galat bergaya PostgREST ---------- */
+class PgErr extends Error {
+  code: string;
+  constructor(code: string, message: string) { super(message); this.code = code; }
+}
+const STATUS_BY_CODE: Record<string, number> = {
+  "23505": 409, "23503": 409, "23502": 400, "23514": 400, "22023": 400, "22P02": 400, "42501": 403, P0001: 400, P0002: 404,
+  PGRST116: 406, PGRST202: 404, PGRST205: 404, ALNAV400: 400, ALNAV405: 405,
+};
+function jsonRes(body: unknown, status = 200, extra: Record<string, string> = {}): Response {
+  return new Response(body === undefined ? null : JSON.stringify(body), { status, headers: { "content-type": "application/json; charset=utf-8", ...extra } });
+}
+const errRes = (e: PgErr) => jsonRes({ code: e.code, details: null, hint: null, message: e.message }, STATUS_BY_CODE[e.code] ?? 400);
+
+/* ---------- evaluasi filter/urutan ---------- */
+const parseVal = (v: string): unknown => v === "null" ? null : v === "true" ? true : v === "false" ? false : v;
+const DATEISH = /^\d{4}-\d{2}-\d{2}/;
+function asNum(v: unknown): number {
+  if (typeof v === "number") return v;
+  if (typeof v === "boolean") return v ? 1 : 0;
+  if (typeof v === "string" && v.trim() !== "" && /^-?\d+(\.\d+)?$/.test(v.trim())) return Number(v);
+  return NaN;
+}
+/** Urutan seperti Postgres: NULL dianggap terbesar (ASC → NULLS LAST, DESC → NULLS FIRST). */
+function cmp(a: unknown, b: unknown): number {
+  if (a == null && b == null) return 0;
+  if (a == null) return 1;
+  if (b == null) return -1;
+  const na = asNum(a), nb = asNum(b);
+  if (Number.isFinite(na) && Number.isFinite(nb)) return na - nb;
+  const sa = String(a), sb = String(b);
+  if (DATEISH.test(sa) && DATEISH.test(sb)) { const x = Date.parse(sa), y = Date.parse(sb); if (!isNaN(x) && !isNaN(y) && x !== y) return x - y; }
+  if (/^[\d:.\-]+$/.test(sa) && /^[\d:.\-]+$/.test(sb)) return sa < sb ? -1 : sa > sb ? 1 : 0;
+  return sa.localeCompare(sb, "id", { sensitivity: "base" });
+}
 function test(row: Row, col: string, expr: string): boolean {
-  let neg = false; if (expr.startsWith("not.")) { neg = true; expr = expr.slice(4); }
+  let neg = false;
+  if (expr.startsWith("not.")) { neg = true; expr = expr.slice(4); }
   const dot = expr.indexOf("."), op = expr.slice(0, dot), raw = expr.slice(dot + 1), v = row[col];
-  let ok = true;
+  let ok: boolean;
   switch (op) {
-    case "eq": ok = String(v) === String(parseVal(raw)) || (v === parseVal(raw)); break;
-    case "neq": ok = String(v) !== String(parseVal(raw)); break;
-    case "gt": ok = v != null && cmp(v, raw) > 0; break; case "gte": ok = v != null && cmp(v, raw) >= 0; break;
-    case "lt": ok = v != null && cmp(v, raw) < 0; break; case "lte": ok = v != null && cmp(v, raw) <= 0; break;
+    case "eq": ok = v != null && (String(v) === raw || cmp(v, raw) === 0 && asNum(v) === asNum(raw)); break;
+    case "neq": ok = v != null && String(v) !== raw; break;
+    case "gt": ok = v != null && cmp(v, raw) > 0; break;
+    case "gte": ok = v != null && cmp(v, raw) >= 0; break;
+    case "lt": ok = v != null && cmp(v, raw) < 0; break;
+    case "lte": ok = v != null && cmp(v, raw) <= 0; break;
     case "is": ok = raw === "null" ? v == null : v === parseVal(raw); break;
-    case "in": { const list = raw.replace(/^\(|\)$/g, "").split(",").map(s => s.replace(/^"|"$/g, "")); ok = list.includes(String(v)); break; }
-    case "like": case "ilike": { const re = new RegExp("^" + raw.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/[*%]/g, ".*") + "$", op === "ilike" ? "i" : ""); ok = re.test(String(v ?? "")); break; }
+    case "in": { const list = raw.replace(/^\(|\)$/g, "").split(",").map(s => s.trim().replace(/^"|"$/g, "")); ok = v != null && list.includes(String(v)); break; }
+    case "like": case "ilike": {
+      const re = new RegExp("^" + raw.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/[*%]/g, ".*") + "$", op === "ilike" ? "i" : "");
+      ok = v != null && re.test(String(v)); break;
+    }
     case "cs": { const want = raw.replace(/^\{|\}$/g, "").split(","); ok = Array.isArray(v) && want.every(w => v.includes(w)); break; }
     default: ok = true;
   }
   return neg ? !ok : ok;
 }
 const RESERVED = new Set(["select", "order", "limit", "offset", "on_conflict", "columns"]);
-function query(table: string, sp: URLSearchParams) {
-  let rows = (DB[table] || []).slice();
-  for (const [k, v] of sp) if (!RESERVED.has(k)) {
-    if (k === "or") { const parts = v.replace(/^\(|\)$/g, "").split(","); rows = rows.filter(r => parts.some(p => { const d = p.indexOf("."); return test(r, p.slice(0, d), p.slice(d + 1)); })); }
-    else rows = rows.filter(r => test(r, k, v));
+function filterRows(rows: Row[], sp: URLSearchParams): Row[] {
+  let out = rows.slice();
+  for (const [k, v] of sp) {
+    if (RESERVED.has(k)) continue;
+    if (k === "or") {
+      const parts = v.replace(/^\(|\)$/g, "").split(",");
+      out = out.filter(r => parts.some(p => { const d = p.indexOf("."); return test(r, p.slice(0, d), p.slice(d + 1)); }));
+    } else out = out.filter(r => test(r, k, v));
   }
+  return out;
+}
+function project(rows: Row[], select: string | null): Row[] {
+  const sel = (select || "*").replace(/\s+/g, "");
+  if (!sel || sel.split(",").includes("*") || sel.includes("(")) return rows.map(r => ({ ...r }));
+  const cols = sel.split(",").filter(Boolean).map(c => { const [alias, col] = c.includes(":") ? c.split(":") : [c, c]; return { alias, col: col.split("::")[0] }; });
+  return rows.map(r => { const o: Row = {}; for (const { alias, col } of cols) o[alias.split("::")[0]] = r[col] ?? null; return o; });
+}
+function runQuery(all: Row[], sp: URLSearchParams): { rows: Row[]; total: number } {
+  let rows = filterRows(all, sp);
   const order = sp.get("order");
-  if (order) { const keys = order.split(",").map(s => { const [c, dir] = s.split("."); return { c, desc: dir === "desc" }; });
-    rows.sort((a, b) => { for (const { c, desc } of keys) { const r = cmp(a[c], b[c]); if (r) return desc ? -r : r; } return 0; }); }
+  if (order) {
+    const keys = order.split(",").map(s => { const [c, ...mods] = s.split("."); return { c, desc: mods.includes("desc"), nf: mods.includes("nullsfirst"), nl: mods.includes("nullslast") }; });
+    rows.sort((a, b) => {
+      for (const { c, desc, nf, nl } of keys) {
+        const an = a[c] == null, bn = b[c] == null;
+        if (an !== bn && (nf || nl)) return (an ? -1 : 1) * (nf ? 1 : -1);
+        const r = cmp(a[c], b[c]);
+        if (r) return desc ? -r : r;
+      }
+      return 0;
+    });
+  }
   const total = rows.length, off = Number(sp.get("offset") || 0), lim = Number(sp.get("limit") || 0);
   rows = rows.slice(off, lim ? off + lim : undefined);
-  return { rows, total };
+  return { rows: project(rows, sp.get("select")), total };
 }
-const json = (body: any, status = 200, extra: Record<string, string> = {}) => new Response(body === null ? null : JSON.stringify(body), { status, headers: { "content-type": "application/json", ...extra } });
 const rangeHdr = (n: number, total: number) => ({ "content-range": n ? `0-${n - 1}/${total}` : `*/${total}` });
-function stamp(table: string, r: Row): Row {
-  const t = iso(Date.now());
-  const base: Row = { id: r.id ?? (globalThis.crypto?.randomUUID?.() || id(table)), unit_id: UNIT, created_at: t, updated_at: t };
-  if (table === "maintenance_records") Object.assign(base, { status: "reported", completed_at: null, action_taken: null });
-  if (table === "checklist_runs") Object.assign(base, { performed_at: t, completed_at: null });
-  return { ...base, ...r };
+function readRes(all: Row[], method: string, sp: URLSearchParams, single: boolean): Response {
+  const { rows, total } = runQuery(all, sp);
+  if (method === "HEAD") return new Response(null, { status: 200, headers: rangeHdr(rows.length, total) });
+  if (single) return rows.length === 1 ? jsonRes(rows[0]) : errRes(new PgErr("PGRST116", "Data yang diminta harus tepat satu baris."));
+  return jsonRes(rows, 200, rangeHdr(rows.length, total));
 }
 
-const b64u = (o: object) => (typeof btoa === "function" ? btoa(JSON.stringify(o)) : "").replace(/=+$/, "").replace(/\+/g, "-").replace(/\//g, "_");
-const DEMO_JWT = () => `${b64u({ alg: "HS256", typ: "JWT" })}.${b64u({ sub: DEMO_USER_ID, role: "authenticated", aud: "authenticated", exp: Math.floor(Date.now() / 1000) + 3600 * 24 * 365, email: "kabuzen@demo.alnav" })}.demo`;
-const AUTH_USER = { id: DEMO_USER_ID, aud: "authenticated", role: "authenticated", email: me.email, app_metadata: { provider: "email" }, user_metadata: { full_name: "KABUZEN" }, created_at: me.created_at };
+/* ---------- nilai bawaan kolom (seperti DEFAULT di database) ---------- */
+function defaults(table: string): Row {
+  const t = iso(Date.now()), d = todayKey(), spec = TABLES[table];
+  const base: Row = { id: uuid(), created_at: t };
+  if (spec?.unit) base.unit_id = UNIT;
+  if (spec?.updatedAt) base.updated_at = t;
+  switch (table) {
+    case "inventory_items": return { ...base, stock_ready: 0, stock_unready: 0, initial_quantity: 0, minimum_stock: 0, is_active: true, capacity_liters: null, supply_class: null, department_code: null };
+    case "stock_movements": return { ...base, movement_date: d, condition_status: "ready", movement_purpose: null, reference_no: null, notes: null, approved_by: null, approved_at: null };
+    case "maintenance_assets": return { ...base, category: "Peralatan", condition_label: "Baik", is_active: true, location_label: null, department_code: null };
+    case "maintenance_records": return { ...base, report_date: d, status: "reported", asset_id: null, action_taken: null, assigned_to: null, completed_at: null, department_code: null };
+    case "activity_logs": return { ...base, activity_date: d, activity_time: null, description: "", category: "Umum", status: "draft", verified_by: null, verified_at: null, department_code: null };
+    case "phst_daily_orders": return { ...base, created_by: null, source_verified: false };
+    case "phst_checklist_items": return { ...base, sequence_no: 0, scheduled_time: null, result: "pending", checked_by: null, checked_at: null, execution_notes: "" };
+    case "phst_commander_reviews": return { ...base, commander_note: null };
+    case "daily_watch_reports": return { ...base, report_data: {}, additional_notes: "", status: "draft", approval_text: null, approved_by: null, approved_at: null, assignment_id: null, department_code: null };
+    case "personnel": return { ...base, roster_period: d.slice(0, 8) + "01", sequence_no: null, rank_title: null, nrp: null, position: null, department_code: null };
+    default: return base;
+  }
+}
+function coerce(r: Row) {
+  for (const k of NUMERIC) if (typeof r[k] === "string" && Number.isFinite(asNum(r[k]))) r[k] = asNum(r[k]);
+}
+/** Normalisasi sama dengan proxy: unit demo, kolom pelaku = KABUZEN, kolom terlindung dibuang. */
+function normalize(table: string, input: Row, method: "POST" | "PATCH"): Row {
+  const spec = TABLES[table], row: Row = { ...input };
+  delete row.id;
+  if (spec.unit) { if (method === "POST") row.unit_id = UNIT; else delete row.unit_id; }
+  for (const k of spec.strip || []) delete row[k];
+  if (method === "PATCH") for (const k of spec.stripPatch || []) delete row[k];
+  for (const k of spec.required || []) if (method === "POST" || k in row) row[k] = DEMO_USER_ID;
+  for (const k of spec.optional || []) if (row[k] !== undefined && row[k] !== null) row[k] = DEMO_USER_ID;
+  return row;
+}
 
-async function handle(url: URL, method: string, headers: Headers, bodyText: string | null): Promise<Response> {
-  const p = url.pathname, single = (headers.get("accept") || "").includes("vnd.pgrst.object");
-  const body = bodyText ? (() => { try { return JSON.parse(bodyText); } catch { return null; } })() : null;
-  if (p.startsWith("/auth/v1/user")) return json(AUTH_USER);
+/* ---------- CHECK constraint ---------- */
+function checkRow(table: string, r: Row) {
+  const bad = (msg: string) => { throw new PgErr("23514", msg); };
+  const req = (k: string, label: string) => { if (r[k] === undefined || r[k] === null || r[k] === "") throw new PgErr("23502", `${label} wajib diisi.`); };
+  switch (table) {
+    case "stock_movements":
+      req("item_id", "Barang");
+      if (!["inbound", "outbound", "adjustment"].includes(r.movement_type)) throw new PgErr("22P02", "Jenis mutasi stok tidak valid.");
+      if (!(Number(r.quantity) > 0)) bad("Jumlah mutasi harus lebih dari 0.");
+      if (!["ready", "unready", "not_applicable"].includes(r.condition_status)) bad("Kondisi stok tidak valid.");
+      if (r.movement_purpose != null && !PURPOSE_CODES.includes(r.movement_purpose)) bad("Keperluan mutasi harus salah satu dari PENERIMAAN, OPS, LAT, DIK, PUS, PENYESUAIAN.");
+      break;
+    case "inventory_items":
+      req("item_name", "Nama barang");
+      if (r.supply_class != null && !CLASSES.includes(r.supply_class)) bad("Kelas suplai tidak valid.");
+      for (const k of ["stock_ready", "stock_unready", "initial_quantity", "minimum_stock"]) if (Number(r[k] ?? 0) < 0) bad("Jumlah stok tidak boleh negatif.");
+      if (r.capacity_liters != null && !(Number(r.capacity_liters) > 0)) bad("Kapasitas harus lebih dari 0.");
+      break;
+    case "maintenance_assets":
+      req("asset_code", "Kode aset"); req("asset_name", "Nama aset");
+      if (!["SEWACO", "PLATFORM"].includes(r.category)) bad("Kategori aset harus SEWACO atau PLATFORM.");
+      break;
+    case "maintenance_records":
+      req("issue_description", "Uraian kerusakan");
+      if (!["reported", "in_progress", "completed", "deferred"].includes(r.status)) throw new PgErr("22P02", "Status laporan kerusakan tidak valid.");
+      break;
+    case "activity_logs":
+      if (typeof r.title !== "string" || r.title.length < 3 || r.title.length > 180) bad("Judul kegiatan harus 3–180 karakter.");
+      if (!["draft", "submitted", "verified"].includes(r.status)) throw new PgErr("22P02", "Status kegiatan tidak valid.");
+      break;
+    case "phst_checklist_items":
+      req("daily_order_id", "Logbook PHST"); req("activity_text", "Uraian kegiatan");
+      if (!["pending", "completed", "issue", "not_done"].includes(r.result)) bad("Hasil ceklis tidak valid.");
+      break;
+    case "phst_daily_orders":
+      req("activity_date", "Tanggal");
+      break;
+    case "sea_watch_rotations":
+      if (!["PH-MH", "PT-DH", "SH-LM"].includes(r.watch_code)) bad("Kode jaga laut tidak valid.");
+      if (!["A", "B", "C"].includes(r.division)) bad("Divisi harus A, B, atau C.");
+      break;
+    case "daily_watch_reports":
+      req("duty_date", "Tanggal jaga");
+      if (!["draft", "submitted", "approved"].includes(r.status)) bad("Status laporan jaga tidak valid.");
+      if (r.approval_text != null && r.approval_text !== "APPROVED") bad("Teks persetujuan tidak valid.");
+      break;
+    case "personnel":
+      req("full_name", "Nama lengkap");
+      break;
+    case "phst_commander_reviews":
+      if (r.commander_note != null && String(r.commander_note).length > 2000) bad("Catatan Komandan maksimal 2000 karakter.");
+      break;
+  }
+}
+
+/* ---------- trigger database demo ---------- */
+const reviewFor = (orderId: unknown) => rowsOf("phst_commander_reviews").find(r => r.daily_order_id === orderId);
+const LOCKED = "Logbook tanggal ini sudah di-Randu Komandan; ceklis tidak dapat diubah.";
+const rankName = (p: Row) => `${p.rank_title || ""} ${p.full_name || ""}`.trim() || null;
+
+function beforeInsert(table: string, r: Row) {
+  if (table === "phst_checklist_items" && reviewFor(r.daily_order_id)) throw new PgErr("P0001", LOCKED);
+  if (table === "phst_commander_reviews") {
+    const order = rowsOf("phst_daily_orders").find(o => o.id === r.daily_order_id);
+    if (!order || order.unit_id !== r.unit_id) throw new PgErr("P0002", "Logbook PHST tidak ditemukan pada unit ini.");
+    if (reviewFor(order.id)) throw new PgErr("23505", "Logbook tanggal ini sudah di-Randu Komandan.");
+    const items = rowsOf("phst_checklist_items").filter(c => c.daily_order_id === order.id);
+    if (!items.length || items.some(c => c.result === "pending")) throw new PgErr("P0001", "Ceklis belum lengkap: masih ada item yang belum ditandai.");
+    const rp = rowsOf("profiles").find(p => p.id === r.reviewed_by);
+    if (!rp || !rp.is_active || rp.unit_id !== r.unit_id || !["commander", "admin"].includes(rp.role)) throw new PgErr("42501", "Hanya Komandan atau Admin aktif yang dapat melakukan Randu.");
+    const now = iso(Date.now());
+    r.duty_date = order.activity_date;
+    r.reviewed_by_name = rankName(rp);
+    r.reviewed_at = now;
+    r.created_at = now;
+    const note = String(r.commander_note ?? "").trim();
+    r.commander_note = note || null;
+  }
+  if (table === "daily_watch_reports" && (r.approval_text != null || r.approved_by != null || r.approved_at != null)) {
+    throw new PgErr("P0001", "Laporan tidak dapat disetujui saat dibuat.");
+  }
+  if (table === "profiles") r.can_access_class_v = Array.isArray(r.stock_classes) && r.stock_classes.includes("V");
+}
+function beforeUpdate(table: string, old: Row, next: Row) {
+  if (table === "phst_commander_reviews") throw new PgErr("42501", "Randu Komandan bersifat final dan tidak dapat diubah atau dihapus.");
+  if (table === "phst_checklist_items" && (reviewFor(old.daily_order_id) || reviewFor(next.daily_order_id))) throw new PgErr("P0001", LOCKED);
+  if (table === "daily_watch_reports") {
+    if (old.approved_at != null) throw new PgErr("P0001", "Laporan jaga yang sudah disetujui tidak dapat diubah.");
+    if (next.approval_text !== old.approval_text) {
+      if (next.approval_text !== "APPROVED") throw new PgErr("P0001", "Hanya akun Komandan yang dapat menyetujui laporan.");
+      next.approved_by = DEMO_USER_ID; next.approved_at = iso(Date.now()); next.status = "approved";
+    } else { next.approved_by = old.approved_by; next.approved_at = old.approved_at; }
+  }
+  if (table === "profiles") next.can_access_class_v = Array.isArray(next.stock_classes) && next.stock_classes.includes("V");
+}
+const round3 = (n: number) => Math.round(n * 1000) / 1000;
+/** Salinan perilaku apply_stock_movement_balance (BBM/Air Tawar = tangki; lainnya ready/unready). */
+function applyStockBalance(m: Row) {
+  const it = rowsOf("inventory_items").find(x => x.id === m.item_id && x.unit_id === m.unit_id && x.is_active !== false);
+  if (!it) throw new PgErr("P0001", "Item persediaan tidak ditemukan atau tidak aktif");
+  const q = Number(m.quantity), delta = m.movement_type === "inbound" ? q : m.movement_type === "outbound" ? -q : 0;
+  const ready = Number(it.stock_ready || 0), unready = Number(it.stock_unready || 0), now = iso(Date.now());
+  if (it.category === "BBM" || it.category === "Air Tawar") {
+    if (m.condition_status !== "not_applicable") throw new PgErr("P0001", "Status kondisi tidak berlaku untuk BBM/Air Tawar");
+    if (ready + delta < 0) throw new PgErr("P0001", "Stok tidak mencukupi");
+    if (it.capacity_liters != null && ready + delta > Number(it.capacity_liters)) throw new PgErr("P0001", "Transaksi melebihi kapasitas maksimum");
+    it.stock_ready = round3(ready + delta); it.updated_at = now;
+    return;
+  }
+  if (m.condition_status !== "ready" && m.condition_status !== "unready") throw new PgErr("P0001", "Pilih kondisi stok amunisi");
+  if (m.condition_status === "ready") {
+    if (ready + delta < 0) throw new PgErr("P0001", "Stok siap tidak mencukupi");
+    it.stock_ready = round3(ready + delta);
+  } else {
+    if (unready + delta < 0) throw new PgErr("P0001", "Stok tidak siap tidak mencukupi");
+    it.stock_unready = round3(unready + delta);
+  }
+  it.updated_at = now;
+}
+function afterInsert(table: string, r: Row) {
+  if (table === "stock_movements") applyStockBalance(r);
+}
+function uniqueViolation(table: string, r: Row, except?: Row) {
+  for (const keys of UNIQUE[table] || []) {
+    if (keys.some(k => r[k] == null)) continue;
+    if (rowsOf(table).some(x => x !== except && keys.every(k => String(x[k]) === String(r[k])))) throw new PgErr("23505", "Data dengan kunci yang sama sudah ada.");
+  }
+}
+
+/* ---------- demo_ensure_today (lokal): logbook PHST hari ini bila tab terbuka melewati tengah malam ---------- */
+let ensuredDay = "";
+function ensureTodayLocal() {
+  const key = todayKey();
+  if (ensuredDay === key) return;
+  ensuredDay = key;
+  const orders = rowsOf("phst_daily_orders");
+  if (orders.some(o => o.unit_id === UNIT && o.activity_date === key)) return;
+  const tpl = demoTemplates(), now = iso(Date.now());
+  const dayNum = Math.round((Date.parse(key + "T00:00:00Z") - Date.parse("2000-01-01T00:00:00Z")) / DAY);
+  const r = tpl.roster[((dayNum % tpl.roster.length) + tpl.roster.length) % tpl.roster.length];
+  const order: Row = {
+    id: uuid(), unit_id: UNIT, activity_date: key, duty_officer: r.duty_officer, duty_officer_nrp: r.duty_officer_nrp, duty_division: r.duty_division,
+    duty_nco: r.duty_nco, duty_messenger: r.duty_messenger, duty_attire: r.duty_attire, situation: r.situation, readiness_level: r.readiness_level,
+    main_task: r.main_task, source_file: r.source_file, source_verified: true, created_by: DEMO_USER_ID, created_at: now, updated_at: now,
+  };
+  orders.push(order);
+  for (const c of tpl.sectionC) rowsOf("phst_checklist_items").push({
+    id: uuid(), unit_id: UNIT, daily_order_id: order.id, sequence_no: c.seq, scheduled_time: c.scheduled_time, activity_text: c.activity_text,
+    result: "pending", checked_by: null, checked_at: null, execution_notes: "", created_at: now,
+  });
+  for (const l of tpl.dayLogs(dayNum)) rowsOf("activity_logs").push({
+    id: uuid(), unit_id: UNIT, activity_date: key, activity_time: l.activity_time, title: l.title, description: l.description, category: l.category,
+    status: "draft", created_by: DEMO_USER_ID, verified_by: null, verified_at: null, created_at: now, updated_at: now,
+    department_code: l.category === "D. KHUSUS" ? l.title : null,
+  });
+  const rot = rowsOf("sea_watch_rotations");
+  if (!rot.some(x => x.duty_date === key)) ["PH-MH", "PT-DH", "SH-LM"].forEach((w, i) => rot.push({
+    id: uuid(), unit_id: UNIT, duty_date: key, watch_code: w, division: ["A", "B", "C"][(i + dayNum % 3) % 3], set_by: r.officer_profile_id || DEMO_USER_ID,
+    created_at: now, updated_at: now,
+  }));
+}
+
+/* ---------- RPC lokal (tanda tangan sama dengan database demo) ---------- */
+function rpcReportFault(a: Row): string {
+  const me = rowsOf("profiles").find(p => p.id === DEMO_USER_ID);
+  if (!me || !me.is_active || !["admin", "commander", "officer", "operator"].includes(me.role)) throw new PgErr("42501", "Akun ini tidak berhak melaporkan kerusakan.");
+  const issue = String(a.p_issue ?? "").trim();
+  if (issue.length < 3) throw new PgErr("22023", "Uraian kerusakan wajib diisi (minimal 3 karakter).");
+  if (issue.length > 4000) throw new PgErr("22023", "Uraian kerusakan terlalu panjang (maksimal 4000 karakter).");
+  const prio = String(a.p_priority ?? "").trim().toLowerCase() || "sedang";
+  const min = ({ rendah: "Perlu Perhatian", sedang: "Rusak Ringan", tinggi: "Rusak Berat" } as Record<string, string>)[prio];
+  if (!min) throw new PgErr("22023", "Prioritas harus rendah, sedang, atau tinggi.");
+  const assets = rowsOf("maintenance_assets"), now = iso(Date.now());
+  let asset: Row | undefined;
+  if (a.p_asset_id != null) {
+    asset = assets.find(x => x.id === a.p_asset_id && x.unit_id === UNIT);
+    if (!asset) throw new PgErr("P0002", "Aset tidak ditemukan pada unit ini.");
+  } else {
+    const code = String(a.p_part_code ?? "").trim().toUpperCase();
+    if (code) {
+      asset = assets.filter(x => x.unit_id === UNIT && String(x.asset_code).toUpperCase() === code).sort((x, y) => (y.asset_code === code ? 1 : 0) - (x.asset_code === code ? 1 : 0))[0];
+      if (!asset) {
+        const cat = String(a.p_category ?? "").trim().toUpperCase();
+        if (cat !== "SEWACO" && cat !== "PLATFORM") throw new PgErr("22023", "Kategori aset baru harus SEWACO atau PLATFORM.");
+        asset = { ...defaults("maintenance_assets"), asset_code: code, asset_name: String(a.p_part_name ?? "").trim() || code, category: cat, location_label: String(a.p_location ?? "").trim() || null, condition_label: "Baik", is_active: true };
+        assets.push(asset);
+      }
+    }
+  }
+  const rec: Row = { ...defaults("maintenance_records"), asset_id: asset ? asset.id : null, report_date: a.p_report_date || todayKey(), issue_description: issue, status: "reported", reported_by: DEMO_USER_ID };
+  rowsOf("maintenance_records").push(rec);
+  if (asset) {
+    const rank = (v: unknown) => { const i = CONDITIONS.findIndex(c => c.toLowerCase() === String(v ?? "").trim().toLowerCase()); return i < 0 ? 0 : i; };
+    if (rank(min) > rank(asset.condition_label)) asset.condition_label = min;
+    asset.updated_at = now;
+  }
+  return rec.id;
+}
+function rpcAdminUpdate(a: Row) {
+  const target = rowsOf("profiles").find(p => p.id === a.p_profile_id);
+  if (!target || target.unit_id !== UNIT) throw new PgErr("P0002", "Akun tidak ditemukan pada unit ini.");
+  if (target.id === DEMO_USER_ID || target.role === "admin") throw new PgErr("42501", "Akun Admin tidak dapat diubah di sini.");
+  if (!["viewer", "operator", "officer", "commander"].includes(a.p_role)) throw new PgErr("22023", "Peran tidak diizinkan.");
+  const dept = String(a.p_department_code ?? "").trim().toUpperCase() || null;
+  if (dept && !["OPS", "SIN", "EKA", "LOG"].includes(dept)) throw new PgErr("22023", "Departemen tidak dikenal.");
+  if (a.p_is_department_head && !dept) throw new PgErr("22023", "Kepala Departemen harus memiliki departemen.");
+  if (a.p_stock_classes != null && (!Array.isArray(a.p_stock_classes) || a.p_stock_classes.some((c: unknown) => !CLASSES.includes(String(c))))) throw new PgErr("22023", "Kelas stok tidak valid.");
+  const next: Row = {
+    ...target, role: a.p_role, department_code: dept, is_department_head: !!a.p_is_department_head && !!dept,
+    stock_classes: a.p_stock_classes ?? target.stock_classes, is_active: a.p_is_active ?? target.is_active, updated_at: iso(Date.now()),
+  };
+  beforeUpdate("profiles", target, next);
+  Object.assign(target, next);
+}
+function personnelDirectory(): Row[] {
+  return rowsOf("personnel").filter(p => p.unit_id === UNIT).map(p => ({
+    id: p.id, unit_id: p.unit_id, roster_period: p.roster_period, sequence_no: p.sequence_no, full_name: p.full_name, rank_title: p.rank_title,
+    nrp: p.nrp, position: p.position, department_code: p.department_code, has_nrp: !!String(p.nrp ?? "").trim(), created_at: p.created_at, updated_at: p.updated_at,
+  })).sort((x, y) => cmp(x.sequence_no, y.sequence_no));
+}
+
+/* ---------- emulasi edge function (jawaban sama dengan proxy) ---------- */
+function inviteUser(p: Row): Row {
+  const email = String(p.email ?? "").trim().toLowerCase(), name = String(p.full_name ?? "").trim();
+  const rank = String(p.rank_title ?? "").trim() || null, dept = String(p.department_code ?? "").trim().toUpperCase() || null;
+  const role = String(p.role ?? "").trim().toLowerCase() || "viewer", head = p.is_department_head === true;
+  let classes: string[];
+  if (Array.isArray(p.stock_classes)) {
+    const want = p.stock_classes.map((c: unknown) => String(c).trim().toUpperCase());
+    if (want.some((c: string) => !CLASSES.includes(c))) return { success: false, error: "Kelas stok tidak valid" };
+    classes = CLASSES.filter(c => want.includes(c));
+  } else classes = CLASSES.filter(c => c !== "V" || p.can_access_class_v === true);
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) return { success: false, error: "Email tidak valid" };
+  if (name.length < 3 || name.length > 120) return { success: false, error: "Nama lengkap wajib diisi (3–120 karakter)" };
+  if (rank && rank.length > 120) return { success: false, error: "Pangkat terlalu panjang (maksimal 120 karakter)" };
+  if (dept && !["OPS", "SIN", "EKA", "LOG"].includes(dept)) return { success: false, error: "Departemen tidak valid" };
+  if (!["officer", "operator", "viewer"].includes(role)) return { success: false, error: "Peran akun tidak diizinkan" };
+  if (head && !dept) return { success: false, error: "Kepala departemen harus memiliki departemen" };
+  const row: Row = { ...defaults("profiles"), full_name: name, rank_title: rank, role, is_active: true, department_code: dept, is_department_head: head, stock_classes: classes };
+  beforeInsert("profiles", row);
+  rowsOf("profiles").push(row);
+  return { success: true, message: "Akun demo dibuat (tanpa email undangan).", profile: { ...row } };
+}
+const LINKS: Array<[string, string]> = [
+  ["activity_logs", "created_by"], ["activity_logs", "verified_by"], ["checklist_runs", "performed_by"], ["checklists", "created_by"],
+  ["daily_watch_assignments", "selected_by"], ["daily_watch_reports", "created_by"], ["daily_watch_reports", "approved_by"],
+  ["maintenance_records", "reported_by"], ["maintenance_records", "assigned_to"], ["phst_checklist_items", "checked_by"],
+  ["phst_daily_orders", "created_by"], ["phst_commander_reviews", "reviewed_by"], ["sea_watch_rotations", "set_by"],
+  ["stock_movements", "recorded_by"], ["stock_movements", "approved_by"],
+];
+function manageUser(p: Row): Row {
+  const action = String(p.action ?? "").trim().toLowerCase(), id = String(p.profile_id ?? "");
+  if (!["delete", "restore"].includes(action) || !UUID_RE.test(id)) return { success: false, error: "Permintaan tidak valid" };
+  if (id === DEMO_USER_ID) return { success: false, error: "Akun Admin Anda sendiri tidak dapat dihapus" };
+  const t = rowsOf("profiles").find(r => r.id === id);
+  if (!t || t.unit_id !== UNIT) return { success: false, error: "Akun tidak ditemukan pada unit ini" };
+  if (t.role === "admin") return { success: false, error: "Akun Admin tidak dapat dihapus di sini" };
+  const now = iso(Date.now());
+  if (action === "restore") { t.is_active = true; t.updated_at = now; return { success: true, result: "restored" }; }
+  const linked = LINKS.some(([tbl, col]) => rowsOf(tbl).some(r => r[col] === id));
+  if (linked || id.startsWith(SEEDED_PREFIX)) {
+    t.is_active = false; t.updated_at = now;
+    return { success: true, result: "disabled", message: "Akun ini memiliki riwayat catatan, jadi riwayatnya disimpan. Akun dinonaktifkan." };
+  }
+  store().profiles = rowsOf("profiles").filter(r => r !== t);
+  return { success: true, result: "deleted" };
+}
+
+/* ---------- penanganan permintaan lokal ---------- */
+const parseBody = (text: string | null): unknown => { if (!text) return null; try { return JSON.parse(text); } catch { return undefined; } };
+const LETTER: Record<string, string> = { GET: "G", HEAD: "H", POST: "P", PATCH: "U" };
+
+async function handleLocal(url: URL, method: string, headers: Headers, bodyText: string | null): Promise<Response> {
+  const p = url.pathname, sp = url.searchParams;
+  const accept = headers.get("accept") || "", prefer = headers.get("prefer") || "";
+  const single = accept.includes("vnd.pgrst.object");
+  const body = parseBody(bodyText);
+  if (body === undefined) return errRes(new PgErr("ALNAV400", "Data tidak valid (bukan JSON)."));
+
+  /* auth (sesi KABUZEN) */
+  if (p.startsWith("/auth/v1/user")) return jsonRes(AUTH_USER);
   if (p.startsWith("/auth/v1/logout")) return new Response(null, { status: 204 });
-  if (p.startsWith("/auth/v1/")) return json({ access_token: DEMO_JWT(), token_type: "bearer", expires_in: 3600 * 24 * 365, refresh_token: "demo", user: AUTH_USER });
-  if (p.startsWith("/storage/v1/")) return json({ error: "Documents are not available in the demo." }, 400);
-  if (p.startsWith("/functions/v1/")) {
-    const fn = p.split("/").pop();
-    if (fn === "admin-invite-user" && body) { const row = stamp("profiles", { full_name: body.full_name || body.email, rank_title: body.rank_title || "", role: body.role || "viewer", department_code: body.department_code || null, is_department_head: !!body.is_department_head, stock_classes: body.stock_classes || ["I"], can_access_class_v: (body.stock_classes || []).includes("V"), email: body.email, is_active: true }); DB.profiles.push(row); return json({ success: true, user_id: row.id, demo: true }); }
-    if (fn === "admin-manage-user" && body) { const t = DB.profiles.find(r => r.id === body.profile_id || r.id === body.user_id); if (t) { if (body.action === "delete") DB.profiles = DB.profiles.filter(r => r !== t); else t.is_active = true; } return json({ success: true, mode: body.action === "delete" ? "deleted" : "restored", demo: true }); }
-    return json({ success: true, demo: true });
+  if (p.startsWith("/auth/v1/")) return jsonRes({ access_token: DEMO_JWT(), token_type: "bearer", expires_in: 3600 * 24 * 365, refresh_token: "demo", user: AUTH_USER });
+  if (p.startsWith("/storage/v1/")) return jsonRes({ error: "Dokumen tidak tersedia di demo.", message: "Dokumen tidak tersedia di demo." }, 400);
+
+  /* posisi kapal: hanya-baca */
+  if (/^\/rest\/v1\/vessel_gps_positions(\/|$)/.test(p)) {
+    if (method !== "GET" && method !== "HEAD") return errRes(new PgErr("ALNAV405", "Posisi kapal hanya-baca di demo."));
+    await refreshPosition();
+    return readRes(positions, method, sp, single);
   }
-  const m = p.match(/\/rest\/v1\/(rpc\/)?([a-z_]+)/); if (!m) return json({});
-  const [, rpc, name] = m;
-  if (rpc) {
-    if (name === "personnel_directory") { const { rows, total } = query("personnel", url.searchParams); return method === "HEAD" ? new Response(null, { status: 200, headers: rangeHdr(rows.length, total) }) : json(rows, 200, rangeHdr(rows.length, total)); }
-    if (name === "admin_update_account" && body) { const t = DB.profiles.find(r => r.id === body.p_profile_id); if (t) Object.assign(t, { role: body.p_role, department_code: body.p_department_code, is_department_head: body.p_is_department_head, stock_classes: body.p_stock_classes, can_access_class_v: (body.p_stock_classes || []).includes("V"), is_active: body.p_is_active }); return json(null); }
-    return json(null);
-  }
-  if (name === "vessel_gps_positions") await refreshPosition();
-  const table = name; DB[table] = DB[table] || [];
-  if (method === "GET" || method === "HEAD") {
-    const { rows, total } = query(table, url.searchParams);
-    if (method === "HEAD") return new Response(null, { status: 200, headers: rangeHdr(rows.length, total) });
-    if (single) return rows.length ? json(rows[0]) : json({ code: "PGRST116", message: "JSON object requested, multiple (or no) rows returned", details: "The result contains 0 rows" }, 406);
-    return json(rows, 200, rangeHdr(rows.length, total));
-  }
-  const ret = (rows: Row[], status: number) => (headers.get("prefer") || "").includes("return=representation") ? (single ? json(rows[0] ?? null, status) : json(rows, status)) : new Response(null, { status });
-  if (method === "POST") {
-    const list = (Array.isArray(body) ? body : [body]).filter(Boolean) as Row[];
-    const conflict = url.searchParams.get("on_conflict"), upsert = (headers.get("prefer") || "").includes("resolution=merge-duplicates") || !!conflict;
-    const out = list.map(r => {
-      if (upsert) { const keys = (conflict || "id").split(","); const hit = DB[table].find(x => keys.every(k => String(x[k]) === String(r[k] ?? (k === "unit_id" ? UNIT : undefined)))); if (hit) { Object.assign(hit, r, { updated_at: iso(Date.now()) }); return hit; } }
-      const row = stamp(table, r); DB[table].unshift(row); return row;
+
+  try {
+    /* edge function */
+    if (p.startsWith("/functions/v1/")) {
+      const fn = p.slice("/functions/v1/".length);
+      if (fn !== "admin-invite-user" && fn !== "admin-manage-user") return errRes(new PgErr("ALNAV404", "Fungsi tidak tersedia di demo."));
+      if (method !== "POST") return errRes(new PgErr("ALNAV405", "Metode tidak tersedia di demo."));
+      if (!body || typeof body !== "object" || Array.isArray(body)) return jsonRes({ success: false, error: "Permintaan tidak valid" });
+      return jsonRes(tx(() => fn === "admin-invite-user" ? inviteUser(body as Row) : manageUser(body as Row)));
+    }
+
+    const m = p.match(/^\/rest\/v1\/(rpc\/)?([a-z_][a-z0-9_]*)\/?$/);
+    if (!m) return errRes(new PgErr("PGRST205", "Sumber data tidak tersedia di demo."));
+    const [, rpc, name] = m;
+    if (method === "DELETE") return errRes(new PgErr("ALNAV405", "Hapus data tidak tersedia di demo."));
+
+    if (rpc) {
+      const args = (body && typeof body === "object" && !Array.isArray(body) ? body : {}) as Row;
+      if (name === "personnel_directory") return readRes(personnelDirectory(), method === "HEAD" ? "HEAD" : "GET", sp, single);
+      if (method !== "POST") return errRes(new PgErr("ALNAV405", "Metode tidak tersedia di demo."));
+      if (name === "report_maintenance_fault") return jsonRes(tx(() => rpcReportFault(args)));
+      if (name === "admin_update_account") { tx(() => rpcAdminUpdate(args)); return new Response(null, { status: 204 }); }
+      return errRes(new PgErr("PGRST202", "Fungsi tidak tersedia di demo."));
+    }
+
+    const spec = TABLES[name];
+    if (!spec) return errRes(new PgErr("PGRST205", "Sumber data tidak tersedia di demo."));
+    if (!LETTER[method] || !spec.m.includes(LETTER[method])) return errRes(new PgErr("ALNAV405", "Metode tidak tersedia untuk sumber data ini di demo."));
+    if (name.startsWith("phst_")) ensureTodayLocal();
+    const table = name;
+
+    if (method === "GET" || method === "HEAD") return readRes(rowsOf(table), method, sp, single);
+
+    const representation = prefer.includes("return=representation");
+    const ret = (rows: Row[], status: number): Response => {
+      if (!representation) return new Response(null, { status: method === "PATCH" ? 204 : 201 });
+      const out = project(rows, sp.get("select"));
+      if (single) return out.length === 1 ? jsonRes(out[0], status) : errRes(new PgErr("PGRST116", "Data yang diminta harus tepat satu baris."));
+      return jsonRes(out, status);
+    };
+
+    if (method === "POST") {
+      const list = (Array.isArray(body) ? body : [body]).filter(x => x && typeof x === "object") as Row[];
+      if (!list.length) return errRes(new PgErr("ALNAV400", "Data kosong."));
+      const conflictRaw = sp.get("on_conflict");
+      const merge = prefer.includes("resolution=merge-duplicates");
+      const conflict = conflictRaw ? conflictRaw.replace(/["\s]/g, "") : null;
+      if (merge !== !!conflict || (conflict && !(spec.upsert || []).includes(conflict))) return errRes(new PgErr("ALNAV400", "Upsert demo harus memakai on_conflict yang diizinkan."));
+      const keys = conflict ? conflict.split(",") : null;
+      const out = tx(() => list.map(input => {
+        const r = normalize(table, input, "POST");
+        coerce(r);
+        if (keys) {
+          const hit = rowsOf(table).find(x => keys.every(k => x[k] != null && String(x[k]) === String(r[k])));
+          if (hit) {
+            const next: Row = { ...hit, ...r, id: hit.id, created_at: hit.created_at };
+            if (spec.updatedAt && !("updated_at" in r)) next.updated_at = iso(Date.now());
+            checkRow(table, next);
+            beforeUpdate(table, hit, next);
+            Object.assign(hit, next);
+            return hit;
+          }
+        }
+        const row: Row = { ...defaults(table), ...r };
+        checkRow(table, row);
+        beforeInsert(table, row);
+        uniqueViolation(table, row);
+        rowsOf(table).push(row);
+        afterInsert(table, row);
+        return row;
+      }));
+      return ret(out, 201);
+    }
+
+    /* PATCH */
+    const idf = sp.getAll("id");
+    if (!idf.some(v => /^eq\.[0-9a-f-]{36}$/i.test(v))) return errRes(new PgErr("ALNAV400", "Perubahan data harus menyebut satu baris (id)."));
+    if (!body || typeof body !== "object" || Array.isArray(body)) return errRes(new PgErr("ALNAV400", "Perubahan data harus berupa satu objek."));
+    const patch = normalize(table, body as Row, "PATCH");
+    coerce(patch);
+    if (!Object.keys(patch).length) return errRes(new PgErr("ALNAV400", "Tidak ada kolom yang dapat diubah."));
+    const out = tx(() => {
+      const targets = filterRows(rowsOf(table), sp);
+      const nexts = targets.map(row => {
+        const next: Row = { ...row, ...patch };
+        if (spec.updatedAt && !("updated_at" in patch)) next.updated_at = iso(Date.now());
+        checkRow(table, next);
+        beforeUpdate(table, row, next);
+        return next;
+      });
+      targets.forEach((row, i) => Object.assign(row, nexts[i]));
+      return targets;
     });
-    return ret(out, 201);
+    return ret(out, 200);
+  } catch (e) {
+    if (e instanceof PgErr) return errRes(e);
+    return errRes(new PgErr("P0001", "Terjadi kesalahan pada data demo lokal."));
   }
-  if (method === "PATCH") { const { rows } = query(table, url.searchParams); rows.forEach(r => Object.assign(r, body, { updated_at: body?.updated_at ?? iso(Date.now()) })); return ret(rows, 200); }
-  if (method === "DELETE") { const { rows } = query(table, url.searchParams); DB[table] = DB[table].filter(r => !rows.includes(r)); return ret(rows, 200); }
-  return json({}, 405);
-}
-
-/** fetch() replacement handed to supabase-js in the web demo. */
-export async function demoFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
-  const req = input instanceof Request ? input : null;
-  const url = new URL(req ? req.url : String(input));
-  const method = (init?.method || req?.method || "GET").toUpperCase();
-  const headers = new Headers(init?.headers || req?.headers);
-  const bodyText = typeof init?.body === "string" ? init.body : req && method !== "GET" && method !== "HEAD" ? await req.text() : null;
-  return handle(url, method, headers, bodyText);
-}
-
-/** In-memory auth storage pre-seeded with the demo session (supabase-js reads it on start). */
-export function demoAuthStorage(storageKey: string) {
-  const session = JSON.stringify({ access_token: DEMO_JWT(), refresh_token: "demo", token_type: "bearer", expires_in: 3600 * 24 * 365, expires_at: Math.floor(Date.now() / 1000) + 3600 * 24 * 365, user: AUTH_USER });
-  const mem: Record<string, string> = { [storageKey]: session };
-  return { getItem: (k: string) => mem[k] ?? null, setItem: (k: string, v: string) => { mem[k] = v; }, removeItem: (k: string) => { delete mem[k]; } };
 }
