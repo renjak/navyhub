@@ -164,9 +164,10 @@ export default function DashboardHome({ supabase: sb, unitId, userId, role, gree
   const v = (k: string) => (counts[k] === undefined ? "…" : counts[k] === null ? "—" : fmtInt(counts[k] as number));
   const randu = Math.max(0, Math.floor(Number(komandanPending) || 0));
 
-  /* Demo web: kartu sambutan ("Welcome KABUZEN") tampil pertama; kunci tetap agar simulasi otomatis tidak memasang ulang model. */
-  const modes3d = IS_WEB_DEMO ? (["sambut", "status", "telemetri"] as const) : (["status", "telemetri"] as const);
-  const initial3d = IS_WEB_DEMO ? "sambut" as const : sim || gsReal.key === "live" || gsReal.key === "proxy" ? "telemetri" as const : "status" as const;
+  /* Demo web: langsung tampilan Telemetri, tanpa kartu sambutan (keputusan pemilik, 30 Nov 2026);
+     kunci tetap agar simulasi otomatis tidak memasang ulang model. */
+  const modes3d = ["status", "telemetri"] as const;
+  const initial3d = IS_WEB_DEMO || sim || gsReal.key === "live" || gsReal.key === "proxy" ? "telemetri" as const : "status" as const;
   const key3d = IS_WEB_DEMO ? "3d-demo" : sim ? "3d-sim" : "3d-real";
 
   return (

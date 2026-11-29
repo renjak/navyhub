@@ -8,7 +8,7 @@ demo fiktif. Database produksi tidak pernah disentuh oleh demo.
 ## Versi mana melakukan apa
 | Tempat aplikasi berjalan | Mode |
 |---|---|
-| Tab browser (tautan navyhub.app) | **Demo web** — langsung ke Dasbor tanpa login, "Welcome KABUZEN" |
+| Tab browser (tautan navyhub.app) | **Demo web** — langsung ke Dasbor tanpa login, model 3D langsung tampilan Telemetri (tanpa kartu sambutan) |
 | Aplikasi Android / iOS (Capacitor) | Aplikasi asli — wajib login |
 | PWA terpasang di layar utama (display-mode standalone) | Aplikasi asli — wajib login |
 | Tab browser dengan `?login=1` | Sign-in aplikasi asli di perangkat itu (diingat); `?demo=1` kembali ke demo |
