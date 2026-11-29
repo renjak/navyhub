@@ -158,8 +158,9 @@ const preCheck = (f: File): string => {
   if (IS_WEB_DEMO) {
     const ext = fileExt(f.name), want = DEMO_MIME[ext];
     if (!want) return "Jenis file tidak diizinkan di demo (hanya PDF, Word, Excel, JPG, PNG).";
-    const t = (f.type || "").toLowerCase();
-    if (t && t !== want && !(ext === "jpg" && t === "image/jpeg") && t !== "application/octet-stream") return "Isi file tidak sesuai dengan ekstensinya.";
+    // jenis yang dilaporkan browser (bisa kosong) harus sejalan dengan ekstensi; server memeriksa magic bytes
+    const t = (f.type || "").toLowerCase(), alias = want === "image/jpeg" ? ["image/pjpeg", "image/jpg"] : [];
+    if (t && t !== want && !alias.includes(t) && t !== "application/octet-stream") return "Jenis file tidak sesuai dengan ekstensinya.";
   }
   return "";
 };
