@@ -19,7 +19,7 @@ atau unit selain unit demo. Folder ini sengaja **tidak** berada di `supabase/mig
 |---|---|
 | `schema.sql` | Tipe, tabel, CHECK/UNIQUE, FK antartabel dan indeks yang sama dengan produksi; tabel P1 `phst_commander_reviews`; tabel penanda `demo_meta`; templat `private.demo_*`; RLS aktif di semua tabel tanpa policy; hak `anon`/`authenticated` dicabut. Dijalankan sekali pada proyek kosong. |
 | `functions.sql` | Helper, trigger bisnis (saldo stok, sinkron kelas stok, identitas Perwira Jaga, persetujuan laporan jaga, audit), trigger P1 (Randu dan kunci ceklis), batas 5000 baris, RPC (`personnel_directory`, `admin_update_account`, `report_maintenance_fault`), fungsi demo (`demo_invite_user`, `demo_manage_user`, `demo_ensure_today`, `demo_reset`) dan hak eksekusi. Dapat dijalankan ulang (hanya `create or replace`). |
-| `seed.sql` | **Dibuat otomatis** oleh `gen-seed.ts` dari `src/app/demo/dataset.ts`. Mengisi templat, membuat `private.demo_seed()`, lalu mengisi data hanya bila database masih kosong, dan terakhir menulis baris sentinel `demo_meta`. Jangan diedit manual. |
+| `seed.sql` | **Dibuat otomatis** oleh `gen-seed.ts` dari `src/app/demo/dataset.ts`. Terdiri atas beberapa BAGIAN (masing-masing ≤ ~25 KB, diawali baris `-- >>> BAGIAN k/N`): bagian 1 mengisi templat; bagian 2…N−1 membuat `private.demo_seed_1()` … `demo_seed_<n>()` (INSERT berurutan sesuai foreign key); bagian terakhir membuat pembungkus `private.demo_seed()`, mengisi data hanya bila database masih kosong, dan terakhir menulis baris sentinel `demo_meta`. Jangan diedit manual. |
 | `gen-seed.ts` | Generator seed (Node 22+). Memeriksa nama kolom terhadap `schema.sql`, id bagian 3D terhadap `src/app/vessel3d/data.ts`, dan konsistensi saldo stok sebelum menulis `seed.sql`. |
 | `verify.sql` | Uji izin/tolak (semua di dalam `BEGIN … ROLLBACK`). |
 
@@ -30,8 +30,14 @@ Urutan wajib: `schema.sql` → `functions.sql` → `seed.sql`.
 - SQL editor Supabase (proyek **rjuldxmnfljslehxzsom**): tempel dan jalankan tiap file berurutan.
 - atau Supabase MCP `apply_migration` dengan `project_id: "rjuldxmnfljslehxzsom"` (selalu tulis
   `project_id` secara eksplisit). Pesan konfirmasi untuk perintah destruktif bisa muncul karena
-  isi fungsi `demo_reset`/`demo_manage_user` memuat `truncate`/`delete`; di tingkat atas file
-  tidak ada perintah destruktif.
+  isi fungsi `demo_reset`/`demo_manage_user`/`demo_seed` memuat `truncate`/`delete`; di tingkat atas
+  file tidak ada perintah destruktif. Pemilik proyek harus menjawab pesan konfirmasi itu.
+  `seed.sql` diterapkan per BAGIAN secara berurutan, satu migrasi per bagian (mis. `alnav_demo_seed_1`
+  … `alnav_demo_seed_<N>`): teks satu bagian = dari baris `-- >>> BAGIAN k/N` sampai sebelum baris
+  `-- >>> BAGIAN` berikutnya. Setiap bagian membawa blok penjaga sendiri; bagian terakhir berhenti
+  bila ada `private.demo_seed_<n>()` yang belum dibuat. Data baru terisi pada bagian terakhir.
+  `gen-seed.ts` mencetak md5 tiap bagian (tanpa baris kosong di akhir) untuk dibandingkan dengan
+  `md5(statements[1])` di `supabase_migrations.schema_migrations`.
 - atau `psql "<koneksi demo>" -v ON_ERROR_STOP=1 -f supabase/demo/<file>.sql`.
 
 Baris sentinel `demo_meta` baru ditulis di akhir `seed.sql`, sehingga database yang belum selesai
@@ -48,6 +54,12 @@ node --experimental-strip-types supabase/demo/gen-seed.ts
 Peringatan Node `MODULE_TYPELESS_PACKAGE_JSON` boleh diabaikan. Setelah itu jalankan `seed.sql`
 baru (templat diperbarui, data lama tidak disentuh) lalu `select public.demo_reset();` bila data
 ingin diganti dengan isi baru.
+
+**Buat ulang `seed.sql` pada hari (WIB) yang sama dengan saat menerapkannya.** Tanggal ditulis
+relatif (`private.demo_day(n)`), tetapi rotasi Perwira Jaga dan varian log harian dihitung dari
+tanggal WIB saat generator dijalankan (aturan `(hari - 2000-01-01) % 3`, sama dengan
+`demo_ensure_today()`), dan `roster_period` personel = tanggal 1 bulan berjalan. Seed dari hari lain
+tetap valid, hanya urutan rotasinya tidak menyambung dengan yang dibuat `demo_ensure_today()`.
 
 ## Reset data demo
 

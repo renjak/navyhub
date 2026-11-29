@@ -3,9 +3,16 @@
    (Node 22+). Membaca src/app/demo/dataset.ts (satu sumber data demo) dan menulis
    supabase/demo/seed.sql yang berisi:
      1. templat private.demo_* untuk demo_ensure_today(),
-     2. fungsi private.demo_seed() (INSERT berurutan sesuai foreign key; tanggal/waktu ditulis
-        relatif terhadap hari ini WIB sehingga demo_reset() kapan pun menghasilkan data "segar"),
+     2. fungsi private.demo_seed_1() … demo_seed_<N>() (INSERT berurutan sesuai foreign key;
+        tanggal/waktu ditulis relatif terhadap hari ini WIB) dan pembungkus private.demo_seed()
+        yang memanggil semuanya berurutan (dipakai oleh public.demo_reset()),
      3. pengisian pertama bila database masih kosong (reset penuh: select public.demo_reset();).
+   seed.sql dibagi menjadi beberapa BAGIAN (masing-masing <= ~24 KB, diawali baris
+   "-- >>> BAGIAN k/N"), sehingga dapat diterapkan sebagai migrasi kecil berurutan
+   (mis. lewat Supabase MCP apply_migration) atau dijalankan sekaligus sebagai satu file.
+   Rotasi Perwira Jaga/varian log bergantung pada tanggal WIB saat generator dijalankan
+   (aturan yang sama dengan demo_ensure_today), jadi buat ulang seed.sql pada hari yang sama
+   dengan saat menerapkannya.
    Pemeriksaan sebelum menulis: setiap kolom ada di schema.sql, id bagian 3D sesuai
    src/app/vessel3d/data.ts, dan saldo stok konsisten dengan trigger saldo. Tidak ada koneksi
    jaringan dan tidak ada rahasia yang dibaca. */
@@ -113,12 +120,18 @@ function lit(v: unknown, path: string): string {
   if (typeof v === "object") { assertNoDates(v, path); return q(JSON.stringify(v)) + "::jsonb"; }
   throw new Error("nilai tidak didukung " + path);
 }
-function insert(table: string, rows: Row[], schemaName = "public", upsertKey?: string[]): string {
-  if (!rows.length) return "";
+const utf8Bytes = (s: string) => Buffer.byteLength(s, "utf8");
+function insertParts(table: string, rows: Row[], schemaName = "public", upsertKey?: string[]) {
   const cols = [...new Set(rows.flatMap(r => Object.keys(r)))];
   const values = rows.map((r, i) => "    (" + cols.map(c => (c in r ? lit(r[c], `${table}[${i}].${c}`) : "default")).join(", ") + ")");
   const upsert = upsertKey ? `\n  on conflict (${upsertKey.join(", ")}) do update set ${cols.filter(c => !upsertKey.includes(c)).map(c => `${c} = excluded.${c}`).join(", ")}` : "";
-  return `  insert into ${schemaName}.${table} (${cols.map(c => (c === "position" ? '"position"' : c)).join(", ")}) values\n${values.join(",\n")}${upsert};\n`;
+  const head = `  insert into ${schemaName}.${table} (${cols.map(c => (c === "position" ? '"position"' : c)).join(", ")}) values\n`;
+  return { values, head, tail: `${upsert};\n` };
+}
+function insert(table: string, rows: Row[], schemaName = "public", upsertKey?: string[]): string {
+  if (!rows.length) return "";
+  const { values, head, tail } = insertParts(table, rows, schemaName, upsertKey);
+  return `${head}${values.join(",\n")}${tail}`;
 }
 
 const tpl = ds.demoTemplates();
@@ -130,10 +143,57 @@ const templateSql = [
 ].join("\n");
 
 const seedRows: Record<string, Row[]> = { ...data, inventory_items: items, stock_movements: movements };
-const body = ds.DEMO_TABLES.filter(t => t !== "audit_logs").map(t => insert(t, seedRows[t] || [])).filter(Boolean).join("\n");
 const counts = ds.DEMO_TABLES.map(t => `${t}=${(data[t] || []).length}`).join(", ");
 
-const sql = `-- =====================================================================================
+/* ---------- pembagian menjadi fungsi private.demo_seed_<n>() ----------
+   Baris diisikan berurutan (urutan tabel = urutan foreign key, urutan baris tetap: penting untuk
+   trigger saldo stok); bila sebuah bagian penuh, INSERT tabel itu dilanjutkan di bagian berikutnya. */
+const PART_BUDGET = 24 * 1024;                 // byte UTF-8 isi INSERT per bagian
+const seedParts: { tables: string[]; sql: string[] }[] = [{ tables: [], sql: [] }];
+let partBytes = 0;
+for (const t of ds.DEMO_TABLES.filter(t => t !== "audit_logs")) {
+  const rows = seedRows[t] || [];
+  if (!rows.length) continue;
+  const { values, head, tail } = insertParts(t, rows);
+  let chunk: string[] = [];
+  const flush = () => {
+    if (!chunk.length) return;
+    const part = seedParts[seedParts.length - 1];
+    part.sql.push(`${head}${chunk.join(",\n")}${tail}`);
+    if (!part.tables.includes(t)) part.tables.push(t);
+    chunk = [];
+  };
+  for (const v of values) {
+    const cost = (chunk.length ? 0 : utf8Bytes(head) + utf8Bytes(tail) + 1) + utf8Bytes(v) + 2;
+    if (partBytes > 0 && partBytes + cost > PART_BUDGET) {
+      flush();
+      seedParts.push({ tables: [], sql: [] });
+      partBytes = 0;
+      partBytes += utf8Bytes(head) + utf8Bytes(tail) + 1 + utf8Bytes(v) + 2;
+    } else partBytes += cost;
+    chunk.push(v);
+  }
+  flush();
+}
+const nSeed = seedParts.length;
+const totalParts = nSeed + 2;                  // 1 = templat, 2..N+1 = demo_seed_<n>, terakhir = pembungkus + pengisian
+const seedFn = (n: number) => `private.demo_seed_${n}()`;
+
+const guard = (extra = "") => `do $guard$
+begin
+  if to_regclass('private.vessel_gps_ingest_config') is not null or to_regproc('public.ingest_vessel_gps') is not null then
+    raise exception 'STOP: database ini tampak seperti PRODUKSI ALNAV DMS.';
+  end if;
+  if to_regclass('public.demo_meta') is null or to_regproc('public.demo_reset') is null then
+    raise exception 'STOP: jalankan schema.sql dan functions.sql demo lebih dulu (hanya di proyek demo).';
+  end if;${extra}
+end
+$guard$;
+`;
+const marker = (k: number, what: string) => `-- >>> BAGIAN ${k}/${totalParts} — ${what} <<<\n`;
+
+const partSql: string[] = [];
+partSql.push(`${marker(1, "header, penjaga, templat demo_ensure_today()")}-- =====================================================================================
 -- ALNAV DMS — SEED DATABASE DEMO (DIBUAT OTOMATIS — jangan diedit manual)
 -- Sumber: src/app/demo/dataset.ts · generator: supabase/demo/gen-seed.ts
 --   node --experimental-strip-types supabase/demo/gen-seed.ts
@@ -142,22 +202,36 @@ const sql = `-- ================================================================
 -- private.demo_day()/private.demo_ts(), sehingga public.demo_reset() selalu menghasilkan
 -- data dengan hari ini sebagai hari terakhir. File ini tidak berisi perintah destruktif di
 -- tingkat atas: mengisi hanya bila kosong; reset penuh lewat public.demo_reset().
+-- Dibuat pada hari WIB ${todayKey}: rotasi Perwira Jaga/varian log mengikuti tanggal ini (aturan
+-- yang sama dengan demo_ensure_today); buat ulang file ini pada hari penerapan.
+-- File ini terdiri atas ${totalParts} BAGIAN, masing-masing diawali baris "-- >>> BAGIAN k/${totalParts}".
+-- Jalankan seluruh file sekaligus, ATAU terapkan setiap bagian sebagai migrasi terpisah secara
+-- berurutan (mis. alnav_demo_seed_1 … alnav_demo_seed_${totalParts}). Data baru terisi pada bagian terakhir.
 -- Jumlah baris: ${counts}
 -- =====================================================================================
 
-do $guard$
-begin
-  if to_regclass('private.vessel_gps_ingest_config') is not null or to_regproc('public.ingest_vessel_gps') is not null then
-    raise exception 'STOP: database ini tampak seperti PRODUKSI ALNAV DMS.';
-  end if;
-  if to_regclass('public.demo_meta') is null or to_regproc('public.demo_reset') is null then
-    raise exception 'STOP: jalankan schema.sql dan functions.sql demo lebih dulu (hanya di proyek demo).';
-  end if;
-end
-$guard$;
-
+${guard()}
 -- ---------- templat untuk public.demo_ensure_today() ----------
-${templateSql}
+${templateSql}`);
+
+seedParts.forEach((p, i) => {
+  const n = i + 1;
+  partSql.push(`${marker(n + 1, `${seedFn(n)}: ${p.tables.join(", ")}`)}${guard()}
+-- ---------- isi data demo bagian ${n}/${nSeed} (dipanggil oleh private.demo_seed()) ----------
+create or replace function ${seedFn(n)} returns void
+language plpgsql set search_path = '' as $seed$
+begin
+${p.sql.join("\n")}end
+$seed$;
+revoke all on function ${seedFn(n)} from public, anon, authenticated, service_role;
+`);
+});
+
+const partsCheck = `
+  if ${Array.from({ length: nSeed }, (_, i) => `to_regprocedure('${seedFn(i + 1)}') is null`).join("\n     or ")} then
+    raise exception 'STOP: terapkan dulu BAGIAN 1-${nSeed + 1} seed.sql (fungsi private.demo_seed_<n>() belum lengkap).';
+  end if;`;
+partSql.push(`${marker(totalParts, "pembungkus private.demo_seed() + pengisian pertama")}${guard(partsCheck)}
 -- ---------- isi data demo (dipanggil oleh public.demo_reset()) ----------
 create or replace function private.demo_seed() returns void
 language plpgsql set search_path = '' as $seed$
@@ -167,7 +241,7 @@ begin
   alter table public.daily_watch_reports disable trigger guard_daily_watch_report_changes;
   alter table public.phst_commander_reviews disable trigger prepare_phst_commander_review;
   -- inventory_items memakai saldo AWAL; trigger apply_stock_movement_balance menerapkan mutasi.
-${body}
+${Array.from({ length: nSeed }, (_, i) => `  perform ${seedFn(i + 1)};`).join("\n")}
   alter table public.daily_watch_reports enable trigger guard_daily_watch_report_changes;
   alter table public.phst_commander_reviews enable trigger prepare_phst_commander_review;
   truncate table public.audit_logs restart identity;
@@ -191,6 +265,15 @@ begin
   insert into public.demo_meta (id, is_demo) values (1, true) on conflict (id) do nothing;
 end
 $fill$;
-`;
+`);
+
+const sql = partSql.join("\n");
 writeFileSync(join(here, "seed.sql"), sql);
-console.log(`seed.sql ditulis (${(sql.length / 1024).toFixed(1)} KB). Hari ini (WIB): ${todayKey}. ${counts}`);
+console.log(`seed.sql ditulis (${(sql.length / 1024).toFixed(1)} KB, ${totalParts} bagian). Hari ini (WIB): ${todayKey}. ${counts}`);
+/* md5 tiap bagian (teks dari baris "-- >>> BAGIAN k/N" sampai sebelum bagian berikutnya, tanpa baris kosong di akhir):
+   dapat dibandingkan dengan md5(statements[1]) di supabase_migrations.schema_migrations setelah diterapkan. */
+const { createHash } = await import("node:crypto");
+partSql.forEach((p, i) => {
+  const text = p.replace(/\n+$/, "");
+  console.log(`  BAGIAN ${i + 1}/${totalParts}: ${(utf8Bytes(text) / 1024).toFixed(1)} KB md5=${createHash("md5").update(text, "utf8").digest("hex")}`);
+});
