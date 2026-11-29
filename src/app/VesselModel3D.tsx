@@ -1,5 +1,6 @@
 "use client";
 import { en, enText } from "./displayEn";
+import { IS_WEB_DEMO } from "./demo/mode";
 
 /* ALNAV DMS — Modul 3D KRI ALAMANG-644.
    The ship model is the interface: nine views over the same hull, all fed by existing tables.
@@ -542,7 +543,7 @@ export default function VesselModel3D({ supabase, unitId, userId, role, canAcces
     {mode === "sambut" ? <div className="v3d-welcome">
       <div className="v3d-wcard v3d-glass">
         <img className="v3d-logo" src="/branding/alnav-dms-logo.jpg" alt="Official ALNAV DMS logo" />
-        <div><p>Welcome aboard</p><h1 className="v3d-h">KRI ALAMANG-644</h1></div>
+        <div><p>{IS_WEB_DEMO ? "Welcome KABUZEN" : "Welcome aboard"}</p><h1 className="v3d-h">KRI ALAMANG-644</h1></div>
         <p>System status, telemetry, faults, tanks, decks, watch posts, replay and drills in one ship model.</p>
         <button type="button" className="v3d-btn p" style={{ minWidth: 180 }} onClick={() => setMode("status")}>Enter</button>
       </div>

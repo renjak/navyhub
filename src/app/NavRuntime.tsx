@@ -43,7 +43,7 @@ export function fixState(f: Fix | null): "live" | "proxy" | "stale" | "none" {
   return "stale";
 }
 
-export function NavRuntimeProvider({ supabase, unitId, isAdmin, children }: { supabase: SupabaseClient; unitId: string; isAdmin: boolean; children: React.ReactNode }) {
+export function NavRuntimeProvider({ supabase, unitId, isAdmin, autoSim = false, children }: { supabase: SupabaseClient; unitId: string; isAdmin: boolean; autoSim?: boolean; children: React.ReactNode }) {
   const [gps, setGps] = useState<Fix | null>(null), [gpsError, setGpsError] = useState("");
   const [tracking, setTracking] = useState(false), [trackState, setTrackState] = useState<TrackState>("STOPPED");
   const [lastSentAt, setLastSentAt] = useState<string | null>(null), [trackError, setTrackError] = useState("");
@@ -118,6 +118,14 @@ export function NavRuntimeProvider({ supabase, unitId, isAdmin, children }: { su
     });
   }, [gps]);
   const stopSim = useCallback(() => setSim(null), []);
+  /* web demo: start the (memory-only) simulation by itself, from the last known position */
+  const autoStarted = useRef(false);
+  useEffect(() => {
+    if (!autoSim || autoStarted.current) return;
+    if (gps) { autoStarted.current = true; startSim(); return; }
+    const t = window.setTimeout(() => { if (!autoStarted.current) { autoStarted.current = true; startSim(); } }, 4000);
+    return () => window.clearTimeout(t);
+  }, [autoSim, gps, startSim]);
   const simOn = sim !== null;
   useEffect(() => {
     if (!simOn) return;

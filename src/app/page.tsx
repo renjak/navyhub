@@ -16,8 +16,14 @@ import DashboardHome from "./DashboardHome";
 import {IdleGuard} from "./Security";
 import LogoLoader3D from "./LogoLoader3D";
 import dynamic from "next/dynamic";
+import {IS_WEB_DEMO,openRealSignIn} from "./demo/mode";
+import {demoFetch,demoAuthStorage} from "./demo/data";
 const VesselModel3D=dynamic(()=>import("./VesselModel3D"),{ssr:false,loading:()=><div className="dg-3d-loading">Loading 3D model…</div>});
-const sb=createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!,process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!);
+/* Browser tab = KABUZEN web demo: fictional data served in-browser, never the production database.
+   Native app and installed PWA = the real, login-protected database. */
+const sb=IS_WEB_DEMO
+ ?createClient("https://demo.supabase.co","demo-public-key",{global:{fetch:demoFetch},auth:{storage:demoAuthStorage("sb-demo-auth-token"),persistSession:true,autoRefreshToken:false,detectSessionInUrl:false}})
+ :createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!,process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!);
 /* PDF reader is only needed for PHST import: load it on demand instead of with the app. */
 let pdfjsPromise:Promise<typeof import("pdfjs-dist/legacy/build/pdf.mjs")>|null=null;
 function loadPdfjs(){if(!pdfjsPromise)pdfjsPromise=import("pdfjs-dist/legacy/build/pdf.mjs").then(m=>{m.GlobalWorkerOptions.workerSrc=new URL("pdfjs-dist/legacy/build/pdf.worker.mjs",import.meta.url).toString();return m});return pdfjsPromise}
@@ -364,15 +370,15 @@ export default function Home(){
  if(loading)return withLoader(null);
  if(!user)return withLoader(<main className="login"><section className="loginbox"><img className="alnav-brand-logo alnav-login-logo" src="/branding/alnav-dms-logo.jpg" alt="Official ALNAV DMS logo"/><img className="dg-login-ship" src="/images/kri-alamang-644-side.png" alt="KRI ALAMANG-644 line drawing"/><small>Welcome aboard · SHIP MANAGEMENT SYSTEM</small><h1>ALNAV DMS</h1><p>Integrated ship administration and operational logbook</p><div className="ship">KRI ALAMANG-644 <span>● SECURE ACCESS</span></div><form onSubmit={login}><label>Registered account email</label><input type="email" value={email} onChange={e=>setEmail(e.target.value)} required/><label>Password</label><input type="password" value={password} onChange={e=>setPassword(e.target.value)} required/>{error&&<div className="error">{error}</div>}<button disabled={busy}>{busy?"Checking…":"Sign in to ALNAV DMS"}</button></form><footer>Restricted to authorised users.</footer></section></main>);
  if(!profile?.unit_id||!profile.is_active)return withLoader(<main className="login"><section className="loginbox"><img className="alnav-brand-logo alnav-login-logo" src="/branding/alnav-dms-logo.jpg" alt="Official ALNAV DMS logo"/><small>ACCOUNT ACCESS</small><h1>ALNAV DMS</h1><p>Signed in, but the account is not activated or not linked to a unit yet.</p><button onClick={()=>sb.auth.signOut()}>Sign out</button></section></main>);
-return withLoader(<NavRuntimeProvider supabase={sb} unitId={profile.unit_id} isAdmin={isAdmin}><IntroSplash/><IdleGuard sb={sb} email={user.email||""}/><div className="dg-app">
+return withLoader(<NavRuntimeProvider supabase={sb} unitId={profile.unit_id} isAdmin={isAdmin&&!IS_WEB_DEMO} autoSim={IS_WEB_DEMO}><IntroSplash/>{!IS_WEB_DEMO&&<IdleGuard sb={sb} email={user.email||""}/>}<div className="dg-app">
 <aside className="dg-glass dg-side">
 <div className="dg-logo"><img src="/branding/alnav-dms-logo.jpg" alt="ALNAV-DMS — Alamang Naval Data Management System"/></div>
-<button type="button" className="dg-ship" onClick={()=>openModule("Dashboard")}><b className="dg-h">KRI ALAMANG-644</b><small>{envName==="production"?"Fast Patrol Craft Unit · Koarmada I":envName==="preview"?"Preview · not production":"Fast Patrol Craft Unit · Koarmada I"}</small></button>
+<button type="button" className="dg-ship" onClick={()=>openModule("Dashboard")}><b className="dg-h">KRI ALAMANG-644</b><small>{IS_WEB_DEMO?"Web demo · simulated data":envName==="production"?"Fast Patrol Craft Unit · Koarmada I":envName==="preview"?"Preview · not production":"Fast Patrol Craft Unit · Koarmada I"}</small></button>
 <nav className="dg-nav" aria-label="Modul">{menuGroups.map(g=><div key={g.label} className="dg-nav-group"><div className="dg-nav-label">{g.label}</div>{g.ids.filter(id=>visibleMenu.some(m=>m.id===id)).map(id=>{const m=menu.find(x=>x.id===id)!;return <button type="button" key={id} aria-current={module===id?"page":undefined} onClick={()=>openModule(id)}><NavIcon id={id}/><span>{m.title}</span></button>})}</div>)}</nav>
 <div className="dg-user">
 <div className="dg-avatar" aria-hidden="true">{initials}</div>
 <div className="dg-user-text"><b>{displayName}</b><small>{roleLabel}</small></div>
-<button type="button" className="dg-icon-btn" aria-label="Sign out" title="Sign out" onClick={()=>sb.auth.signOut()}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M15 4h3a2 2 0 012 2v12a2 2 0 01-2 2h-3M10 16l-4-4 4-4M6 12h10"/></svg></button>
+<button type="button" className="dg-icon-btn" aria-label={IS_WEB_DEMO?"Sign in to the real app":"Sign out"} title={IS_WEB_DEMO?"Demo · sign in to the real app":"Sign out"} onClick={()=>IS_WEB_DEMO?openRealSignIn():sb.auth.signOut()}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M15 4h3a2 2 0 012 2v12a2 2 0 01-2 2h-3M10 16l-4-4 4-4M6 12h10"/></svg></button>
 </div>
 </aside>
 <main className="dg-main">
@@ -455,7 +461,7 @@ return withLoader(<NavRuntimeProvider supabase={sb} unitId={profile.unit_id} isA
 <div className="panelhead">
 <div>
 <h3>{module==="NAVYMAINT"?(maintSection==="ALL"?"SHIP MAINTENANCE":maintSection):(titles[selected.table]||module)}</h3>
-<p>Live data from Supabase · RLS protected</p>
+<p>{IS_WEB_DEMO?"Web demo · fictional crew, nothing is saved":"Live data from Supabase · RLS protected"}</p>
 </div>
 
 <div className="panelhead-actions">{module==="NAVYSTOCK"&&canOperate&&<button onClick={()=>setMovementDraft({item_id:"",movement_type:"inbound",quantity:"",movement_date:new Date().toISOString().slice(0,10),condition_status:"ready"})}>+ Record transaction</button>}{module==="NAVYSTOCK"&&canManage&&<button className="outline" onClick={()=>setStockDraft({item_code:"",item_name:"",category:"Logistik",unit_of_measure:"unit",initial_quantity:0,stock_ready:0,stock_unready:0,minimum_stock:0,is_active:true})}>+ Add item</button>}{module==="NAVYMAINT"&&canOperate&&<button onClick={()=>setMaintenanceDraft({report_date:new Date().toISOString().slice(0,10),asset_id:"",issue_description:"",action_taken:""})}>+ Report fault</button>}{module==="NAVYMAINT"&&canManage&&<button className="outline" onClick={()=>setAssetDraft({asset_code:"",asset_name:"",category:maintSection,location_label:"",condition_label:"Baik",is_active:true})}>+ Add {maintSection} asset</button>}{module==="NAVYCREW"&&canManage&&<button onClick={()=>setCrewDraft({sequence_no:"",full_name:"",rank_title:"",position:"",roster_period:new Date().toISOString().slice(0,10)})}>+ Add personnel</button>}<button className="outline" onClick={()=>loadModule()} disabled={busy}>{busy?"Loading…":"↻ Refresh"}</button>
