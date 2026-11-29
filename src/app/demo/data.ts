@@ -9,7 +9,7 @@
    beralih ke mesin lokal di memori (dibangun dari buildDemoDataset) sampai halaman dimuat ulang.
    Penulisan yang gagal karena jaringan/timeout TIDAK diulang secara lokal (504), karena mungkin
    sudah tersimpan di server. "?demo=local" memaksa mode offline (untuk pengujian). */
-import { buildDemoDataset, demoTemplates, wibDateKey, DEMO_UNIT_ID, DEMO_USER_ID, type DemoRow } from "./dataset";
+import { buildDemoDataset, demoTemplates, DEMO_UNIT_ID, DEMO_USER_ID, type DemoRow } from "./dataset";
 
 export { DEMO_UNIT_ID, DEMO_USER_ID };
 
@@ -17,7 +17,8 @@ type Row = DemoRow;
 const UNIT = DEMO_UNIT_ID;
 const DAY = 864e5;
 const iso = (ms: number) => new Date(ms).toISOString();
-const todayKey = () => wibDateKey(Date.now());
+/** Kunci tanggal YYYY-MM-DD hari ini (WIB, UTC+7 tanpa DST). */
+const todayKey = () => new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10);
 
 /** Teks spanduk demo (dipakai page.tsx sesuai status). */
 export const DEMO_BANNER_TEXT = {
@@ -83,6 +84,38 @@ async function forward(url: URL, method: string, headers: Headers, body: string 
   return res;
 }
 
+/* Proxy menolak body > 64 KB. Insert massal (mis. impor PHST → ratusan activity_logs) dipecah
+   menjadi beberapa POST ≤ 56 KB yang dikirim berurutan; hasil "return=representation" digabung.
+   Catatan: tidak atomik antar-potongan (potongan yang sudah berhasil tetap tersimpan). */
+const CHUNK_BYTES = 56 * 1024;
+const utf8Len = (s: string) => (typeof TextEncoder !== "undefined" ? new TextEncoder().encode(s).length : s.length * 3);
+async function forwardChunked(url: URL, method: string, headers: Headers, body: string | null, signal: AbortSignal | null | undefined): Promise<Response | null> {
+  if (method !== "POST" || !body || body.length < 2 || body[0] !== "[" || utf8Len(body) <= CHUNK_BYTES) return forward(url, method, headers, body, signal);
+  let rows: unknown[];
+  try { const v = JSON.parse(body); if (!Array.isArray(v)) return forward(url, method, headers, body, signal); rows = v; } catch { return forward(url, method, headers, body, signal); }
+  const chunks: string[] = [];
+  let cur: string[] = [], size = 2;
+  for (const r of rows) {
+    const s = JSON.stringify(r), n = utf8Len(s) + 1;
+    if (cur.length && size + n > CHUNK_BYTES) { chunks.push("[" + cur.join(",") + "]"); cur = []; size = 2; }
+    cur.push(s); size += n;
+  }
+  if (cur.length) chunks.push("[" + cur.join(",") + "]");
+  const merged: unknown[] = [];
+  let last: Response | null = null;
+  for (let i = 0; i < chunks.length; i++) {
+    const r = await forward(url, method, headers, chunks[i], signal);
+    /* "offline" pada potongan pertama: belum ada yang tersimpan → aman dijawab lokal. Setelahnya: jangan ulang lokal. */
+    if (!r) return i === 0 ? null : jsonRes({ code: "ALNAV504", message: MSG_TIMEOUT, details: null, hint: null }, 504);
+    if (!r.ok) return r;
+    last = r;
+    if (r.status !== 204) { try { const j = await r.clone().json(); if (Array.isArray(j)) merged.push(...j); } catch { /* return=minimal */ } }
+  }
+  if (!last) return null;
+  if (!(headers.get("prefer") || "").includes("return=representation")) return new Response(null, { status: last.status });
+  return jsonRes(merged, last.status);
+}
+
 /** fetch() pengganti yang diberikan ke supabase-js di demo web. */
 export async function demoFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
   const req = typeof Request !== "undefined" && input instanceof Request ? input : null;
@@ -93,7 +126,7 @@ export async function demoFetch(input: RequestInfo | URL, init?: RequestInit): P
   const p = url.pathname;
   const localOnly = p.startsWith("/auth/v1/") || p.startsWith("/storage/v1/") || /^\/rest\/v1\/vessel_gps_positions(\/|$)/.test(p);
   if (!localOnly && status === "online" && (p.startsWith("/rest/v1/") || p.startsWith("/functions/v1/"))) {
-    const r = await forward(url, method, headers, bodyText, init?.signal ?? req?.signal);
+    const r = await forwardChunked(url, method, headers, bodyText, init?.signal ?? req?.signal);
     if (r) return r;
   }
   return handleLocal(url, method, headers, bodyText);
@@ -385,34 +418,35 @@ function checkRow(table: string, r: Row) {
     case "personnel":
       req("full_name", "Nama lengkap");
       break;
-    case "phst_commander_reviews":
-      if (r.commander_note != null && String(r.commander_note).length > 2000) bad("Catatan Komandan maksimal 2000 karakter.");
-      break;
   }
 }
 
 /* ---------- trigger database demo ---------- */
 const reviewFor = (orderId: unknown) => rowsOf("phst_commander_reviews").find(r => r.daily_order_id === orderId);
 const LOCKED = "Logbook tanggal ini sudah di-Randu Komandan; ceklis tidak dapat diubah.";
-const rankName = (p: Row) => `${p.rank_title || ""} ${p.full_name || ""}`.trim() || null;
+const rankName = (p: Row) => [String(p.rank_title ?? "").trim(), String(p.full_name ?? "").trim()].filter(Boolean).join(" ") || null;
 
 function beforeInsert(table: string, r: Row) {
   if (table === "phst_checklist_items" && reviewFor(r.daily_order_id)) throw new PgErr("P0001", LOCKED);
   if (table === "phst_commander_reviews") {
-    const order = rowsOf("phst_daily_orders").find(o => o.id === r.daily_order_id);
-    if (!order || order.unit_id !== r.unit_id) throw new PgErr("P0002", "Logbook PHST tidak ditemukan pada unit ini.");
+    /* urutan & pesan sama dengan private.prepare_phst_commander_review (demo/produksi) */
+    r.reviewed_by = r.reviewed_by ?? DEMO_USER_ID;
+    const rp = rowsOf("profiles").find(p => p.id === r.reviewed_by);
+    if (!rp || !rp.is_active || !rp.unit_id || !["commander", "admin"].includes(rp.role)) throw new PgErr("42501", "Hanya Komandan atau Admin yang dapat melakukan Komandan Randu.");
+    const order = rowsOf("phst_daily_orders").find(o => o.id === r.daily_order_id && o.unit_id === rp.unit_id);
+    if (!order || (r.unit_id != null && order.unit_id !== r.unit_id)) throw new PgErr("22023", "Logbook PHST tidak ditemukan pada unit ini.");
+    r.unit_id = order.unit_id;
     if (reviewFor(order.id)) throw new PgErr("23505", "Logbook tanggal ini sudah di-Randu Komandan.");
     const items = rowsOf("phst_checklist_items").filter(c => c.daily_order_id === order.id);
-    if (!items.length || items.some(c => c.result === "pending")) throw new PgErr("P0001", "Ceklis belum lengkap: masih ada item yang belum ditandai.");
-    const rp = rowsOf("profiles").find(p => p.id === r.reviewed_by);
-    if (!rp || !rp.is_active || rp.unit_id !== r.unit_id || !["commander", "admin"].includes(rp.role)) throw new PgErr("42501", "Hanya Komandan atau Admin aktif yang dapat melakukan Randu.");
+    if (!items.length || items.some(c => c.result === "pending")) throw new PgErr("23514", "Ceklis belum lengkap: masih ada item yang belum ditandai.");
+    const note = String(r.commander_note ?? "").trim();
+    r.commander_note = note || null;
+    if (note.length > 2000) throw new PgErr("23514", "Catatan Komandan maksimal 2000 karakter.");
     const now = iso(Date.now());
     r.duty_date = order.activity_date;
     r.reviewed_by_name = rankName(rp);
     r.reviewed_at = now;
     r.created_at = now;
-    const note = String(r.commander_note ?? "").trim();
-    r.commander_note = note || null;
   }
   if (table === "daily_watch_reports" && (r.approval_text != null || r.approved_by != null || r.approved_at != null)) {
     throw new PgErr("P0001", "Laporan tidak dapat disetujui saat dibuat.");
@@ -420,7 +454,7 @@ function beforeInsert(table: string, r: Row) {
   if (table === "profiles") r.can_access_class_v = Array.isArray(r.stock_classes) && r.stock_classes.includes("V");
 }
 function beforeUpdate(table: string, old: Row, next: Row) {
-  if (table === "phst_commander_reviews") throw new PgErr("42501", "Randu Komandan bersifat final dan tidak dapat diubah atau dihapus.");
+  if (table === "phst_commander_reviews") throw new PgErr("42501", "Komandan Randu bersifat final dan tidak dapat diubah atau dihapus.");
   if (table === "phst_checklist_items" && (reviewFor(old.daily_order_id) || reviewFor(next.daily_order_id))) throw new PgErr("P0001", LOCKED);
   if (table === "daily_watch_reports") {
     if (old.approved_at != null) throw new PgErr("P0001", "Laporan jaga yang sudah disetujui tidak dapat diubah.");
@@ -500,32 +534,36 @@ function ensureTodayLocal() {
 
 /* ---------- RPC lokal (tanda tangan sama dengan database demo) ---------- */
 function rpcReportFault(a: Row): string {
+  /* aturan & pesan sama dengan public.report_maintenance_fault (database demo) */
   const me = rowsOf("profiles").find(p => p.id === DEMO_USER_ID);
-  if (!me || !me.is_active || !["admin", "commander", "officer", "operator"].includes(me.role)) throw new PgErr("42501", "Akun ini tidak berhak melaporkan kerusakan.");
+  if (!me || !me.is_active || !me.unit_id || !["admin", "commander", "officer", "operator"].includes(me.role)) throw new PgErr("42501", "Akun Anda tidak berwenang melaporkan kerusakan.");
   const issue = String(a.p_issue ?? "").trim();
-  if (issue.length < 3) throw new PgErr("22023", "Uraian kerusakan wajib diisi (minimal 3 karakter).");
-  if (issue.length > 4000) throw new PgErr("22023", "Uraian kerusakan terlalu panjang (maksimal 4000 karakter).");
-  const prio = String(a.p_priority ?? "").trim().toLowerCase() || "sedang";
+  if (!issue) throw new PgErr("22023", "Uraian kerusakan wajib diisi.");
+  if (issue.length > 4000) throw new PgErr("22023", "Uraian kerusakan terlalu panjang (maks. 4000 karakter).");
+  const prio = String(a.p_priority ?? "sedang").trim().toLowerCase();
   const min = ({ rendah: "Perlu Perhatian", sedang: "Rusak Ringan", tinggi: "Rusak Berat" } as Record<string, string>)[prio];
-  if (!min) throw new PgErr("22023", "Prioritas harus rendah, sedang, atau tinggi.");
+  if (!min) throw new PgErr("22023", "Prioritas tidak dikenal (gunakan rendah, sedang, atau tinggi).");
+  const reportDate = String(a.p_report_date ?? "").trim() || todayKey();
+  if (reportDate > todayKey()) throw new PgErr("22023", "Tanggal laporan tidak boleh melewati hari ini (WIB).");
   const assets = rowsOf("maintenance_assets"), now = iso(Date.now());
   let asset: Row | undefined;
   if (a.p_asset_id != null) {
     asset = assets.find(x => x.id === a.p_asset_id && x.unit_id === UNIT);
-    if (!asset) throw new PgErr("P0002", "Aset tidak ditemukan pada unit ini.");
+    if (!asset) throw new PgErr("22023", "Aset tidak ditemukan pada unit ini.");
   } else {
     const code = String(a.p_part_code ?? "").trim().toUpperCase();
     if (code) {
-      asset = assets.filter(x => x.unit_id === UNIT && String(x.asset_code).toUpperCase() === code).sort((x, y) => (y.asset_code === code ? 1 : 0) - (x.asset_code === code ? 1 : 0))[0];
+      if (!/^3D-[A-Z0-9][A-Z0-9_-]{0,39}$/.test(code)) throw new PgErr("22023", "Kode bagian 3D tidak valid.");
+      asset = assets.find(x => x.unit_id === UNIT && x.asset_code === code);
       if (!asset) {
         const cat = String(a.p_category ?? "").trim().toUpperCase();
-        if (cat !== "SEWACO" && cat !== "PLATFORM") throw new PgErr("22023", "Kategori aset baru harus SEWACO atau PLATFORM.");
+        if (cat !== "SEWACO" && cat !== "PLATFORM") throw new PgErr("22023", "Kategori aset harus SEWACO atau PLATFORM.");
         asset = { ...defaults("maintenance_assets"), asset_code: code, asset_name: String(a.p_part_name ?? "").trim() || code, category: cat, location_label: String(a.p_location ?? "").trim() || null, condition_label: "Baik", is_active: true };
         assets.push(asset);
       }
     }
   }
-  const rec: Row = { ...defaults("maintenance_records"), asset_id: asset ? asset.id : null, report_date: a.p_report_date || todayKey(), issue_description: issue, status: "reported", reported_by: DEMO_USER_ID };
+  const rec: Row = { ...defaults("maintenance_records"), asset_id: asset ? asset.id : null, report_date: reportDate, issue_description: issue, status: "reported", reported_by: DEMO_USER_ID, department_code: asset ? asset.department_code ?? null : null };
   rowsOf("maintenance_records").push(rec);
   if (asset) {
     const rank = (v: unknown) => { const i = CONDITIONS.findIndex(c => c.toLowerCase() === String(v ?? "").trim().toLowerCase()); return i < 0 ? 0 : i; };

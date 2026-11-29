@@ -1,25 +1,148 @@
-# ALNAV DMS — KABUZEN web demo (no-login browser mode)
+# ALNAV DMS — Demo web KABUZEN (demo bersama tanpa login)
 
-Owner decision (29 Nov 2026): the shareable web link opens a demo without login; the downloaded app keeps accounts.
+Keputusan pemilik: tautan web membuka demo tanpa login; aplikasi yang diunduh tetap memakai akun.
+Mulai putaran upgrade November 2026 (P12) demo **bersama**: semua pengunjung memakai database
+DEMO yang sama, sehingga perubahan satu pengunjung terlihat oleh pengunjung lain. Seluruh data
+demo fiktif. Database produksi tidak pernah disentuh oleh demo.
 
-## Which version does what
-| Where the app runs | Mode |
+## Versi mana melakukan apa
+| Tempat aplikasi berjalan | Mode |
 |---|---|
-| Browser tab (navyhub.app link) | **Web demo** — opens straight to the dashboard, no login, "Welcome KABUZEN" |
-| Android / iOS app (Capacitor shell) | Real app — login required |
-| Installed home-screen PWA (display-mode standalone) | Real app — login required |
-| Browser tab with `?login=1` | Real app sign-in on that device (remembered); `?demo=1` returns to the demo |
+| Tab browser (tautan navyhub.app) | **Demo web** — langsung ke Dasbor tanpa login, "Welcome KABUZEN" |
+| Aplikasi Android / iOS (Capacitor) | Aplikasi asli — wajib login |
+| PWA terpasang di layar utama (display-mode standalone) | Aplikasi asli — wajib login |
+| Tab browser dengan `?login=1` | Sign-in aplikasi asli di perangkat itu (diingat); `?demo=1` kembali ke demo |
+| Tab browser dengan `?demo=local` | Demo dengan mesin lokal dipaksa (untuk pengujian mode offline) |
 
-Detection: `src/app/demo/mode.ts` (`IS_WEB_DEMO`).
+Deteksi: `src/app/demo/mode.ts` (`IS_WEB_DEMO`). Setiap pengunjung adalah akun demo **KABUZEN**
+(role admin; dapat memakai tampilan Paga dan Komandan).
 
-## Data in the demo
-- Fictional dataset in `src/app/demo/data.ts`: 39 crew (names invented, NRP `DEMO-…`), 19 stock items across classes I–IX, movements, 12 assets, fault reports, 7 days of PHST orders + Section C checklists, Jaga Laut rotation, archive reports, 7 demo accounts.
-- Served **in the browser**: supabase-js gets a `fetch` replacement; no request reaches the production database. Writes (tick a checklist, report a fault, save an account) live only in that tab's memory and vanish on reload.
-- **Only real value:** the vessel position. `GET /api/demo-position` returns the latest real fix (time, lat/lon, SOG, COG, source, accuracy — nothing else) using the server-side service key. Owner approved this (the fix comes from the Admin iPad, `admin_device_gps`). Without the key (e.g. Preview) the demo uses a fallback position and says so in the source field.
-- The navigation simulation starts by itself from that position (memory only, labelled DEMO; heading = "DEMO gyro").
+## Arsitektur
+```
+Browser (IS_WEB_DEMO)                    Vercel (server Next.js)                 Supabase DEMO "ALNAV DMS"
+supabase-js → demoFetch (demo/data.ts)                                           (rjuldxmnfljslehxzsom, bukan produksi)
+  /auth/v1/*        → sesi KABUZEN lokal (tidak pernah diteruskan)
+  /storage/v1/*     → 400 "Dokumen tidak tersedia di demo."
+  vessel_gps_positions → lokal ← GET /api/demo-position (posisi nyata terakhir, hanya-baca, dari produksi)
+  /rest/v1/*, /functions/v1/* → fetch same-origin /api/demo/<path sama>
+                                  → route.ts: daftar izin + pengaman
+                                  → DEMO_SUPABASE_URL/rest/v1/… dengan kunci service demo (hanya di server)
+                                  functions/v1/admin-* → diemulasikan lewat RPC demo_invite_user / demo_manage_user
+  proxy menjawab "x-alnav-demo: offline" atau jaringan gagal
+    → tab beralih ke mesin lokal di memori sampai dimuat ulang
+```
+- `src/app/demo/data.ts`: `demoFetch` (router), `demoAuthStorage` (sesi KABUZEN), status
+  `getDemoStatus()` / `subscribeDemoStatus()` (`"online"` | `"offline"`), teks spanduk
+  `DEMO_BANNER_TEXT`, dan mesin lokal cadangan.
+- `src/app/api/demo/[...path]/route.ts`: proxy server.
+- `src/app/demo/dataset.ts`: satu sumber dataset fiktif (dipakai seed database demo dan mesin lokal).
+- `supabase/demo/`: skema, fungsi, seed dan uji database demo (lihat `supabase/demo/README.md`).
+  Folder ini **tidak boleh** dijalankan di produksi.
 
-## Disabled in the demo
-Master GPS "Activate" (no real session), idle auto-logout, document storage downloads. The sign-out button becomes "sign in to the real app".
+## Variabel lingkungan (Vercel, hanya server — jangan pernah `NEXT_PUBLIC_`)
+| Variabel | Fungsi |
+|---|---|
+| `DEMO_SUPABASE_URL` | URL proyek Supabase demo (`https://rjuldxmnfljslehxzsom.supabase.co`). Tidak ada cadangan ke URL produksi. Kosong → demo offline. |
+| `DEMO_SUPABASE_SERVICE_ROLE_KEY` | Kunci service proyek demo (tandai *Sensitive*). Kunci baru `sb_secret_…` dikirim di header `apikey`; kunci JWT lama (`eyJ…`) juga dikirim sebagai `Authorization: Bearer`. |
+| `DEMO_WRITES_ENABLED` (opsional) | `false` → semua penyimpanan ditolak 403 "Demo sedang dalam mode baca saja." (saklar darurat). |
+| `DEMO_WRITE_LIMIT` (opsional) | Batas penyimpanan per IP per 5 menit (bawaan 120). |
+| `DEMO_RATE_SALT` (opsional) | Garam hash IP untuk pembatas laju (IP mentah tidak disimpan). |
+| `DEMO_POSITION_UNIT_ID` (sudah ada) | Filter unit untuk `/api/demo-position` (tidak berubah). |
 
-## Not changed
-RLS, schema, edge functions and the login flow of the real app are unchanged.
+Isi variabel demo **setelah** `schema.sql` → `functions.sql` → `seed.sql` berhasil di proyek demo
+dan `verify.sql` lulus. Preview tanpa variabel ini otomatis berjalan dengan mesin lokal (offline).
+
+## Pengaman proxy `/api/demo/[...path]`
+- **Bukan produksi:** menolak berjalan (503 offline + log server) bila host `DEMO_SUPABASE_URL`
+  memuat `unrczmuesfcelqeesrnp` atau sama dengan host `NEXT_PUBLIC_SUPABASE_URL`/`SUPABASE_URL`.
+  Wajib `https` (http hanya untuk `127.0.0.1`/`localhost` saat bukan produksi). Sebelum meneruskan,
+  proxy membaca tabel penanda `demo_meta` (`[{"is_demo":true}]`, cache 10 menit; gagal → offline).
+- **Identitas klien diabaikan:** header `apikey`, `Authorization`, `x-client-info` dari browser
+  dibuang. `unit_id` dipaksa ke unit demo (filter baca/ubah dan baris baru). Kolom pelaku
+  (`recorded_by`, `reported_by`, `created_by`, `set_by`, `checked_by`, `reviewed_by`) dipaksa ke
+  KABUZEN. Kolom yang diisi trigger dibuang (`approved_by/approved_at`, `verified_by/verified_at`;
+  saldo `stock_ready/stock_unready/initial_quantity` tidak bisa di-PATCH — saldo hanya berubah lewat mutasi).
+- **Daftar izin tabel:** baca saja — `profiles`, `daily_watch_assignments`, `checklist_runs`,
+  `checklist_responses`, `checklist_items`, `checklists`; baca + simpan — `personnel`,
+  `inventory_items`, `stock_movements` (tanpa PATCH), `maintenance_assets`, `maintenance_records`,
+  `activity_logs`, `phst_daily_orders`, `phst_checklist_items`, `sea_watch_rotations` (tanpa PATCH),
+  `daily_watch_reports`; `phst_commander_reviews` hanya GET/HEAD/POST (Randu final).
+  Ditolak (404): `vessel_gps_positions`, `audit_logs`, `units`, `departments`, `demo_meta` dan tabel lain.
+- **RPC:** `personnel_directory` (baca), `admin_update_account`, `report_maintenance_fault`
+  (argumen harus sesuai tanda tangan). `demo_reset`, `demo_ensure_today` dan RPC lain tidak bisa
+  dipanggil dari browser.
+- **Edge function diemulasikan:** `admin-invite-user` → RPC `demo_invite_user` (tanpa email
+  undangan; email tidak disimpan), `admin-manage-user` → RPC `demo_manage_user`. Selalu HTTP 200
+  dengan `{success, result?, error?, message?}` agar pesan galat tampil di Administrasi
+  (fungsi asli menjawab 4xx).
+- **Aturan query:** hanya filter `eq neq gt gte lt lte is in like` (dengan `not.`), `select` tanpa
+  embed/alias/cast, `order`, `limit` 1–2000, `on_conflict` hanya kunci upsert tabel
+  (`unit_id,activity_date`, `daily_order_id,sequence_no`, `unit_id,duty_date,watch_code`).
+  `or`, `and`, `offset` ditolak. **PATCH wajib `id=eq.<uuid>`** (400). **DELETE selalu 405.**
+- **Body ≤ 64 KB** (413), setiap string ≤ 10.000 karakter, jumlah baris per simpan dibatasi per
+  tabel (mis. `activity_logs` 1000). Klien memecah insert massal (impor PHST) menjadi beberapa
+  POST ≤ 56 KB secara otomatis.
+- **Penyimpanan hanya dari halaman yang sama** (`Sec-Fetch-Site: same-origin` atau `Origin` = host),
+  selain itu 403. **Batas laju per IP** (best effort per instance): baca 600/menit, simpan 120/5 menit
+  → 429 "Terlalu banyak permintaan…". Disarankan juga aturan rate-limit **Vercel WAF** untuk
+  `/api/demo/` (tindakan pemilik).
+- **Hari ini selalu ada:** sebelum permintaan ke tabel `phst_*`, proxy memanggil
+  `demo_ensure_today()` paling sering sekali per 10 menit per instance (logbook PHST hari ini WIB +
+  12 butir Bagian C + log A/B/C/D/F bila belum ada).
+- Jawaban: status, body, `content-type`, `content-range` (hitungan HEAD) dan `preference-applied`
+  diteruskan; selalu `cache-control: no-store`. Upstream tidak merespons: baca → 503 offline (klien
+  beralih ke lokal); simpan → 504 "Server demo tidak merespons. Periksa kembali apakah data tersimpan…"
+  (tidak diulang lokal karena mungkin sudah tersimpan).
+- `GET /api/demo/health` → `{ok:true, writes}` atau 503 offline (untuk pemeriksaan operasional).
+
+## Mode offline (mesin lokal)
+- Pemicu: jawaban proxy dengan header `x-alnav-demo: offline` (server tidak meneruskan, jadi aman
+  dijawab lokal — baca maupun simpan) atau kegagalan jaringan pada baca. Keputusan diambil di
+  `demoFetch` sebelum postgrest-js sempat mencoba ulang 503 (tanpa jeda ±7 detik).
+- Tab tetap offline sampai halaman dimuat ulang. Mesin lokal dibangun dari
+  `buildDemoDataset(Date.now())` (id sama dengan seed database demo) dan meniru PostgREST serta
+  trigger/RPC database demo: saldo stok (BBM/Air Tawar wajib `not_applicable` + kapasitas, lainnya
+  `ready`/`unready`), CHECK keperluan mutasi, Komandan Randu (hanya hari yang lengkap, final) dan
+  kunci ceklis setelah Randu, `report_maintenance_fault` (menyimpan laporan + menaikkan kondisi aset,
+  tidak pernah menurunkan), persetujuan laporan jaga, `admin_update_account`, `personnel_directory`,
+  emulasi undang/hapus/pulihkan akun. Perubahan hanya ada di tab itu dan hilang saat dimuat ulang.
+- Spanduk (dirender `page.tsx` sesuai `getDemoStatus()`):
+  - online: "Data demo — jangan masukkan data asli."
+  - offline: "Demo offline — perubahan hanya tersimpan sementara di browser ini."
+
+## Posisi kapal
+Satu-satunya nilai nyata: `GET /api/demo-position` (produksi, hanya-baca, posisi terakhir saja:
+waktu, lintang/bujur, SOG, COG, sumber, akurasi). `vessel_gps_positions` selalu dijawab lokal di
+browser, tidak pernah lewat proxy dan tidak ada di database demo; simulasi navigasi (berlabel DEMO)
+tidak pernah disimpan sebagai telemetri. Tanpa posisi nyata, demo memakai posisi cadangan bersumber
+`demo_fallback`.
+
+## Reset data demo
+Tidak ada tombol reset publik. Pemilik menjalankan `select public.demo_reset();` dari SQL editor
+proyek demo (fungsi ini ditolak untuk peran API, termasuk proxy). Lihat `supabase/demo/README.md`.
+
+## Dinonaktifkan di demo
+Master GPS "Aktifkan" (tanpa sesi asli), auto-logout idle, unduhan dokumen. Tombol keluar menjadi
+"masuk ke aplikasi asli".
+
+## Batasan yang diketahui
+- Pembatas laju dalam memori per instance Vercel (best effort); gunakan aturan WAF untuk batas global.
+- Insert massal yang dipecah klien tidak atomik antar-potongan; bila potongan berikutnya gagal,
+  potongan sebelumnya tetap tersimpan (galat ditampilkan, tidak diulang lokal).
+- Data bersama dapat diubah pengunjung lain; batas 5000 baris per tabel di database demo; reset
+  hanya oleh pemilik.
+- Emulasi edge function menjawab 200 + `success:false` untuk galat validasi (fungsi asli: 4xx).
+
+## Pemeriksaan
+- Proxy: uji izin/tolak dengan upstream tiruan (GET/HEAD/POST/PATCH diteruskan dengan kunci service
+  dan tanpa header auth klien; tabel/RPC di luar daftar 404; PATCH tanpa `id=eq` 400; DELETE 405;
+  body > 64 KB 413; laju 429; env kosong / host produksi / tanpa `demo_meta` → 503 offline;
+  `DEMO_WRITES_ENABLED=false` → 403; `content-range` diteruskan).
+- Klien: semua bentuk panggilan supabase-js aplikasi lolos validasi proxy; mode offline diuji lewat
+  `?demo=local`.
+- Setelah database demo terisi dan variabel Vercel dipasang: centang ceklis lalu buka di browser lain
+  (tersimpan bersama), Randu hari yang lengkap, laporkan kerusakan (kondisi aset naik), catat mutasi
+  (saldo berubah), undang/hapus/pulihkan akun, impor PHST.
+
+## Tidak berubah
+RLS, skema dan edge function produksi serta alur login aplikasi asli tidak berubah oleh demo.

@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useNav } from "./NavRuntime";
 import NavMapButton from "./NavMap";
+import { nfId, timeId, todayWib } from "./displayId";
 
 /* Logbook · Jaga Laut. Tiga jaga, masing-masing dua kali sehari (WIB):
    PH-MH 08–12 & 20–24, PT-DH 12–16 & 00–04, SH-LM 04–08 & 16–20.
@@ -18,12 +19,12 @@ const WATCHES: Watch[] = [
 const BLOCKS = [0, 4, 8, 12, 16, 20].map(h => ({ start: h, end: h + 4, watch: WATCHES.find(w => w.ranges.some(([s]) => s === h))! }));
 const hh = (h: number) => String(h % 24).padStart(2, "0") + ".00";
 const wibNow = () => { const p = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Jakarta", hour: "2-digit", minute: "2-digit", hour12: false }).formatToParts(new Date()); const h = Number(p.find(x => x.type === "hour")?.value) % 24, m = Number(p.find(x => x.type === "minute")?.value); return h * 60 + m; };
-const dm = (v: number, pos: string, neg: string) => { const a = Math.abs(v), d = Math.floor(a); return `${d}°${((a - d) * 60).toFixed(2)}′ ${v < 0 ? neg : pos}`; };
-const srcLabel = (s?: string | null) => s === "onboard_gps" ? "GPS kapal" : s === "admin_device_gps" ? "Perangkat Admin (proksi)" : s ? s : "—";
+const dm = (v: number, pos: string, neg: string) => { const a = Math.abs(v), d = Math.floor(a); return `${d}°${((a - d) * 60).toFixed(2).replace(".", ",")}′ ${v < 0 ? neg : pos}`; };
+const srcLabel = (s?: string | null) => s === "onboard_gps" ? "GPS kapal" : s === "admin_device_gps" ? "Perangkat Admin (proksi)" : s === "SIMULATION" ? "Simulasi (bukan posisi nyata)" : s === "demo_fallback" ? "Posisi demo" : s ? s : "—";
+const kn = (v: number) => v.toLocaleString("id-ID", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + " kn";
 
 type Code = "PH-MH" | "PT-DH" | "SH-LM";
 type Rot = { watch_code: Code; division: string; set_by: string; updated_at: string };
-const todayWib = () => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Jakarta" });
 
 export default function JagaLaut({ replay, supabase, unitId, userId, role, viewer }: { replay?: React.ReactNode; supabase: any; unitId: string; userId: string; role: string; viewer: boolean }) {
   const { gps } = useNav();
@@ -38,7 +39,7 @@ export default function JagaLaut({ replay, supabase, unitId, userId, role, viewe
     const m: Record<string, Rot> = {}; for (const r of (data || []) as Rot[]) m[r.watch_code] = r;
     setRot(m); setDraft({ "PH-MH": m["PH-MH"]?.division || "", "PT-DH": m["PT-DH"]?.division || "", "SH-LM": m["SH-LM"]?.division || "" });
     const last = (data || []).slice().sort((a: Rot, b: Rot) => b.updated_at.localeCompare(a.updated_at))[0] as Rot | undefined;
-    if (last) { const p = await supabase.from("profiles").select("full_name,rank_title").eq("id", last.set_by).maybeSingle(); setSetter(((p.data?.rank_title ? p.data.rank_title + " " : "") + (p.data?.full_name || "")).trim() + " · " + new Date(last.updated_at).toLocaleString("id-ID", { timeZone: "Asia/Jakarta", hour: "2-digit", minute: "2-digit" }) + " WIB"); } else setSetter("");
+    if (last) { const p = await supabase.from("profiles").select("full_name,rank_title").eq("id", last.set_by).maybeSingle(); setSetter(((p.data?.rank_title ? p.data.rank_title + " " : "") + (p.data?.full_name || "")).trim() + " · " + timeId(last.updated_at) + " WIB"); } else setSetter("");
   }, [supabase, unitId, day]);
   useEffect(() => { void load(); }, [load]);
   const save = async () => {
@@ -99,8 +100,8 @@ export default function JagaLaut({ replay, supabase, unitId, userId, role, viewe
         <div className="dg-sub">{gps ? `${srcLabel(gps.source)} · ${age != null && age >= 0 ? (age < 1 ? "baru saja" : age + " menit lalu") : "—"}` : "Belum ada posisi GPS tercatat."}</div></div>
         <NavMapButton lang="id" label="Buka peta" /></div>
       <div className="dg-laut-tele">
-        <div className="dg-well"><span>Kecepatan (SOG)</span><b>{gps?.speed_knots != null ? gps.speed_knots.toFixed(1) + " kn" : "—"}</b></div>
-        <div className="dg-well"><span>Arah gerak (COG)</span><b>{gps?.course_degrees != null ? Math.round(gps.course_degrees) + "°" : "—"}</b></div>
+        <div className="dg-well"><span>Kecepatan (SOG)</span><b>{gps?.speed_knots != null ? kn(gps.speed_knots) : "—"}</b></div>
+        <div className="dg-well"><span>Arah gerak (COG)</span><b>{gps?.course_degrees != null ? nfId(Math.round(gps.course_degrees)) + "°" : "—"}</b></div>
         <div className="dg-well"><span>Haluan</span><b>—</b><small>Butuh gyro; COG bukan haluan</small></div>
       </div>
     </section>
