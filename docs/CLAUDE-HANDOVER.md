@@ -172,3 +172,7 @@ User's reference direction:
 You are continuing an existing live operational application. Start by auditing the current repository and comparing it to this handover. Do not immediately rewrite code. First report: (a) confirmed current branch/commit, (b) package manager and available scripts, (c) latest preview state, (d) exact implementation status of logo, dashboard, GPS/COG/gyro, PHST, stock, personnel privacy, maintenance, archive and RBAC, (e) build/test results, and (f) prioritized next steps. Preserve all data and production boundaries.
 
 - 2026-11-26: `admin-invite-user` v3 deployed (no-department invites allowed; AAL2 required for Admins with verified MFA). Migrations applied: protect_personnel_pii_and_class_v_movements, personnel_directory_include_nrp, require_mfa_when_enrolled.
+
+## Release naming (owner decision, 30 Nov 2026)
+- Develop each update on a branch named after its version: `versi-X-Y-Z` (e.g. `versi-2-1-3`; Vercel drops dots, so use dashes). The Preview link is then `navyhub-git-versi-X-Y-Z-644warship-2118.vercel.app`. Never put feature descriptions (e.g. "upgrade-komandan-randu") in branch names. Keep `src/package.json` `version` equal to the release version.
+- Current release: 2.1.3. Next update: 2.1.4 (or as the owner names it).
