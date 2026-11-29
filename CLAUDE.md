@@ -98,3 +98,10 @@ Also perform relevant functional tests, direct Supabase RLS allow/deny tests, re
 
 ## Handover status warning
 The companion `docs/CLAUDE-HANDOVER.md` records a point-in-time snapshot. Re-check branch HEAD, Vercel status, Supabase schema/policies and code before each new task. Never treat a historical audit as live proof.
+
+## Project memory (structured, kept in the repo)
+Read the memory index at session start; it records the current production release, owner decisions, the release
+procedure and environment quirks. Verify against git/Vercel/Supabase before acting — memory is a snapshot.
+Update `.claude/memory/project-current-state.md` after every production release (rules: `.claude/rules/memory.md`).
+
+@.claude/memory/MEMORY.md

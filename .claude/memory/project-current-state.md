@@ -1,0 +1,22 @@
+---
+name: project-current-state
+description: Current production release, in-flight version and pending approvals (update on every release)
+type: project
+---
+
+- Production (navyhub.app): **Versi 2.1.3**, commit c19cf7b on feat/navyhub-operational-modules, Vercel deployment
+  dpl_BBy4imJoWFBRNCmknGBmbq79ec6q (30 Nov 2026 WIB). Production DB migrations applied then:
+  phst_commander_reviews (remote 20261129225845) and report_maintenance_fault (remote 20261129225916);
+  85/85 rolled-back RLS tests passed after apply.
+- In progress: **Versi 2.1.4** on branch versi-2-1-4 — Pusat Arsip as the ship's document archive (Komandemen):
+  any file, surat masuk/keluar, laporan kerusakan, surat pengajuan, etc. Owner decisions: every operational account
+  (admin/commander/officer/operator) uploads; ONLY DEPLOG accounts (department_code LOG, not viewer) delete;
+  classification Biasa (all) / Terbatas (admin, commander, officer) / Rahasia (admin, commander, uploader) enforced in
+  RLS incl. storage; new private bucket arsip-kapal (navyhub-files untouched); web demo uploads shared but limited
+  (4 MB, PDF/Word/Excel/JPG/PNG, auto-delete after 24 h, seed docs undeletable). Migration file
+  supabase/migrations/20261130090000_archive_documents.sql is NOT applied until the owner says produksi.
+- Known open items: Supabase "leaked password protection" disabled (owner action in Dashboard); repo migration
+  file versions differ from remote versions (history out of sync, documented in the implementation log).
+
+**Why:** releases happen across sessions; git log alone does not show what was deployed or applied.
+**How to apply:** read before any release/migration; update this file after each production release.

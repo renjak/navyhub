@@ -1,0 +1,21 @@
+---
+name: project-owner-decisions
+description: Durable product decisions by the owner (Komandan Randu, stock groups, Kondisi Teknis, demo, GPS)
+type: project
+---
+
+- Komandan Randu: Logbook has Paga (Perwira Jaga) and Komandan views. When all Section C items are marked, Commander
+  and Admin are notified; the button label is exactly "Komandan Randu" (+ optional "Catatan Komandan", max 2000),
+  final/immutable, locks that day's checklist. Admin may also Randu. Lock covers Section C only.
+- Section C checklist: only two buttons, "Terlaksana" and "Tidak Terlaksana".
+- Stock shown as groups without class: Bahan Bakar, Air Tawar, Bahan Basah, Bahan Kering, Amunisi (separate from
+  Suku Cadang), Medis, Suku Cadang. Transactions simple, quantity + unit, saved immediately, show who recorded.
+- "Maintenance" → "Kondisi Teknis" (incl. menu). A new fault report raises the asset condition (never lowers).
+- "bow gun" → "Meriam 30 MM"; Today/7/30-day tabs removed; "+ Log entry" removed; PHST tab "Arsip Logbook".
+- Web demo (browser tab, no login, account KABUZEN, fictional crew) vs native app + installed PWA (login kept).
+  Demo GPS uses the real latest position from the owner's iPad (admin device). Demo data is shared between visitors
+  via a SEPARATE Supabase project (same account): rjuldxmnfljslehxzsom "ALNAV DMS".
+- Base44 cancelled; keep GitHub + Next.js + Supabase + Vercel.
+
+**Why:** owner answers to the Nov 2026 master prompt and follow-ups.
+**How to apply:** treat as requirements; do not revert without the owner.
