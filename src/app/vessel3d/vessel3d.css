@@ -85,7 +85,8 @@ button.v3d-row:hover{background:rgba(255,255,255,.06)}
 .v3d-welcome{position:absolute;inset:0;display:flex;align-items:flex-end;justify-content:center;padding:24px 16px 28px;pointer-events:none;z-index:3}
 .v3d-wcard{pointer-events:auto;width:min(560px,100%);padding:22px;display:flex;flex-direction:column;gap:14px;text-align:center;align-items:center}
 .v3d-logo{display:block;width:300px;max-width:70%;aspect-ratio:3/1;object-fit:contain;background:#f7f8fa;border-radius:14px;padding:8px 14px}
-.v3d-wcard h1{margin:0;font-size:clamp(26px,5vw,40px);line-height:1.05;font-weight:800}
+.v3d-wcard h1,.v3d-wcard h2{margin:0;font-size:clamp(26px,5vw,40px);line-height:1.05;font-weight:800}
+.v3d-wcard .v3d-greet{color:var(--v3d-ink);font-weight:600;font-size:15px;letter-spacing:.02em}
 .v3d-wcard p{margin:0;color:var(--v3d-mut);font-size:14px}
 .v3d-fallback{position:absolute;inset:0;display:grid;place-items:center;padding:24px;text-align:center;color:var(--v3d-mut);z-index:4}
 .v3d-svgmap{display:block;width:100%;border-radius:12px;background:rgba(0,0,0,.25)}
@@ -122,6 +123,10 @@ button.v3d-row:hover{background:rgba(255,255,255,.06)}
  .v3d-embed .v3d-panel{left:8px;right:8px;top:auto;bottom:62px;width:auto;max-height:48%}
  .v3d-embed .v3d-panel.min .v3d-pb{display:none}
  .v3d-embed .v3d-pc{display:grid;place-items:center}
+ /* welcome card sits above the bottom mode bar in small embedded placements */
+ .v3d-embed .v3d-welcome{padding:12px 10px 76px}
+ .v3d-embed .v3d-wcard{padding:16px;gap:10px}
+ .v3d-embed .v3d-logo{width:220px}
 }
 @media(max-width:760px){
  .v3d-embed.v3d-single .v3d-modes{display:none}

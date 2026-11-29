@@ -1,0 +1,55 @@
+/* ALNAV DMS — Kondisi Teknis: dialog Laporkan kerusakan / Tambah-Ubah aset (MaintenanceEditors)
+   dan tambahan kecil untuk MaintenanceWorkspace. Mengikuti tema dark-glass (dg-*); target sentuh ≥44px;
+   iPad potret/lanskap dan ponsel tanpa luapan horizontal. */
+
+/* ---------- dialog ---------- */
+.mt-editor{min-width:0}
+.mt-editor .editor-grid{min-width:0}
+.mt-editor .editor-grid label,.mt-editor .mt-field{min-width:0}
+.mt-editor input,.mt-editor select{min-height:44px}
+.mt-editor select{text-overflow:ellipsis}
+.mt-editor textarea{min-height:88px;resize:vertical;line-height:1.45}
+.mt-editor .editor-actions button{min-height:44px}
+.mt-editor h3+p{line-height:1.5}
+
+.mt-field{display:flex;flex-direction:column;gap:6px}
+.mt-label{font-size:12.5px;color:var(--dg-muted)}
+.mt-field small{display:flex;flex-wrap:wrap;align-items:center;gap:6px;line-height:1.5}
+.mt-field small .dg-pill{font-size:12px;padding:2px 9px;white-space:nowrap}
+.mt-field small b{color:var(--dg-ink)}
+
+/* prioritas: tiga tombol besar */
+.mt-prio{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;padding:4px;border-radius:13px;background:rgba(0,0,0,.25);border:1px solid rgba(200,215,235,.12);width:100%;box-sizing:border-box}
+.mt-prio button{min-height:44px;padding:0 10px;border:0;border-radius:10px;background:transparent;color:var(--dg-muted);font:inherit;font-size:14px;cursor:pointer}
+.mt-prio button[aria-pressed=true]{color:#fff;font-weight:700}
+.mt-prio button.is-rendah[aria-pressed=true]{background:rgba(127,178,229,.22);box-shadow:inset 0 0 0 1px rgba(127,178,229,.5)}
+.mt-prio button.is-sedang[aria-pressed=true]{background:rgba(245,181,68,.2);box-shadow:inset 0 0 0 1px rgba(245,181,68,.5)}
+.mt-prio button.is-tinggi[aria-pressed=true]{background:rgba(255,90,95,.22);box-shadow:inset 0 0 0 1px rgba(255,90,95,.55)}
+.mt-prio button:focus-visible{outline:2px solid var(--dg-info);outline-offset:2px}
+
+.mt-check{flex-direction:row!important;align-items:center;gap:10px!important;min-height:44px;font-size:14px!important;color:var(--dg-ink)!important}
+.mt-check input{width:20px!important;height:20px;min-height:0!important;padding:0!important;accent-color:var(--dg-accent);flex:none}
+
+.mt-err{margin:0;padding:10px 12px;border-radius:12px;font-size:13.5px;line-height:1.45;color:#FFD0D2;background:rgba(255,90,95,.1);border:1px solid rgba(255,90,95,.45)}
+.mt-hint{margin:0;font-size:12.5px;color:var(--dg-dim)}
+
+/* ---------- MaintenanceWorkspace ---------- */
+.dg-maint .mt-prio-tag{font-weight:600}
+.dg-maint .mt-prio-tag.is-tinggi{color:#FFB3B5}
+.dg-maint .mt-prio-tag.is-sedang{color:#F5C46B}
+.dg-maint .mt-prio-tag.is-rendah{color:#A9CCF0}
+.dg-maint .dg-fault p{overflow-wrap:anywhere}
+/* Daftar aset: kode, subsistem, kondisi dan jumlah tidak dipatah per huruf (globals: .table-wrap td overflow-wrap:anywhere);
+   nama dan lokasi dipatah per kata. Tabel tetap bergulir di dalam .table-wrap bila layar sempit. */
+.dg-maint .dg-table td{overflow-wrap:break-word}
+.dg-maint .dg-table td:nth-child(1),.dg-maint .dg-table td:nth-child(3),.dg-maint .dg-table td:nth-child(5),.dg-maint .dg-table td:nth-child(6){white-space:nowrap;overflow-wrap:normal}
+.dg-maint .dg-table td:nth-child(2){min-width:150px}
+.dg-maint .dg-table td:nth-child(4){min-width:110px}
+.dg-maint .dg-table th.num{white-space:normal;width:92px;line-height:1.3}
+
+@media(max-width:650px){
+  .mt-prio button{font-size:13.5px;padding:0 6px}
+}
+@media(prefers-reduced-motion:reduce){
+  .mt-prio button{transition:none}
+}

@@ -1,0 +1,131 @@
+/* ALNAV DMS — Stok & Logistik: tab kelompok stok, tabel barang, riwayat masuk/keluar,
+   dialog StockEditors (Tambah barang / Catat masuk/keluar / Ubah barang) dan pemilih akses
+   kelompok di Administrasi. Mengikuti tema dark-glass (dg-*); target sentuh ≥44px;
+   iPad potret/lanskap dan ponsel tanpa luapan horizontal. */
+
+/* ---------- Tab kelompok ---------- */
+.dg-stk{min-width:0}
+.dg-class-picker.dg-stk-groups{grid-template-columns:repeat(auto-fill,minmax(158px,1fr))}
+.dg-stk-groups button{min-height:64px}
+.dg-stk-groups .dg-class-id{color:var(--dg-ink-2)}
+.dg-stk-groups .dg-class-id svg{display:block}
+.dg-stk-groups button[aria-selected=true] .dg-class-id{color:#fff}
+.dg-stk-groups .dg-class-text b{white-space:normal;line-height:1.25}
+.dg-stk-groups .dg-class-text small{white-space:normal}
+.dg-stk-groups button.is-none{border-style:dashed;border-color:var(--dg-line-2)}
+.dg-stk-supply-actions{margin-top:2px}
+.dg-stk-supply-actions>.dg-btn{flex:0 1 auto;min-height:44px;margin:0}
+
+/* ---------- Tabel barang ---------- */
+.dg-content .dg-table.dg-stk-items tr.is-off td{opacity:.62}
+@media (pointer:coarse){
+  .dg-content .dg-table.dg-stk-items .dg-row-actions .dg-btn{min-height:44px;padding:0 14px}
+  .dg-stk .dg-seg-sm button{min-height:44px}
+}
+@media (max-width:640px){
+  .dg-content .dg-table.dg-stk-items{overflow:visible;border:0;background:transparent;box-shadow:none}
+  .dg-content .dg-table.dg-stk-items table{min-width:0;width:100%;display:block}
+  .dg-stk-items thead{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+  .dg-stk-items tbody{display:flex;flex-direction:column;gap:8px}
+  .dg-stk-items tr{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px 10px;padding:12px;border-radius:12px;background:var(--dg-well)}
+  .dg-content .dg-table.dg-stk-items td{display:block;padding:0;min-width:0;border:0;background:transparent;overflow-wrap:anywhere}
+  .dg-content .dg-table.dg-stk-items tr.is-low td{background:transparent}
+  .dg-content .dg-table.dg-stk-items tr.is-low td:first-child{box-shadow:none}
+  .dg-stk-items tr.is-low{box-shadow:inset 3px 0 0 var(--dg-warn)}
+  .dg-stk-items td[data-label="Kode"]{grid-column:1/-1;order:1;font-size:12px}
+  .dg-stk-items td[data-label="Nama barang"]{grid-column:1/-1;order:0}
+  .dg-stk-items td.num{order:2}
+  .dg-content .dg-table.dg-stk-items td.num{text-align:left;white-space:normal}
+  .dg-stk-items td.num::before{content:attr(data-label);display:block;font-size:11.5px;color:var(--dg-dim)}
+  .dg-stk-items td[data-label="Status"]{order:3;grid-column:1/-1}
+  .dg-stk-items td.dg-row-actions{order:4;grid-column:1/-1;display:flex;gap:8px;text-align:left;white-space:normal}
+  .dg-content .dg-stk-items .dg-row-actions .dg-btn{flex:1 1 0;min-height:44px;margin:0}
+}
+
+/* ---------- Riwayat masuk/keluar ---------- */
+.dg-stk-moves{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+.dg-stk-move{display:flex;flex-direction:column;gap:4px;padding:10px 12px;border-radius:12px;background:var(--dg-well);box-shadow:inset 3px 0 0 rgba(255,255,255,.12);min-width:0}
+.dg-stk-move.is-inbound{box-shadow:inset 3px 0 0 rgba(52,211,153,.7)}
+.dg-stk-move.is-outbound{box-shadow:inset 3px 0 0 rgba(127,178,229,.7)}
+.dg-stk-move-line{margin:0;display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;font-size:13.5px;line-height:1.45;color:var(--dg-ink-2);min-width:0}
+.dg-stk-move-line .dg-pill{font-size:12px;padding:2px 9px;white-space:nowrap}
+.dg-stk-move-line b{color:var(--dg-ink);font-weight:600}
+.dg-stk-qtytext{font-variant-numeric:tabular-nums;white-space:nowrap}
+.dg-stk-item{color:var(--dg-ink);overflow-wrap:anywhere;min-width:0}
+.dg-stk-sep{color:var(--dg-faint)}
+.dg-stk-move time{color:var(--dg-muted);white-space:nowrap}
+.dg-stk-move>small{font-size:12.5px;color:var(--dg-dim);line-height:1.45;overflow-wrap:anywhere}
+
+/* ---------- Dialog StockEditors ---------- */
+.dg-modal-card.dg-editor.dg-stk-editor{width:min(640px,100%);gap:16px}
+.dg-stk-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+.dg-stk-head small{display:block;font-size:12px;color:var(--dg-dim)}
+.dg-stk-head h3{margin:2px 0 0}
+.dg-stk-head p{margin:4px 0 0;font-size:13.5px;color:var(--dg-muted);line-height:1.45}
+.dg-stk-x{flex:none;width:44px;height:44px;border-radius:12px;border:1px solid var(--dg-line);background:rgba(255,255,255,.05);color:var(--dg-ink);font-size:24px;line-height:1;cursor:pointer}
+.dg-stk-x:hover{background:rgba(255,255,255,.1)}
+.dg-editor.dg-stk-editor input,.dg-editor.dg-stk-editor select,.dg-editor.dg-stk-editor textarea{min-height:48px;font-size:16px}
+.dg-editor.dg-stk-editor textarea{min-height:76px;resize:vertical}
+.dg-stk-field{display:flex;flex-direction:column;gap:8px;min-width:0}
+.dg-stk-label{display:flex;align-items:baseline;gap:8px;font-size:13.5px;font-weight:600;color:var(--dg-ink-2)}
+.dg-stk-label em{font-style:normal;font-size:11.5px;font-weight:600;color:#FFB3B5}
+.dg-stk-label em.is-opt{color:var(--dg-dim);font-weight:500}
+.dg-stk-chips{display:flex;flex-wrap:wrap;gap:8px}
+.dg-stk-chips button{flex:0 1 auto;min-height:48px;min-width:72px;padding:6px 14px;border-radius:12px;border:1px solid var(--dg-line);background:rgba(255,255,255,.04);color:var(--dg-ink-2);font:inherit;font-size:15px;font-weight:600;cursor:pointer;text-align:center}
+.dg-stk-chips button:hover{background:rgba(255,255,255,.08)}
+.dg-stk-chips button[aria-pressed=true]{background:var(--dg-accent-soft);border-color:var(--dg-accent-line);color:#fff}
+.dg-stk-chips button:disabled{opacity:.5;cursor:not-allowed}
+.dg-stk-chips button:focus-visible,.dg-stk-toggle button:focus-visible,.dg-stk-x:focus-visible,.dg-stk-more summary:focus-visible,.dg-stk-link:focus-visible{outline:2px solid var(--dg-info);outline-offset:2px}
+.dg-stk-chips.is-groups{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr))}
+.dg-stk-chips.is-groups button{display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:2px;text-align:left;min-width:0}
+.dg-stk-chips.is-groups button b{font-weight:600;line-height:1.25}
+.dg-stk-chips.is-groups button small{font-size:11.5px;font-weight:500;color:#FFB3B5}
+.dg-stk-chips.is-two{display:grid;grid-template-columns:1fr 1fr}
+.dg-stk-inline input{margin-top:2px}
+.dg-stk-toggle{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.dg-stk-toggle button{min-height:56px;display:flex;align-items:center;justify-content:center;gap:10px;border-radius:14px;border:1px solid var(--dg-line);background:rgba(255,255,255,.04);color:var(--dg-ink-2);font:inherit;font-size:17px;font-weight:700;cursor:pointer}
+.dg-stk-toggle button span{font-size:20px;line-height:1}
+.dg-stk-toggle button.is-in[aria-pressed=true]{background:rgba(52,211,153,.16);border-color:rgba(52,211,153,.55);color:#fff}
+.dg-stk-toggle button.is-out[aria-pressed=true]{background:rgba(127,178,229,.18);border-color:rgba(127,178,229,.6);color:#fff}
+.dg-stk-qty{display:flex;align-items:stretch;gap:0;min-width:0}
+.dg-editor.dg-stk-editor .dg-stk-qty input{flex:1 1 auto;min-width:0;min-height:56px;font-size:22px;font-weight:600;font-variant-numeric:tabular-nums;border-top-right-radius:0;border-bottom-right-radius:0}
+.dg-stk-qty b{flex:none;display:flex;align-items:center;max-width:45%;padding:0 14px;border:1px solid rgba(200,215,235,.16);border-left:0;border-radius:0 11px 11px 0;background:rgba(255,255,255,.06);color:var(--dg-ink);font-size:15px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dg-stk-preview{display:block;font-size:13.5px;line-height:1.45;color:var(--dg-muted)}
+.dg-stk-preview b{color:var(--dg-ink);font-variant-numeric:tabular-nums}
+.dg-stk-preview.is-bad,.dg-stk-preview.is-bad b{color:#FFB3B5}
+.dg-stk-more{border:1px solid var(--dg-line);border-radius:12px;background:rgba(255,255,255,.02)}
+.dg-stk-more summary{min-height:48px;display:flex;align-items:center;flex-wrap:wrap;gap:4px 10px;padding:6px 14px;font-size:14.5px;font-weight:600;color:var(--dg-ink-2);cursor:pointer;list-style:none;border-radius:12px}
+.dg-stk-more summary::-webkit-details-marker{display:none}
+.dg-stk-more summary::before{content:"";flex:none;width:8px;height:8px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(-45deg);margin-right:4px;transition:transform .15s}
+.dg-stk-more[open] summary::before{transform:rotate(45deg)}
+.dg-stk-more summary small{font-weight:400}
+.dg-stk-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;padding:4px 14px 14px}
+.dg-stk-grid .dg-stk-wide,.dg-stk-grid .dg-stk-field{grid-column:1/-1}
+.dg-stk-note{margin:0;padding:10px 12px;border-radius:12px;background:rgba(127,178,229,.08);box-shadow:inset 0 0 0 1px rgba(127,178,229,.25);font-size:13px;line-height:1.45;color:var(--dg-ink-2)}
+.dg-stk-empty{margin:0;font-size:14.5px;line-height:1.5;color:var(--dg-ink-2)}
+.dg-stk-link{align-self:flex-start;min-height:44px;padding:0 4px;border:0;background:transparent;color:var(--dg-info);font:inherit;font-size:13.5px;text-decoration:underline;cursor:pointer}
+.dg-stk-actions{display:flex;justify-content:flex-end;gap:10px;position:sticky;bottom:-18px;margin-top:2px;padding:12px 0 2px;background:linear-gradient(180deg,transparent,#0E1A2C 40%)}
+.dg-stk-actions .dg-btn{min-height:48px;min-width:120px;font-size:15px}
+@media (max-width:640px){
+  .dg-stk-actions{bottom:-18px}
+  .dg-stk-actions .dg-btn{flex:1 1 0;min-width:0}
+  .dg-stk-chips.is-groups{grid-template-columns:1fr 1fr}
+  .dg-stk-grid{grid-template-columns:minmax(0,1fr)}
+}
+
+/* ---------- Administrasi: akses kelompok stok ---------- */
+.adm-classes.adm-groups{grid-template-columns:repeat(auto-fill,minmax(180px,1fr))}
+.adm-classes.adm-groups button{min-height:60px}
+.adm-classes.adm-groups button>i{flex:none;position:relative;width:22px;height:22px;border-radius:7px;box-shadow:inset 0 0 0 2px var(--dg-line-2)}
+.adm-classes.adm-groups button[aria-pressed=true]>i{background:#2E9E6A;box-shadow:none}
+.adm-classes.adm-groups button.is-v[aria-pressed=true]>i{background:var(--dg-accent)}
+.adm-classes.adm-groups button[aria-pressed=true]>i::after{content:"";position:absolute;left:7px;top:3px;width:6px;height:11px;border-right:2.5px solid #fff;border-bottom:2.5px solid #fff;transform:rotate(45deg)}
+.adm-group-text{display:flex;flex-direction:column;gap:2px;min-width:0}
+.adm-classes.adm-groups .adm-group-text b{min-width:0;font-size:15px;font-weight:600;line-height:1.25;color:inherit}
+.adm-classes.adm-groups button[aria-pressed=true] .adm-group-text b{color:#fff}
+.adm-group-text small{font-size:12px;line-height:1.3;color:var(--dg-dim)}
+.adm-cls.adm-cls-groups>span{min-width:0;padding:4px 9px;font-size:12.5px;font-weight:600}
+
+@media (prefers-reduced-motion:reduce){
+  .dg-stk-more summary::before{transition:none}
+}
