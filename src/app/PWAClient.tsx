@@ -28,10 +28,10 @@ export default function PWAClient() {
     setInstallEvent(null);
   }
   if (!visible || installed) return null;
-  return <aside className="pwa-install-card" aria-label="Install ALNAV DMS">
-    <div className="pwa-install-copy"><strong>Install ALNAV DMS</strong><span>Add ALNAV DMS to this device as an app.</span>
-      {showIOSHelp && <span className="pwa-ios-help">In Safari: tap Share, then choose “Add to Home Screen”.</span>}
+  return <aside className="pwa-install-card" aria-label="Pasang ALNAV DMS">
+    <div className="pwa-install-copy"><strong>Pasang ALNAV DMS</strong><span>Tambahkan ALNAV DMS ke perangkat ini sebagai aplikasi.</span>
+      {showIOSHelp && <span className="pwa-ios-help">Di Safari: tekan Bagikan, lalu pilih “Tambahkan ke Layar Utama” (Add to Home Screen).</span>}
     </div>
-    <div className="pwa-install-actions"><button type="button" onClick={install}>INSTALL</button><button type="button" className="pwa-dismiss" aria-label="Close" onClick={() => setVisible(false)}>×</button></div>
+    <div className="pwa-install-actions"><button type="button" onClick={install}>PASANG</button><button type="button" className="pwa-dismiss" aria-label="Tutup" onClick={() => setVisible(false)}>×</button></div>
   </aside>;
 }

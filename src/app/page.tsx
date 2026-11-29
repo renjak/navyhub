@@ -1,40 +1,43 @@
 "use client";
-import {useCallback,useEffect,useMemo,useRef,useState} from "react";
+import {useCallback,useEffect,useMemo,useRef,useState,useSyncExternalStore} from "react";
 import {createClient,type User} from "@supabase/supabase-js";
 import JagaDarat from "./JagaDarat";
 import AdminAccess from "./AdminAccess";
 import JagaLaut from "./JagaLaut";
-import {stockClasses,itemBelongsToStockClass} from "./stockClasses";
 import StockWorkspace from "./StockWorkspace";
-import {en,enText,depLabel} from "./displayEn";
+import StockEditors,{type StockEditorMode,type NewItemDraft,conditionFor} from "./StockEditors";
+import {dateId,nfId,todayWib} from "./displayId";
 import MaintenanceWorkspace from "./MaintenanceWorkspace";
+import MaintenanceEditors,{newFaultDraft,newAssetDraft,updateMaintenanceStatus as updateFaultStatus} from "./MaintenanceEditors";
+import KomandanRandu,{useKomandanQueue} from "./KomandanRandu";
 import DailyWatchArchive from "./DailyWatchArchive";
 import {NavRuntimeProvider,NavRunningChips,useNav} from "./NavRuntime";
-import NavMapButton from "./NavMap";
 import IntroSplash from "./intro/IntroSplash";
 import DashboardHome from "./DashboardHome";
 import {IdleGuard} from "./Security";
 import LogoLoader3D from "./LogoLoader3D";
 import dynamic from "next/dynamic";
 import {IS_WEB_DEMO,openRealSignIn} from "./demo/mode";
-import {demoFetch,demoAuthStorage} from "./demo/data";
-const VesselModel3D=dynamic(()=>import("./VesselModel3D"),{ssr:false,loading:()=><div className="dg-3d-loading">Loading 3D model…</div>});
-/* Browser tab = KABUZEN web demo: fictional data served in-browser, never the production database.
-   Native app and installed PWA = the real, login-protected database. */
+import {demoFetch,demoAuthStorage,getDemoStatus,subscribeDemoStatus,DEMO_BANNER_TEXT} from "./demo/data";
+const VesselModel3D=dynamic(()=>import("./VesselModel3D"),{ssr:false,loading:()=><div className="dg-3d-loading">Memuat model 3D…</div>});
+/* Browser tab = KABUZEN web demo: fictional data in the shared demo database (same-origin /api/demo proxy,
+  in-browser fallback when it is offline), never the production database. Native app and installed PWA = the real, login-protected database. */
 const sb=IS_WEB_DEMO
  ?createClient("https://demo.supabase.co","demo-public-key",{global:{fetch:demoFetch},auth:{storage:demoAuthStorage("sb-demo-auth-token"),persistSession:true,autoRefreshToken:false,detectSessionInUrl:false}})
  :createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!,process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!);
 /* PDF reader is only needed for PHST import: load it on demand instead of with the app. */
 let pdfjsPromise:Promise<typeof import("pdfjs-dist/legacy/build/pdf.mjs")>|null=null;
 function loadPdfjs(){if(!pdfjsPromise)pdfjsPromise=import("pdfjs-dist/legacy/build/pdf.mjs").then(m=>{m.GlobalWorkerOptions.workerSrc=new URL("pdfjs-dist/legacy/build/pdf.worker.mjs",import.meta.url).toString();return m});return pdfjsPromise}
+/* title = sidebar label (English per owner decision, except "Kondisi Teknis"); nameId = Indonesian name for breadcrumb/search;
+  label/desc = Indonesian hero text and search keywords. Ids and tables never change. */
 const menu=[
- {id:"Dashboard",title:"Dashboard",label:"DASHBOARD",desc:"Command centre",icon:"⌂"},
- {id:"NAVYLOG",title:"PHST Logbook",label:"LOGBOOK",desc:"Activity journal & handover",icon:"▤",table:"activity_logs"},
- {id:"NAVYSTOCK",title:"Stock",label:"STOCK",desc:"Inventory & logistics",icon:"▣",table:"inventory_items"},
- {id:"NAVYCREW",title:"Personnel",label:"PERSONNEL",desc:"Personnel & watch roster",icon:"♙",table:"personnel"},
- {id:"NAVYMAINT",title:"Maintenance",label:"MAINTENANCE",desc:"Equipment maintenance",icon:"⚙",table:"maintenance_assets"},
- {id:"NAVYDOCS",title:"Archive",label:"ARCHIVE",desc:"Documents & archive",icon:"▧",table:"daily_watch_reports"},
- {id:"ADMINISTRATION",title:"Administration",label:"ADMINISTRATION",desc:"Accounts, departments & access rights",icon:"⚿"},
+{id:"Dashboard",title:"Dashboard",nameId:"Dasbor",label:"DASBOR",desc:"Pusat kendali · beranda",icon:"⌂"},
+{id:"NAVYLOG",title:"PHST Logbook",nameId:"Logbook PHST",label:"LOGBOOK PHST",desc:"Jurnal kegiatan, jaga & serah terima · Komandan Randu",icon:"▤",table:"activity_logs"},
+{id:"NAVYSTOCK",title:"Stock",nameId:"Stok & Logistik",label:"STOK & LOGISTIK",desc:"Persediaan, bahan bakar, air tawar & amunisi",icon:"▣",table:"inventory_items"},
+{id:"NAVYCREW",title:"Personnel",nameId:"Personel",label:"PERSONEL",desc:"Personel & jadwal jaga",icon:"♙",table:"personnel"},
+{id:"NAVYMAINT",title:"Kondisi Teknis",nameId:"Kondisi Teknis",label:"KONDISI TEKNIS",desc:"Kondisi aset, kerusakan & pemeliharaan",icon:"⚙",table:"maintenance_assets"},
+{id:"NAVYDOCS",title:"Archive",nameId:"Arsip",label:"ARSIP",desc:"Dokumen & arsip serah terima",icon:"▧",table:"daily_watch_reports"},
+{id:"ADMINISTRATION",title:"Administration",nameId:"Administrasi",label:"ADMINISTRASI",desc:"Akun, departemen & hak akses",icon:"⚿"},
 ];
 const menuGroups=[
  {label:"Operations",ids:["Dashboard","NAVYLOG"]},
@@ -164,57 +167,39 @@ function parsePhstLines(lines:string[]):ImportedPlan[]{
  }
  return out;
 }
-const titles:Record<string,string>={activity_logs:"Activity Journal",maintenance_assets:"Asset Register",maintenance_records:"Maintenance History",inventory_items:"Inventory Master",stock_movements:"Stock Transactions",checklists:"Checklist Templates",checklist_items:"Checklist Items",checklist_runs:"Checklist Runs",personnel:"Personnel Register",daily_watch_reports:"Watch Handover Archive"};
-const fields:Record<string,string[]>={activity_logs:["activity_date","activity_time","title","category","description","status"],maintenance_assets:["asset_code","asset_name","category","location_label","condition_label","is_active"],maintenance_records:["report_date","issue_description","action_taken","status"],inventory_items:["item_code","item_name","category","unit_of_measure","initial_quantity","stock_ready","stock_unready","minimum_stock","brand","caliber","caliber_unit","secondary_caliber","ammo_type","lot_no","manufacture_year","country_of_origin","unit_price","capacity_liters","is_active"],stock_movements:["movement_date","movement_type","quantity","reference_no","condition_status","movement_purpose","notes"],checklists:["title","category","description","is_active"],checklist_items:["item_order","item_label","is_required"],checklist_runs:["performed_at","summary"],personnel:["sequence_no","full_name","rank_title","nrp","position","roster_period"]};
-const labels:Record<string,string>={activity_date:"Date",activity_time:"Time",title:"Title",category:"Category",description:"Description",status:"Status",asset_code:"Asset code",asset_name:"Asset name",location_label:"Location",condition_label:"Condition",is_active:"Active",report_date:"Report date",issue_description:"Fault",action_taken:"Action taken",item_code:"Item code",item_name:"Item name",unit_of_measure:"Unit",stock_ready:"Ready stock",stock_unready:"Not-ready stock",minimum_stock:"Minimum stock",brand:"Brand",caliber:"Calibre",caliber_unit:"Calibre unit",secondary_caliber:"Secondary calibre",ammo_type:"Ammunition type",lot_no:"Lot number",manufacture_year:"Year of manufacture",country_of_origin:"Country of origin",unit_price:"Unit price",initial_quantity:"Initial quantity",capacity_liters:"Capacity (L)",movement_date:"Transaction date",movement_type:"Transaction type",quantity:"Quantity",reference_no:"Reference number",condition_status:"Condition",movement_purpose:"Purpose",notes:"Notes",item_order:"Order",item_label:"Inspection item",is_required:"Required",performed_at:"Performed at",summary:"Summary",sequence_no:"No.",full_name:"Name",rank_title:"Rank",nrp:"NRP",position:"Position",roster_period:"Period",remarks:"Remarks"};
-const fmt=(v:any)=>v===null||v===undefined||v===""?"—":typeof v==="boolean"?(v?"Yes":"No"):typeof v==="object"?JSON.stringify(v):String(v);
-function parseWatchMeta(description?:string){const values:Record<string,string>={};for(const line of (description||"").split("\n")){const i=line.indexOf(":");if(i>0)values[line.slice(0,i)]=line.slice(i+1).trim()}return values}
-function LogShip3D({sb,unitId,userId,role,canAccessClassV,modes}:{sb:any;unitId:string;userId:string;role:string;canAccessClassV:boolean;modes:Array<"jaga"|"putar-ulang"|"latihan">}){const nav=useNav();return <VesselModel3D lang="id" supabase={sb} unitId={unitId} userId={userId} role={role} canAccessClassV={canAccessClassV} modes={modes} nav={{gps:nav.gps,sim:null}} className="dg-3d"/>}
+const titles:Record<string,string>={personnel:"Daftar Personel"};
+const fields:Record<string,string[]>={personnel:["sequence_no","full_name","rank_title","nrp","position","roster_period"]};
+const labels:Record<string,string>={sequence_no:"No.",full_name:"Nama",rank_title:"Pangkat",nrp:"NRP",position:"Jabatan",roster_period:"Periode",department_code:"Departemen",remarks:"Keterangan"};
+const fmt=(v:any)=>v===null||v===undefined||v===""?"—":typeof v==="boolean"?(v?"Ya":"Tidak"):typeof v==="object"?JSON.stringify(v):String(v);
+function LogShip3D({sb,unitId,userId,role,canAccessClassV,modes}:{sb:any;unitId:string;userId:string;role:string;canAccessClassV:boolean;modes:Array<"jaga"|"putar-ulang"|"latihan">}){const nav=useNav();return <VesselModel3D supabase={sb} unitId={unitId} userId={userId} role={role} canAccessClassV={canAccessClassV} modes={modes} nav={{gps:nav.gps,sim:null}} className="dg-3d"/>}
 export default function Home(){
  const [user,setUser]=useState<User|null>(null),[profile,setProfile]=useState<Profile|null>(null),[loading,setLoading]=useState(true),[email,setEmail]=useState(""),[password,setPassword]=useState(""),[error,setError]=useState(""),[busy,setBusy]=useState(false),[module,setModule]=useState("Dashboard"),[rows,setRows]=useState<RowData[]>([]),[movements,setMovements]=useState<RowData[]>([]),[search,setSearch]=useState(""),[notice,setNotice]=useState("");
- const [dbCounts,setDbCounts]=useState({personnel:"—",inventory:"—",movements:"—",logs:"—"});
- const [editingCell,setEditingCell]=useState<{id:string;field:string}|null>(null),[cellDraft,setCellDraft]=useState("");
- const [cellSaving,setCellSaving]=useState(false);
  const [supplyRows,setSupplyRows]=useState<RowData[]>([]),[supplyTick,setSupplyTick]=useState(0);
  const [supplyDraft,setSupplyDraft]=useState<RowData|null>(null),[supplySaving,setSupplySaving]=useState(false);
  const [skiffFuelDraft,setSkiffFuelDraft]=useState<RowData|null>(null),[skiffFuelSaving,setSkiffFuelSaving]=useState(false);
- const [stockDraft,setStockDraft]=useState<RowData|null>(null),[stockSaving,setStockSaving]=useState(false);
- const [maintenanceRows,setMaintenanceRows]=useState<RowData[]>([]),[maintenanceDraft,setMaintenanceDraft]=useState<RowData|null>(null),[maintenanceSaving,setMaintenanceSaving]=useState(false);
- const [assetDraft,setAssetDraft]=useState<RowData|null>(null),[assetSaving,setAssetSaving]=useState(false),[maintSection,setMaintSection]=useState("ALL");
- const [movementDraft,setMovementDraft]=useState<RowData|null>(null),[movementSaving,setMovementSaving]=useState(false);
- const [expandedStockClass,setExpandedStockClass]=useState<string|null>("I");
+ const [maintenanceRows,setMaintenanceRows]=useState<RowData[]>([]),[maintenanceDraft,setMaintenanceDraft]=useState<RowData|null>(null);
+ const [assetDraft,setAssetDraft]=useState<RowData|null>(null),[maintSection,setMaintSection]=useState("ALL");
+ const [stockEditor,setStockEditor]=useState<{mode:StockEditorMode;itemId?:string;draft?:NewItemDraft}|null>(null);
+ const [expandedStockClass,setExpandedStockClass]=useState<string|null>("bahan_bakar");
  const [crewDraft,setCrewDraft]=useState<RowData|null>(null),[crewSaving,setCrewSaving]=useState(false);
- const [planDate,setPlanDate]=useState(()=>{const d=new Date();d.setDate(d.getDate()+1);return d.toLocaleDateString("en-CA")});
- const [planTime,setPlanTime]=useState("07:00");
- const [planTitle,setPlanTitle]=useState("");
- const [planCategory,setPlanCategory]=useState("Umum");
- const [planDescription,setPlanDescription]=useState("");
- const [planResources,setPlanResources]=useState("");
- const [tomorrowPlans,setTomorrowPlans]=useState<RowData[]>([]);
- const [deptEditDraft,setDeptEditDraft]=useState<RowData|null>(null),[deptEditSaving,setDeptEditSaving]=useState(false);
  const [docPlans,setDocPlans]=useState<ImportedPlan[]>([]);
  const [docMeta,setDocMeta]=useState<Record<string,string>>({});
  const [docDailyMeta,setDocDailyMeta]=useState<Array<{activity_date:string;meta:Record<string,string>}>>([]);
  const [docName,setDocName]=useState("");
  const [docBusy,setDocBusy]=useState(false);
  const refreshProfile=useCallback(async(u:User)=>{const {data,error}=await sb.from("profiles").select("id,full_name,rank_title,unit_id,role,is_active,department_code,is_department_head,can_access_class_v,stock_classes").eq("id",u.id).maybeSingle();if(error)throw error;setProfile(data as Profile|null)},[]);
- useEffect(()=>{let alive=true;const t0=performance.now();sb.auth.getSession().then(async({data})=>{const u=data.session?.user??null;if(!alive)return;setUser(u);if(u){try{await refreshProfile(u)}catch(e){setError("Failed to load account profile.")}}/* keep the 3D loading mark on screen long enough for one full turn */const wait=Math.max(0,1500-(performance.now()-t0));window.setTimeout(()=>{if(alive)setLoading(false)},wait)});const {data:listener}=sb.auth.onAuthStateChange((_event,session)=>{const u=session?.user??null;setUser(u);if(!u){setProfile(null);setRows([]);setMovements([])}else{setTimeout(()=>refreshProfile(u).catch(()=>setError("Failed to load profile.")),0)}});return()=>{alive=false;listener.subscription.unsubscribe()}},[refreshProfile]);
+ useEffect(()=>{let alive=true;const t0=performance.now();sb.auth.getSession().then(async({data})=>{const u=data.session?.user??null;if(!alive)return;setUser(u);if(u){try{await refreshProfile(u)}catch(e){setError("Gagal memuat profil akun.")}}/* keep the 3D loading mark on screen long enough for one full turn */const wait=Math.max(0,1500-(performance.now()-t0));window.setTimeout(()=>{if(alive)setLoading(false)},wait)});const {data:listener}=sb.auth.onAuthStateChange((_event,session)=>{const u=session?.user??null;setUser(u);if(!u){setProfile(null);setRows([]);setMovements([])}else{setTimeout(()=>refreshProfile(u).catch(()=>setError("Gagal memuat profil.")),0)}});return()=>{alive=false;listener.subscription.unsubscribe()}},[refreshProfile]);
  const isViewer=profile?.role==="viewer";
  const isAdmin=profile?.role==="admin";
  const canManage=profile?.role==="admin"||profile?.role==="commander";
  const canAccessClassV=canManage||profile?.can_access_class_v===true;
  const canOperate=["admin","commander","officer","operator"].includes(profile?.role||"");
+ /* Komandan Randu (P1): Komandan dan Admin (web demo: KABUZEN = admin). */
+ const canRandu=(profile?.role==="admin"||profile?.role==="commander")&&!isViewer;
  const visibleMenu=useMemo(()=>menu.filter(m=>m.id!=="ADMINISTRATION"||isAdmin),[isAdmin]);
  const selected=menu.find(m=>m.id===module);
  useEffect(()=>{if(!visibleMenu.some(m=>m.id===module))setModule("Dashboard")},[visibleMenu,module]);
- useEffect(()=>{if(!profile?.unit_id)return;let live=true;(async()=>{const names=["inventory_items","stock_movements","activity_logs"];const results=await Promise.all([sb.rpc("personnel_directory",{},{count:"exact",head:true}),...names.map(table=>sb.from(table).select("*",{count:"exact",head:true}).eq("unit_id",profile.unit_id!))]);if(live)setDbCounts({personnel:results[0].error?"—":String(results[0].count??0),inventory:results[1].error?"—":String(results[1].count??0),movements:results[2].error?"—":String(results[2].count??0),logs:results[3].error?"—":String(results[3].count??0)})})();return()=>{live=false}},[profile?.unit_id]);
  useEffect(()=>{if(!profile?.unit_id)return;let live=true;(async()=>{const {data,error}=await sb.from("inventory_items").select("id,item_name,category,capacity_liters,stock_ready,stock_unready,unit_of_measure").eq("unit_id",profile.unit_id!).eq("is_active",true).in("category",["Air Tawar","BBM"]);if(live)setSupplyRows(error?[]:(data||[]) as RowData[])})();return()=>{live=false}},[profile?.unit_id,supplyTick]);
- const loadTomorrowPlans=useCallback(async()=>{if(!profile?.unit_id)return;const now=new Date();const today=[now.getFullYear(),String(now.getMonth()+1).padStart(2,"0"),String(now.getDate()).padStart(2,"0")].join("-");const {data,error}=await sb.from("activity_logs").select("id,activity_date,activity_time,title,description,category,status").eq("unit_id",profile.unit_id).gte("activity_date",today).order("activity_date",{ascending:true}).order("activity_time",{ascending:true});if(error){setNotice("Agenda tersimpan tidak dapat dimuat: "+error.message);return}const rows=(data||[]) as RowData[];const nextDate=rows[0]?.activity_date;setTomorrowPlans(nextDate?rows.filter(p=>p.activity_date===nextDate):[])},[profile?.unit_id]);
- const agendaDutyMeta=useMemo(()=>parseWatchMeta(tomorrowPlans.find(p=>p.category==="PHST META")?.description),[tomorrowPlans]);
- const agendaVisibleRows=useMemo(()=>tomorrowPlans.filter(p=>p.category!=="PHST META"&&p.category!=="D. KHUSUS"&&(!p.activity_time||p.activity_time.slice(0,5)<="22:00")),[tomorrowPlans]);
- const agendaDeptRows=useMemo(()=>departmentOrder.map(code=>tomorrowPlans.find(p=>p.category==="D. KHUSUS"&&normalizeDepartment(String(p.title||""))===code)||{id:"dept-"+code,title:code,description:"",category:"D. KHUSUS",activity_date:tomorrowPlans[0]?.activity_date}),[tomorrowPlans]);
- async function saveDeptAgenda(){if(!canManage||!profile?.unit_id||!deptEditDraft?.id){setNotice("Hanya Admin atau Komandan yang dapat mengubah kegiatan departemen.");return}const title=normalizeDepartment(String(deptEditDraft.title||""));const description=String(deptEditDraft.description||"").trim();if(!title){setNotice("Departemen harus DEPOPS, DEPSIN, DEPEKA, atau DEPLOG.");return}setDeptEditSaving(true);const payload={title,description,category:"D. KHUSUS"};const result=deptEditDraft.id&&String(deptEditDraft.id).startsWith("dept-")?await sb.from("activity_logs").insert({unit_id:profile.unit_id,created_by:user?.id,activity_date:deptEditDraft.activity_date||tomorrowPlans[0]?.activity_date,activity_time:null,status:"draft",...payload}):await sb.from("activity_logs").update(payload).eq("id",deptEditDraft.id).eq("unit_id",profile.unit_id);if(result.error){setNotice("Kegiatan departemen gagal disimpan: "+result.error.message)}else{setNotice("Kegiatan departemen "+title+" berhasil disimpan.");setDeptEditDraft(null);await loadTomorrowPlans()}setDeptEditSaving(false)}
- useEffect(()=>{if(user&&profile?.unit_id)loadTomorrowPlans()},[user,profile?.unit_id,loadTomorrowPlans]);
  async function handlePhstUpload(e:React.ChangeEvent<HTMLInputElement>){const file=e.target.files?.[0];if(!file)return;setDocBusy(true);setNotice("");setDocName(file.name);try{const ext=file.name.toLowerCase();const lines=ext.endsWith(".docx")?await readDocxText(file):ext.endsWith(".pdf")?await readPdfText(file):(()=>{throw new Error("Gunakan dokumen Word (.docx) atau PDF (.pdf).")})();const parsed=parsePhstLines(lines);if(!parsed.length)throw new Error("Tidak ditemukan bagian A sampai E atau jadwal kegiatan. Periksa format PHST.");const meta=parsePhstHeader(lines);setDocMeta(meta);setDocDailyMeta(parsePhstDailyMeta(lines));if(Object.keys(meta).length)parsed.push({activity_date:parsed[0].activity_date,activity_time:null,title:"Petugas dan kesiapan jaga",description:Object.entries(meta).map(([k,v])=>k+": "+v).join("\n"),category:"PHST META"});setDocPlans(parsed);setNotice("Dokumen berhasil dibaca. Periksa hasil ekstraksi sebelum menyimpan ke Logbook.")}catch(err){setDocPlans([]);setNotice(err instanceof Error?err.message:"Dokumen gagal diproses.")}finally{setDocBusy(false);e.target.value=""}}
  async function importPhstPlans(){
   if(!profile?.unit_id||!user||!docPlans.length){setNotice("Pastikan akun, unit, dan dokumen PHST sudah tersedia.");return;}
@@ -229,6 +214,8 @@ export default function Home(){
   if(!newPlans.length){setNotice("Seluruh isi PHST sudah tercatat. Tidak ada data yang ditambahkan dan riwayat tetap utuh.");setBusy(false);return;}
   const payload=newPlans.map(p=>({unit_id:profile.unit_id,created_by:user.id,activity_date:p.activity_date,activity_time:p.activity_time,title:p.title,description:p.description,category:canonicalCategory(p.category),status:"draft"}));
   // Import every dated duty roster independently; only C. UMUM rows become the officer checklist.
+  // Section C of a day that the Komandan already reviewed is locked in the database: do not re-import it.
+  const reviewedDates:string[]=[];
   for(const dailyMeta of docDailyMeta){
    const meta=dailyMeta.meta,officer=meta["Perwira Jaga"]||"";
    const officerNrp=(officer.match(/NRP\s*([\w/.-]+)/i)||[])[1]||null;
@@ -238,119 +225,94 @@ export default function Home(){
    const {data:daily,error:dailyError}=await sb.from("phst_daily_orders").upsert({unit_id:profile.unit_id,activity_date:dailyMeta.activity_date,duty_officer:cleanOfficer,duty_officer_nrp:officerNrp,duty_division:meta["Divisi Jaga"]||"",duty_nco:meta["Bintara Jaga"]||"",duty_messenger:meta["Caraka"]||"",duty_attire:meta["Tenue Jaga"]||"",...brief,source_file:docName,source_verified:true},{onConflict:"unit_id,activity_date"}).select("id").single();
    if(dailyError){setNotice("Data personel PHST "+dailyMeta.activity_date+" gagal disimpan: "+dailyError.message);setBusy(false);return;}
    const checklist=docPlans.filter(p=>p.activity_date===dailyMeta.activity_date&&p.category==="C. UMUM"&&p.activity_time).map((p,i)=>({unit_id:profile.unit_id,daily_order_id:daily.id,sequence_no:i+1,scheduled_time:p.activity_time,activity_text:p.title}));
-   if(checklist.length){const {error:checkError}=await sb.from("phst_checklist_items").upsert(checklist,{onConflict:"daily_order_id,sequence_no"});if(checkError){setNotice("Checklist Bagian C "+dailyMeta.activity_date+" gagal disimpan: "+checkError.message);setBusy(false);return;}}
+   if(checklist.length){const {data:reviewed}=await sb.from("phst_commander_reviews").select("id").eq("daily_order_id",daily.id).maybeSingle();
+   if(reviewed)reviewedDates.push(dailyMeta.activity_date);else{const {error:checkError}=await sb.from("phst_checklist_items").upsert(checklist,{onConflict:"daily_order_id,sequence_no"});
+   if(checkError){setNotice("Ceklis Bagian C "+dailyMeta.activity_date+" gagal disimpan: "+checkError.message);setBusy(false);return;}}}
   }
   const {error:insertError}=await sb.from("activity_logs").insert(payload);
-  if(insertError){setNotice("PHST gagal disimpan. Riwayat lama tetap aman: "+insertError.message);await loadTomorrowPlans();}
+  if(insertError){setNotice("PHST gagal disimpan. Riwayat lama tetap aman: "+insertError.message);}
   else{
-   setNotice("PHST berhasil disimpan tanpa menghapus riwayat. "+newPlans.length+" data baru ditambahkan; "+(docPlans.length-newPlans.length)+" data identik dilewati.");
-   setDocPlans([]);setDocMeta({});setDocDailyMeta([]);setDocName("");setLogRefresh(n=>n+1);await loadModule();await loadTomorrowPlans();
+   const reviewedNote=reviewedDates.map(d=>" PHST "+dateId(d)+": sudah di-Randu Komandan — ceklis Bagian C tidak diimpor ulang.").join("");
+   setDocPlans([]);setDocMeta({});setDocDailyMeta([]);setDocName("");setLogRefresh(n=>n+1);randuQueue.reload();
+   await loadModule("PHST berhasil disimpan tanpa menghapus riwayat. "+newPlans.length+" data baru ditambahkan; "+(docPlans.length-newPlans.length)+" data identik dilewati."+reviewedNote);
   }
   setBusy(false);
  }
- async function savePlan(e:React.FormEvent){e.preventDefault();if(!profile?.unit_id||!user){setNotice("Account is not linked to a unit.");return;}setBusy(true);setNotice("");const details=["RENCANA KEGIATAN: "+planDescription.trim(),"PERALATAN / BAHAN YANG DIGUNAKAN: "+(planResources.trim()||"Belum ditentukan")].join("\n");const {error}=await sb.from("activity_logs").insert({unit_id:profile.unit_id,created_by:user.id,activity_date:planDate,activity_time:planTime||null,title:planTitle.trim(),description:details,category:planCategory,status:"draft"});if(error)setNotice("Plan not saved: "+error.message);else{setNotice("Activity plan saved as draft.");setPlanTitle("");setPlanDescription("");setPlanResources("");await loadModule();await loadTomorrowPlans()}setBusy(false)}
- const loadModule=useCallback(async()=>{if(!selected?.table||!profile?.unit_id)return;setBusy(true);setNotice("");let q:any=selected.table==="personnel"?(canManage?sb.from("personnel").select("id,unit_id,roster_period,sequence_no,full_name,rank_title,nrp,position,department_code,created_at,updated_at").eq("unit_id",profile.unit_id):sb.rpc("personnel_directory").select("id,unit_id,roster_period,sequence_no,full_name,rank_title,nrp,position,department_code,created_at,updated_at")).limit(500):sb.from(selected.table).select("*").eq("unit_id",profile.unit_id).limit(500);if(selected.table==="inventory_items"&&!canAccessClassV)q=q.neq("supply_class","V");if(selected.table==="personnel")q=q.order("sequence_no",{ascending:true});else if(selected.table==="inventory_items")q=q.order("item_name",{ascending:true});else q=q.order("created_at",{ascending:false});const {data,error}=await q;if(error){setNotice("Data cannot be loaded with this account's access rights: "+error.message);setRows([])}else setRows((data||[]) as RowData[]);if(module==="NAVYSTOCK"){const {data:m,error:me}=await sb.from("stock_movements").select("*").eq("unit_id",profile.unit_id).order("movement_date",{ascending:false}).limit(100);setMovements((m||[]) as RowData[]);if(me)setNotice("Transaction history could not be loaded: "+me.message)}else setMovements([]);if(module==="NAVYMAINT"){const {data:m,error:me}=await sb.from("maintenance_records").select("*").eq("unit_id",profile.unit_id).order("report_date",{ascending:false}).limit(200);setMaintenanceRows((m||[]) as RowData[]);if(me)setNotice("Maintenance history could not be loaded: "+me.message)}else setMaintenanceRows([]);setBusy(false)},[selected,profile?.unit_id,module,canManage,canAccessClassV]);
+ /* msg: result text of the action that triggered the reload (kept visible; load errors are appended). */
+ const loadModule=useCallback(async(msg?:string)=>{if(!selected?.table||!profile?.unit_id)return;setBusy(true);setNotice(msg||"");const notes:string[]=msg?[msg]:[];
+  let q:any=selected.table==="personnel"?(canManage?sb.from("personnel").select("id,unit_id,roster_period,sequence_no,full_name,rank_title,nrp,position,department_code,created_at,updated_at").eq("unit_id",profile.unit_id)
+   :sb.rpc("personnel_directory").select("id,unit_id,roster_period,sequence_no,full_name,rank_title,nrp,position,department_code,created_at,updated_at")).limit(500):sb.from(selected.table).select("*").eq("unit_id",profile.unit_id).limit(500);
+  /* Class V rows are hidden by RLS ("restrict inventory reads by stock class"); no client filter, it also dropped rows without supply_class. */
+  if(selected.table==="personnel")q=q.order("sequence_no",{ascending:true});else if(selected.table==="inventory_items")q=q.order("item_name",{ascending:true});else q=q.order("created_at",{ascending:false});
+  const {data,error}=await q;if(error){notes.push("Data tidak dapat dimuat dengan hak akses akun ini: "+error.message);setRows([])}else setRows((data||[]) as RowData[]);
+  if(module==="NAVYSTOCK"){const {data:m,error:me}=await sb.from("stock_movements").select("*").eq("unit_id",profile.unit_id).order("movement_date",{ascending:false}).limit(100);setMovements((m||[]) as RowData[]);
+   if(me)notes.push("Riwayat transaksi tidak dapat dimuat: "+me.message)}else setMovements([]);
+  if(module==="NAVYMAINT"){const {data:m,error:me}=await sb.from("maintenance_records").select("*").eq("unit_id",profile.unit_id).order("report_date",{ascending:false}).limit(200);setMaintenanceRows((m||[]) as RowData[]);
+   if(me)notes.push("Riwayat kerusakan belum dapat dimuat: "+me.message)}else setMaintenanceRows([]);
+  setNotice(notes.join(" "));setBusy(false)},[selected,profile?.unit_id,module,canManage]);
  useEffect(()=>{if(user&&profile?.unit_id&&profile.is_active)loadModule()},[user,profile,loadModule]);
- const saveInlineCell=async(row:RowData,field:string)=>{if(!canManage||!profile?.unit_id||!row.id)return;const numeric=["sequence_no","minimum_stock","initial_quantity","stock_ready","stock_unready","unit_price","capacity_liters","manufacture_year"];const dateFields=["roster_period","birth_date"];let value:any=cellDraft;if(field==="is_active")value=cellDraft==="true";else if(numeric.includes(field))value=cellDraft.trim()===""?null:Number(cellDraft);else if(dateFields.includes(field))value=cellDraft.trim()||null;else value=cellDraft.trim()||null;if(numeric.includes(field)&&value!==null&&(!Number.isFinite(value)||(field==="manufacture_year"&&!Number.isInteger(value)))){setNotice("The value must be a valid number.");return}setCellSaving(true);const {data,error}=await sb.from(selected?.table||"").update({[field]:value,updated_at:new Date().toISOString()}).eq("id",row.id).eq("unit_id",profile.unit_id).select("id").maybeSingle();if(error)setNotice("Failed to save change: "+error.message);else if(!data)setNotice("No rows were updated. Check edit permission and the active unit.");else{setRows(old=>old.map(x=>x.id===row.id?{...x,[field]:value}:x));setNotice("Field updated.");}setCellSaving(false);setEditingCell(null)};
- const saveStockItem=async()=>{
-  if(!canManage||!profile?.unit_id||!stockDraft){setNotice("The account has no management rights or unit data is not available.");return}
-  const itemCode=String(stockDraft.item_code||"").trim();
-  const itemName=String(stockDraft.item_name||"").trim();
-  if(!itemCode||!itemName){setNotice("Item code and name are required.");return}
-  setStockSaving(true);setNotice("");
-  try{
-   const numeric=["minimum_stock","unit_price","capacity_liters","manufacture_year"];
-   const payload:any={};
-   for(const k of ["item_code","item_name","category","unit_of_measure","brand","caliber","caliber_unit","secondary_caliber","ammo_type","lot_no","country_of_origin"]){
-    const value=String(stockDraft[k]??"").trim();
-    payload[k]=value||(k==="category"?"Logistik":k==="unit_of_measure"?"unit":null);
-   }
-   for(const k of numeric){
-    const raw=stockDraft[k];
-    const value=raw===""||raw===null||raw===undefined?null:Number(raw);
-    if(value!==null&&(!Number.isFinite(value)||(k==="manufacture_year"&&!Number.isInteger(value)))){
-     setNotice("Nilai "+k.replaceAll("_"," ")+" must be a valid number.");return;
-    }
-    payload[k]=k==="minimum_stock"&&value===null?0:value;
-   }
-   payload.supply_class=stockDraft.supply_class||null;
-   payload.department_code=stockDraft.department_code||null;
-   payload.is_active=stockDraft.is_active!==false;
-   payload.updated_at=new Date().toISOString();
-   let result:any;
-   if(stockDraft.id){
-    result=await sb.from("inventory_items").update(payload).eq("id",stockDraft.id).eq("unit_id",profile.unit_id).select("id").maybeSingle();
-    if(!result.error&&!result.data){setNotice("No change: the row was not found in this unit or the account lacks UPDATE permission. Check the admin/commander role and access policy.");return}
-   }else{
-    result=await sb.from("inventory_items").insert({...payload,unit_id:profile.unit_id}).select("id").single();
-   }
-   if(result.error){setNotice("Failed to save stock: "+result.error.message);return}
-   setNotice(stockDraft.id?"Inventory changes saved.":"New item added.");
-   setStockDraft(null);
-   await loadModule();
-  }catch(error:any){
-   setNotice("Failed to save stock: "+(error?.message||"Unknown error"));
-  }finally{
-   setStockSaving(false);
-  }
- };
  async function saveSkiffFuelData(){
-  if(!isAdmin||!profile?.unit_id||!user||!skiffFuelDraft?.id){setNotice("Rescue boat fuel data is not available or the account is not Admin.");return}
+  if(!isAdmin||!profile?.unit_id||!user||!skiffFuelDraft?.id){setNotice("Data BBM skoci tidak tersedia atau akun bukan Admin.");return}
+  const fail=(m:string)=>setSkiffFuelDraft((v:any)=>v?{...v,_err:m}:v);
   const current=Number(skiffFuelDraft.stock_ready_current||0),target=Number(skiffFuelDraft.target_stock);
-  if(!Number.isFinite(target)||target<0){setNotice("Rescue boat fuel must be zero litres or more.");return}
+  if(String(skiffFuelDraft.target_stock??"").trim()===""||!Number.isFinite(target)||target<0){fail("Isi BBM skoci harus berupa angka nol liter atau lebih.");return}
+  const delta=target-current;if(delta===0){setSkiffFuelDraft(null);setNotice("Tidak ada perubahan: BBM skoci tetap "+nfId(target,2)+" liter.");return}
   setSkiffFuelSaving(true);setNotice("");
-  try{const delta=target-current;if(delta!==0){const {error}=await sb.from("stock_movements").insert({unit_id:profile.unit_id,item_id:skiffFuelDraft.id,movement_type:delta>0?"inbound":"outbound",quantity:Math.abs(delta),movement_date:new Date().toISOString().slice(0,10),condition_status:"not_applicable",movement_purpose:"Rescue boat fuel balance adjustment by Admin",notes:"Rescue boat fuel litre adjustment",recorded_by:user.id});if(error)throw new Error("Litre adjustment failed: "+error.message)}setSkiffFuelDraft(null);setNotice("Rescue boat fuel updated in litres and recorded in transaction history.");await loadModule()}catch(error:any){setNotice(error?.message||"Failed to save rescue boat fuel change.")}finally{setSkiffFuelSaving(false)}
- }
+  try{const {error}=await sb.from("stock_movements").insert({unit_id:profile.unit_id,item_id:skiffFuelDraft.id,movement_type:delta>0?"inbound":"outbound",quantity:Math.abs(delta),
+   movement_date:todayWib(),condition_status:conditionFor(skiffFuelDraft),movement_purpose:"PENYESUAIAN",notes:"Penyesuaian saldo BBM skoci oleh Admin",recorded_by:user.id});
+   if(error){fail("Penyesuaian liter gagal: "+error.message);return}
+   setSkiffFuelDraft(null);await loadModule("BBM skoci diperbarui menjadi "+nfId(target,2)+" liter. Penyesuaian saldo tercatat di riwayat transaksi.")}
+  catch(error:any){fail(error?.message||"Perubahan BBM skoci gagal disimpan.")}finally{setSkiffFuelSaving(false)}
+  }
  async function saveSupplyData(){
-  if(!isAdmin||!profile?.unit_id||!user||!supplyDraft){setNotice("Only the Admin can change fresh water and HSD data.");return}
+  if(!isAdmin||!profile?.unit_id||!user||!supplyDraft){setNotice("Hanya Admin yang dapat mengubah data Air Tawar dan HSD.");return}
+  const fail=(m:string)=>setSupplyDraft((v:any)=>v?{...v,_err:m}:v);
+  const label=supplyDraft.category==="Air Tawar"?"Air Tawar":"HSD";
   const current=Number(supplyDraft.stock_ready_current||0),target=Number(supplyDraft.target_stock),capacity=Number(supplyDraft.capacity_liters);
-  if(!Number.isFinite(target)||target<0||!Number.isFinite(capacity)||capacity<=0){setNotice("Stock and capacity must be zero or more.");return}
-  if(capacity>0&&target>capacity){setNotice("Available stock cannot exceed tank capacity.");return}
+  if(String(supplyDraft.target_stock??"").trim()===""||!Number.isFinite(target)||target<0||!Number.isFinite(capacity)||capacity<=0){fail("Isi tangki harus nol liter atau lebih dan kapasitas harus lebih dari nol.");return}
+  if(target>capacity){fail("Isi tangki tidak boleh melebihi kapasitas tangki.");return}
   setSupplySaving(true);setNotice("");
   try{
    const delta=target-current;
    if(delta!==0){
-    const {error}=await sb.from("stock_movements").insert({unit_id:profile.unit_id,item_id:supplyDraft.id,movement_type:delta>0?"inbound":"outbound",quantity:Math.abs(delta),movement_date:new Date().toISOString().slice(0,10),condition_status:"not_applicable",movement_purpose:"Stock adjustment by Admin via Dashboard",notes:"Balance adjustment "+(supplyDraft.category==="Air Tawar"?"fresh water":"HSD"),recorded_by:user.id});
-    if(error)throw new Error("Stock adjustment failed: "+error.message);
-   }
+    const {error}=await sb.from("stock_movements").insert({unit_id:profile.unit_id,item_id:supplyDraft.id,movement_type:delta>0?"inbound":"outbound",quantity:Math.abs(delta),
+     movement_date:todayWib(),condition_status:"not_applicable",movement_purpose:"PENYESUAIAN",notes:"Penyesuaian saldo "+label+" oleh Admin",recorded_by:user.id});
+    if(error)throw new Error("Penyesuaian saldo gagal: "+error.message);
+    }
    const {error:capacityError}=await sb.from("inventory_items").update({capacity_liters:capacity,updated_at:new Date().toISOString()}).eq("id",supplyDraft.id).eq("unit_id",profile.unit_id);
-   if(capacityError)throw new Error("Stock recorded, but capacity update failed: "+capacityError.message);
-   const {data,error:refreshError}=await sb.from("inventory_items").select("id,item_name,category,capacity_liters,stock_ready,stock_unready,unit_of_measure").eq("unit_id",profile.unit_id).eq("is_active",true).in("category",["Air Tawar","BBM"]);
-   if(refreshError)throw new Error("Data saved, but the view could not be refreshed: "+refreshError.message);
-   setSupplyRows((data||[]) as RowData[]);setSupplyDraft(null);setNotice((supplyDraft.category==="Air Tawar"?"Fresh water":"HSD")+" data updated. The balance adjustment is recorded in transaction history.");
-  }catch(error:any){setNotice(error?.message||"Failed to save changes.")}
+   if(capacityError)throw new Error((delta!==0?"Saldo tercatat, tetapi pembaruan kapasitas gagal: ":"Pembaruan kapasitas gagal: ")+capacityError.message);
+   const {data,error:refreshError}=await sb.from("inventory_items").select("id,item_name,category,capacity_liters,stock_ready,stock_unready,unit_of_measure").eq("unit_id",
+profile.unit_id).eq("is_active",true).in("category",["Air Tawar","BBM"]);
+   const msg=label+" diperbarui: isi "+nfId(target,2)+" liter dari kapasitas "+nfId(capacity,2)+" liter."+(delta!==0?" Penyesuaian saldo tercatat di riwayat transaksi.":"");
+   setSupplyDraft(null);
+   if(refreshError){setNotice("Data tersimpan, tetapi tampilan belum dapat diperbarui: "+refreshError.message);return}
+   setSupplyRows((data||[]) as RowData[]);
+   if(module==="NAVYSTOCK")await loadModule(msg);else setNotice(msg);
+  }catch(error:any){fail(error?.message||"Perubahan data gagal disimpan.")}
   finally{setSupplySaving(false)}
- }
- async function saveAsset(){if(!profile?.unit_id||!assetDraft){setNotice("Asset or unit data is not available.");return;}const code=String(assetDraft.asset_code||"").trim(),name=String(assetDraft.asset_name||"").trim();if(!code||!name){setNotice("Asset code and name are required.");return}setAssetSaving(true);const payload={asset_code:code,asset_name:name,category:String(assetDraft.category||"Peralatan"),location_label:String(assetDraft.location_label||"").trim()||null,condition_label:String(assetDraft.condition_label||"Baik"),is_active:assetDraft.is_active!==false,unit_id:profile.unit_id};const result=assetDraft.id?await sb.from("maintenance_assets").update(payload).eq("id",assetDraft.id).eq("unit_id",profile.unit_id):await sb.from("maintenance_assets").insert(payload);setNotice(result.error?"Failed to save asset: "+result.error.message:"Asset saved.");if(!result.error){setAssetDraft(null);await loadModule()}setAssetSaving(false)}
- async function saveMaintenance(){if(!profile?.unit_id||!user||!maintenanceDraft){setNotice("Report or account data is not available.");return;}const issue=String(maintenanceDraft.issue_description||"").trim();if(!issue){setNotice("Fault description is required.");return}setMaintenanceSaving(true);const {error}=await sb.from("maintenance_records").insert({unit_id:profile.unit_id,asset_id:maintenanceDraft.asset_id||null,report_date:maintenanceDraft.report_date||new Date().toISOString().slice(0,10),issue_description:issue,action_taken:String(maintenanceDraft.action_taken||"").trim()||null,status:"reported",reported_by:user.id});setNotice(error?"Failed to save maintenance report: "+error.message:"Fault report recorded.");if(!error){setMaintenanceDraft(null);await loadModule()}setMaintenanceSaving(false)}
- async function updateMaintenanceStatus(row:RowData,status:string){if(!["admin","commander"].includes(profile?.role||"")){setNotice("Only unit managers can change maintenance status.");return}const payload:any={status,updated_at:new Date().toISOString()};if(status==="completed")payload.completed_at=new Date().toISOString();const {error}=await sb.from("maintenance_records").update(payload).eq("id",row.id).eq("unit_id",profile?.unit_id);setNotice(error?"Failed to update maintenance status: "+error.message:"Maintenance status updated.");if(!error)await loadModule()}
- async function saveMovement(){if(!profile?.unit_id||!user||!movementDraft){setNotice("Transaction or account data is not available.");return;}const item=String(movementDraft.item_id||"");const qty=Number(movementDraft.quantity);if(!item||!Number.isFinite(qty)||qty<=0){setNotice("Select an item and enter a quantity greater than zero.");return}setMovementSaving(true);const {error}=await sb.from("stock_movements").insert({unit_id:profile.unit_id,item_id:item,movement_type:movementDraft.movement_type,quantity:qty,movement_date:movementDraft.movement_date||new Date().toISOString().slice(0,10),reference_no:String(movementDraft.reference_no||"").trim()||null,condition_status:movementDraft.condition_status||"ready",movement_purpose:String(movementDraft.movement_purpose||"").trim()||null,notes:String(movementDraft.notes||"").trim()||null,recorded_by:user.id});setNotice(error?"Stock transaction rejected: "+error.message:"Transaction recorded and balance updated by the database.");if(!error){setMovementDraft(null);await loadModule()}setMovementSaving(false)}
+  }
  async function saveCrew(){
-  if(!profile?.unit_id||!crewDraft){setNotice("Personnel or unit data is not available.");return;}
+  if(!profile?.unit_id||!crewDraft){setNotice("Data personel atau unit belum tersedia.");return;}
   const sequence=Number(crewDraft.sequence_no);
   const fullName=String(crewDraft.full_name||"").trim();
-  if(!fullName||!Number.isInteger(sequence)||sequence<1){setNotice("A positive whole sequence number and the person's name are required.");return;}
-  const payload:any={sequence_no:sequence,full_name:fullName,rank_title:String(crewDraft.rank_title||"").trim()||null,position:String(crewDraft.position||"").trim()||null,roster_period:String(crewDraft.roster_period||"").trim()||new Date().toISOString().slice(0,10)};
+  if(!fullName||!Number.isInteger(sequence)||sequence<1){setNotice("Nomor urut (bilangan bulat positif) dan nama personel wajib diisi.");return;}
+  const payload:any={sequence_no:sequence,full_name:fullName,rank_title:String(crewDraft.rank_title||"").trim()||null,position:String(crewDraft.position||"").trim()||null,
+roster_period:String(crewDraft.roster_period||"").trim()||todayWib()};
   setCrewSaving(true);
   const result=crewDraft.id?await sb.from("personnel").update(payload).eq("id",crewDraft.id).eq("unit_id",profile.unit_id):await sb.from("personnel").insert({...payload,unit_id:profile.unit_id});
-  setNotice(result.error?"Failed to save personnel: "+result.error.message:"Personnel saved. Private fields were not changed.");
-  if(!result.error){setCrewDraft(null);await loadModule();}
+  if(result.error)setNotice("Data personel gagal disimpan: "+result.error.message);
+  else{setCrewDraft(null);await loadModule("Data personel berhasil disimpan. Kolom pribadi tidak diubah.");}
   setCrewSaving(false);
- }
- async function login(e:React.FormEvent){e.preventDefault();setBusy(true);setError("");const {error}=await sb.auth.signInWithPassword({email:email.trim(),password});if(error)setError("Sign-in failed. Check your email/password or contact the administrator.");setBusy(false)}
- const dashboard=useMemo(()=>({personnel:39,stock:rows.length}),[rows.length]);
- const maintRows=useMemo(()=>module!=="NAVYMAINT"||maintSection==="ALL"?rows:rows.filter(r=>{const c=String(r.category||"").toUpperCase();return maintSection==="PLATFORM"?c.includes("PLATFORM"):c.includes("SEWACO")||(!c.includes("PLATFORM")&&!c.includes("SEWACO"))}),[rows,module,maintSection]);const filtered=useMemo(()=>maintRows.filter(r=>Object.values(r).some(v=>fmt(v).toLowerCase().includes(search.toLowerCase()))),[maintRows,search]);
- const waterItem=supplyRows.find(r=>r.category==="Air Tawar"),fuelItem=supplyRows.find(r=>r.category==="BBM");
- const boatFuelItem=rows.find(r=>r.supply_class==="III"&&/skoci|penyelamat/i.test(String(r.item_name||"")+" "+String(r.category||"")));
- const waterStock=Number(waterItem?.stock_ready||0),waterCapacity=Number(waterItem?.capacity_liters||0),waterPct=waterCapacity>0?Math.min(100,Math.round(waterStock/waterCapacity*100)):0;
- const fuelStock=Number(fuelItem?.stock_ready||0),fuelCapacity=Number(fuelItem?.capacity_liters||0),fuelPct=fuelCapacity>0?Math.min(100,Math.round(fuelStock/fuelCapacity*100)):0;
+  }
+ async function login(e:React.FormEvent){e.preventDefault();setBusy(true);setError("");const {error}=await sb.auth.signInWithPassword({email:email.trim(),password});if(error)setError("Gagal masuk. Periksa email/kata sandi atau hubungi administrator.");setBusy(false)}
+ const filtered=useMemo(()=>{const q=search.toLowerCase();return rows.filter(r=>Object.values(r).some(v=>fmt(v).toLowerCase().includes(q)))},[rows,search]);
  const [jump,setJump]=useState(""),jumpRef=useRef<HTMLInputElement>(null);
  const [clock,setClock]=useState<Date|null>(null);
  useEffect(()=>{setClock(new Date());const t=setInterval(()=>setClock(new Date()),20000);return()=>clearInterval(t)},[]);
  useEffect(()=>{const k=(e:KeyboardEvent)=>{if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==="k"){e.preventDefault();jumpRef.current?.focus()}};window.addEventListener("keydown",k);return()=>window.removeEventListener("keydown",k)},[]);
- const jumpMatches=useMemo(()=>{const q=jump.trim().toLowerCase();return q?visibleMenu.filter(m=>(m.title+" "+m.label+" "+m.desc).toLowerCase().includes(q)):[]},[jump,visibleMenu]);
- const openModule=useCallback((id:string)=>{setModule(id);setSearch("");setNotice("");window.scrollTo({top:0})},[]);
- const tf=(o:Intl.DateTimeFormatOptions)=>clock?new Intl.DateTimeFormat("en-GB",o).format(clock):"—";
+ const jumpMatches=useMemo(()=>{const q=jump.trim().toLowerCase();return q?visibleMenu.filter(m=>(m.nameId+" "+m.title+" "+m.label+" "+m.desc).toLowerCase().includes(q)):[]},[jump,visibleMenu]);
+ const openModule=useCallback((id:string)=>{setModule(id);setSearch("");setNotice("");setStockEditor(null);window.scrollTo({top:0})},[]);
+ const tf=(o:Intl.DateTimeFormatOptions)=>clock?new Intl.DateTimeFormat("id-ID",o).format(clock):"—";
  const clockWib=tf({timeZone:"Asia/Jakarta",hour:"2-digit",minute:"2-digit",hour12:false}),clockUtc=tf({timeZone:"UTC",hour:"2-digit",minute:"2-digit",hour12:false}),clockDate=tf({timeZone:"Asia/Jakarta",weekday:"short",day:"numeric",month:"short",year:"numeric"});
  const envName=process.env.NEXT_PUBLIC_VERCEL_ENV||"";
  const cleanName=profile?.full_name&&profile.full_name.toLowerCase()!==String(profile.role).toLowerCase()?profile.full_name:"";
@@ -359,127 +321,161 @@ export default function Home(){
  const initials=displayName.split(/\s+/).map(w=>w[0]).join("").slice(0,2).toUpperCase();
  const roleLabel=roleNames[profile?.role||""]||profile?.role||"";
  const [logTab,setLogTab]=useState<"darat"|"laut"|"arsip">("darat"),[logRefresh,setLogRefresh]=useState(0);
+ /* Logbook view (P1): Paga = Jaga Darat/Laut/Arsip; Komandan = Komandan Randu review (admin/commander only). */
+ const [logView,setLogView]=useState<"paga"|"komandan">("paga");
+ const randuQueue=useKomandanQueue(sb,profile?.unit_id,canRandu);
+ const randuCount=canRandu?randuQueue.pending.length:0;
+ const openKomandan=()=>{openModule("NAVYLOG");setLogView("komandan")};
+ /* Web demo: shared demo database ("online") or in-browser fallback ("offline"). */
+ const demoStatus=useSyncExternalStore(subscribeDemoStatus,getDemoStatus,()=>"online" as const);
  const [focusPart,setFocusPart]=useState<string|undefined>(undefined);
- const pickAssetRoom=useCallback((name:string)=>{setAssetDraft((d:any)=>d?{...d,location_label:name}:{asset_code:"",asset_name:"",category:maintSection,location_label:name,condition_label:"Baik",is_active:true});setNotice("Asset location set: "+name+". Complete the asset code and name in the form below.")},[maintSection]);
+ const pickAssetRoom=useCallback((name:string)=>{setAssetDraft((d:any)=>d?{...d,location_label:name}:newAssetDraft(maintSection,name));setNotice("Lokasi aset diisi: "+name+". Lengkapi kode dan nama aset pada formulir.")},[maintSection]);
  /* The 3D loading mark stays mounted as an overlay and fades out over the next screen (opening globe,
     login or dashboard) instead of being cut away. Same element in every branch, so it never restarts. */
  const [loaderPhase,setLoaderPhase]=useState<"on"|"leaving"|"off">("on");
  useEffect(()=>{if(!loading)setLoaderPhase(p=>p==="on"?"leaving":p)},[loading]);
  useEffect(()=>{if(loaderPhase!=="leaving")return;const t=window.setTimeout(()=>setLoaderPhase("off"),950);return()=>window.clearTimeout(t)},[loaderPhase]);
- const withLoader=(content:React.ReactNode)=><>{content}{loaderPhase!=="off"&&<LogoLoader3D label="INITIALIZING" overlay leaving={loaderPhase==="leaving"}/>}</>;
+ const withLoader=(content:React.ReactNode)=><>{content}{loaderPhase!=="off"&&<LogoLoader3D label="MEMUAT SISTEM" overlay leaving={loaderPhase==="leaving"}/>}</>;
  if(loading)return withLoader(null);
- if(!user)return withLoader(<main className="login"><section className="loginbox"><img className="alnav-brand-logo alnav-login-logo" src="/branding/alnav-dms-logo.jpg" alt="Official ALNAV DMS logo"/><img className="dg-login-ship" src="/images/kri-alamang-644-side.png" alt="KRI ALAMANG-644 line drawing"/><small>Welcome aboard · SHIP MANAGEMENT SYSTEM</small><h1>ALNAV DMS</h1><p>Integrated ship administration and operational logbook</p><div className="ship">KRI ALAMANG-644 <span>● SECURE ACCESS</span></div><form onSubmit={login}><label>Registered account email</label><input type="email" value={email} onChange={e=>setEmail(e.target.value)} required/><label>Password</label><input type="password" value={password} onChange={e=>setPassword(e.target.value)} required/>{error&&<div className="error">{error}</div>}<button disabled={busy}>{busy?"Checking…":"Sign in to ALNAV DMS"}</button></form><footer>Restricted to authorised users.</footer></section></main>);
- if(!profile?.unit_id||!profile.is_active)return withLoader(<main className="login"><section className="loginbox"><img className="alnav-brand-logo alnav-login-logo" src="/branding/alnav-dms-logo.jpg" alt="Official ALNAV DMS logo"/><small>ACCOUNT ACCESS</small><h1>ALNAV DMS</h1><p>Signed in, but the account is not activated or not linked to a unit yet.</p><button onClick={()=>sb.auth.signOut()}>Sign out</button></section></main>);
+ if(!user)return withLoader(<main className="login"><section className="loginbox"><img className="alnav-brand-logo alnav-login-logo" src="/branding/alnav-dms-logo.jpg" alt="Logo resmi ALNAV DMS"/>
+<img className="dg-login-ship" src="/images/kri-alamang-644-side.png" alt="Gambar garis KRI ALAMANG-644"/><small><span lang="en">Welcome aboard</span> · SISTEM MANAJEMEN KAPAL</small><h1>ALNAV DMS</h1><p>
+Administrasi kapal dan logbook operasional terpadu</p><div className="ship">KRI ALAMANG-644 <span>● AKSES AMAN</span></div><form onSubmit={login}><label htmlFor="login-email">Email akun terdaftar</label>
+<input id="login-email" type="email" autoComplete="username" value={email} onChange={e=>setEmail(e.target.value)} required/><label htmlFor="login-password">Kata sandi</label><input id="login-password" type="password" autoComplete="current-password" value={password} onChange={e=>setPassword(e.target.value)} required/>
+{error&&<div className="error" role="alert">{error}</div>}<button disabled={busy}>{busy?"Memeriksa…":"Masuk ke ALNAV DMS"}</button></form><footer>Akses terbatas untuk pengguna yang berwenang.</footer></section></main>);
+ if(!profile?.unit_id||!profile.is_active)return withLoader(<main className="login"><section className="loginbox">
+<img className="alnav-brand-logo alnav-login-logo" src="/branding/alnav-dms-logo.jpg" alt="Logo resmi ALNAV DMS"/><small>AKSES AKUN</small><h1>ALNAV DMS</h1><p>Akun berhasil masuk,
+tetapi belum diaktifkan atau belum ditautkan ke unit.</p><button onClick={()=>sb.auth.signOut()}>Keluar</button></section></main>);
+ const unitId=profile.unit_id;
 return withLoader(<NavRuntimeProvider supabase={sb} unitId={profile.unit_id} isAdmin={isAdmin&&!IS_WEB_DEMO} autoSim={IS_WEB_DEMO}><IntroSplash/>{!IS_WEB_DEMO&&<IdleGuard sb={sb} email={user.email||""}/>}<div className="dg-app">
 <aside className="dg-glass dg-side">
-<div className="dg-logo"><img src="/branding/alnav-dms-logo.jpg" alt="ALNAV-DMS — Alamang Naval Data Management System"/></div>
-<button type="button" className="dg-ship" onClick={()=>openModule("Dashboard")}><b className="dg-h">KRI ALAMANG-644</b><small>{IS_WEB_DEMO?"Web demo · simulated data":envName==="production"?"Fast Patrol Craft Unit · Koarmada I":envName==="preview"?"Preview · not production":"Fast Patrol Craft Unit · Koarmada I"}</small></button>
-<nav className="dg-nav" aria-label="Modul">{menuGroups.map(g=><div key={g.label} className="dg-nav-group"><div className="dg-nav-label">{g.label}</div>{g.ids.filter(id=>visibleMenu.some(m=>m.id===id)).map(id=>{const m=menu.find(x=>x.id===id)!;return <button type="button" key={id} aria-current={module===id?"page":undefined} onClick={()=>openModule(id)}><NavIcon id={id}/><span>{m.title}</span></button>})}</div>)}</nav>
+<div className="dg-logo"><img src="/branding/alnav-dms-logo.jpg" alt="Logo resmi ALNAV DMS — Alamang Naval Data Management System"/></div>
+<button type="button" className="dg-ship" onClick={()=>openModule("Dashboard")}><b className="dg-h">KRI ALAMANG-644</b><small>
+{IS_WEB_DEMO?(demoStatus==="offline"?"Demo web · data fiktif (offline)":"Demo web · data fiktif"):envName==="preview"?"Pratinjau · bukan produksi":"Satuan Kapal Cepat · Koarmada I"}</small>
+</button>
+<nav className="dg-nav" aria-label="Modul">{menuGroups.map(g=><div key={g.label} className="dg-nav-group"><div className="dg-nav-label">{g.label}</div>{g.ids.filter(id=>visibleMenu.some(m=>m.id===id)).map(id=>{const m=menu.find(x=>x.id===id)!;return <button type="button" key={id} aria-current={module===id?"page":undefined} onClick={()=>openModule(id)}><NavIcon id={id}/><span>{m.title}</span>{id==="NAVYLOG"&&randuCount>0&&<><span className="dg-randu-badge" aria-hidden="true">{randuCount}</span><span className="dg-sr">, {randuCount} logbook menunggu Komandan Randu</span></>}</button>})}</div>)}</nav>
 <div className="dg-user">
 <div className="dg-avatar" aria-hidden="true">{initials}</div>
 <div className="dg-user-text"><b>{displayName}</b><small>{roleLabel}</small></div>
-<button type="button" className="dg-icon-btn" aria-label={IS_WEB_DEMO?"Sign in to the real app":"Sign out"} title={IS_WEB_DEMO?"Demo · sign in to the real app":"Sign out"} onClick={()=>IS_WEB_DEMO?openRealSignIn():sb.auth.signOut()}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M15 4h3a2 2 0 012 2v12a2 2 0 01-2 2h-3M10 16l-4-4 4-4M6 12h10"/></svg></button>
+<button type="button" className="dg-icon-btn" aria-label={IS_WEB_DEMO?"Masuk ke aplikasi resmi":"Keluar"} title={IS_WEB_DEMO?"Demo · masuk ke aplikasi resmi":"Keluar"} onClick={()=>IS_WEB_DEMO?openRealSignIn():sb.auth.signOut()}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M15 4h3a2 2 0 012 2v12a2 2 0 01-2 2h-3M10 16l-4-4 4-4M6 12h10"/></svg></button>
 </div>
 </aside>
 <main className="dg-main">
 <header className="dg-glass dg-header">
-<div className="dg-crumb">KRI ALAMANG-644 <span aria-hidden="true">›</span> <b>{selected?.title||"Dashboard"}</b></div>
+<div className="dg-crumb">KRI ALAMANG-644 <span aria-hidden="true">›</span> <b>{selected?.nameId||"Dasbor"}</b></div>
 <form className="dg-search" role="search" onSubmit={e=>{e.preventDefault();if(jumpMatches[0]){openModule(jumpMatches[0].id);setJump("");jumpRef.current?.blur()}}}>
 <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
-<input ref={jumpRef} aria-label="Search modules" list="dg-modules" value={jump} onChange={e=>setJump(e.target.value)} placeholder="Search modules…"/>
-<datalist id="dg-modules">{visibleMenu.map(m=><option key={m.id} value={m.title}/>)}</datalist>
+<input ref={jumpRef} aria-label="Cari modul" list="dg-modules" value={jump} onChange={e=>setJump(e.target.value)} placeholder="Cari modul…"/>
+<datalist id="dg-modules">{visibleMenu.map(m=><option key={m.id} value={m.nameId}/>)}</datalist>
 <kbd>⌘K</kbd>
 </form>
 <div className="dg-header-tools">
 <NavRunningChips/>
 <div className="dg-clock"><b>{clockWib} WIB · {clockUtc} UTC</b><small>{clockDate}</small></div>
-{canOperate&&<button type="button" className="dg-btn dg-btn-accent" onClick={()=>openModule("NAVYLOG")}>+ Log entry</button>}
+{canRandu&&randuCount>0&&<button type="button" className="dg-btn dg-btn-accent dg-randu-chip" onClick={openKomandan} aria-label={"Komandan Randu: "+randuCount+" logbook menunggu pemeriksaan Komandan"}>Komandan Randu · {randuCount}</button>}
 </div>
 </header>
 <div className="dg-content">
-{isViewer&&<div className="dg-glass dg-viewer"><b>Viewer mode · read only</b><span>You can monitor ship information but cannot change or delete data.</span></div>}
-{module==="Dashboard"&&<DashboardHome supabase={sb} unitId={profile.unit_id} userId={user.id} role={profile.role} greetingName={greetName} isAdmin={isAdmin} canAccessClassV={canAccessClassV} supplyRows={supplyRows} onOpen={(id,partId)=>{setFocusPart(partId);openModule(id)}} onEditSupply={item=>{const cur=Number(item.stock_ready||0);setSupplyDraft({...item,target_stock:String(cur),stock_ready_current:cur})}}/>}
- {isAdmin&&supplyDraft&&<div className="supply-modal" role="presentation" onMouseDown={e=>{if(e.target===e.currentTarget&&!supplySaving)setSupplyDraft(null)}}><section className="supply-modal-dialog" role="dialog" aria-modal="true" aria-labelledby="supply-editor-title"><header><div><small>ADMIN CONTROL · SHIP CONSUMABLES</small><h3 id="supply-editor-title">Edit {supplyDraft.category==="Air Tawar"?"fresh water":"HSD"} data</h3><p>Balance changes are recorded as transactions so inventory history stays traceable.</p></div><button type="button" aria-label="Close" disabled={supplySaving} onClick={()=>setSupplyDraft(null)}>×</button></header><div className="supply-modal-grid"><label>Available stock (litres)<input type="number" min="0" step="any" value={supplyDraft.target_stock??""} onChange={e=>setSupplyDraft((v:any)=>({...v,target_stock:e.target.value}))}/><small>Saldo saat ini: {Number(supplyDraft.stock_ready_current||0).toLocaleString("en-GB")} L</small></label><label>Tank capacity (litres)<input type="number" min="0" step="any" value={supplyDraft.capacity_liters??""} onChange={e=>setSupplyDraft((v:any)=>({...v,capacity_liters:e.target.value}))}/></label></div><footer><button className="outline" type="button" disabled={supplySaving} onClick={()=>setSupplyDraft(null)}>Cancel</button><button type="button" disabled={supplySaving} onClick={saveSupplyData}>{supplySaving?"Saving…":"Save changes"}</button></footer></section></div>}
+{IS_WEB_DEMO&&<div className={"dg-glass dg-viewer dg-demo-banner"+(demoStatus==="offline"?" is-offline":"")} role="status" aria-live="polite"><b>DEMO</b><span>{DEMO_BANNER_TEXT[demoStatus]}</span></div>}
+{isViewer&&<div className="dg-glass dg-viewer"><b>Mode Viewer · hanya baca</b><span>Anda dapat memantau informasi kapal, tetapi tidak dapat mengubah atau menghapus data.</span></div>}
+{module==="Dashboard"&&<DashboardHome supabase={sb} unitId={unitId} userId={user.id} role={profile.role} greetingName={greetName} isAdmin={isAdmin} canAccessClassV={canAccessClassV} supplyRows={supplyRows}
+onOpen={(id,partId)=>{setFocusPart(partId);openModule(id)}} onEditSupply={item=>{const cur=Number(item.stock_ready||0);setSupplyDraft({...item,target_stock:String(cur),stock_ready_current:cur})}}
+komandanPending={randuCount} onOpenKomandan={openKomandan} allowedClasses={profile.stock_classes} notice={notice}/>}
+{isAdmin&&supplyDraft&&<div className="supply-modal" role="presentation" onMouseDown={e=>{if(e.target===e.currentTarget&&!supplySaving)setSupplyDraft(null)}}>
+<section className="supply-modal-dialog" role="dialog" aria-modal="true" aria-labelledby="supply-editor-title"><header><div><small>KONTROL ADMIN · BEKAL KAPAL</small><h3 id="supply-editor-title">
+Perbarui {supplyDraft.category==="Air Tawar"?"Air Tawar":"Bahan Bakar (HSD)"}</h3><p>Perubahan isi dicatat sebagai transaksi penyesuaian saldo agar riwayat persediaan tetap terlacak.</p></div>
+<button type="button" aria-label="Tutup" disabled={supplySaving} onClick={()=>setSupplyDraft(null)}>×</button></header><div className="supply-modal-grid"><label>
+Isi tersedia (liter)<input type="number" min="0" step="any" inputMode="decimal" value={supplyDraft.target_stock??""} onChange={e=>setSupplyDraft((v:any)=>({...v,target_stock:e.target.value,_err:""}))}/><small>
+Saldo saat ini: {nfId(supplyDraft.stock_ready_current||0,2)} liter</small></label><label>
+Kapasitas tangki (liter)<input type="number" min="0" step="any" inputMode="decimal" value={supplyDraft.capacity_liters??""} onChange={e=>setSupplyDraft((v:any)=>({...v,capacity_liters:e.target.value,_err:""}))}/></label></div>
+{supplyDraft._err&&<p className="dg-err" role="alert">{supplyDraft._err}</p>}
+<footer><button className="outline" type="button" disabled={supplySaving} onClick={()=>setSupplyDraft(null)}>Batal</button><button type="button" disabled={supplySaving} onClick={saveSupplyData}>
+{supplySaving?"Menyimpan…":"Simpan perubahan"}</button></footer></section></div>}
 {module!=="Dashboard" && <div className="module-view">
-{module!=="NAVYLOG"&&module!=="NAVYMAINT"&&module!=="NAVYSTOCK"&&module!=="NAVYDOCS"&&module!=="ADMINISTRATION"&&<section className="module-hero">
+{module==="NAVYCREW"&&<section className="module-hero">
 <div>
-<small>OPERATIONAL MODULE</small>
+<small>MODUL OPERASIONAL</small>
 <h1>{selected?.label||module}</h1>
-<p>{selected?.desc||"Operational management"}</p>
+<p>{selected?.desc||"Manajemen operasional"}</p>
 </div>
 
-<div className="record-count">{selected?.table?rows.length:"—"}<small>RECORDS</small>
+<div className="record-count">{selected?.table?rows.length:"—"}<small>DATA</small>
 </div>
 
 </section>
 }
 {module==="NAVYLOG"&&<div className="dg-logbook">
-<div role="group" aria-label="Jenis jaga" className="dg-seg dg-log-mode">{([["darat","Jaga Darat"],["laut","Jaga Laut"],["arsip","Arsip"]] as const).map(([k,l])=><button type="button" key={k} aria-pressed={logTab===k} onClick={()=>setLogTab(k)}>{l}</button>)}</div>
+{canRandu&&<div role="group" aria-label="Tampilan logbook" className="dg-seg dg-log-view">{([["paga","Paga"],["komandan","Komandan"]] as const).map(([k,l])=><button type="button" key={k} aria-pressed={logView===k} onClick={()=>setLogView(k)}>
+{l}{k==="komandan"&&randuCount>0&&<><span className="dg-randu-badge" aria-hidden="true">{randuCount}</span><span className="dg-sr">, {randuCount} logbook menunggu Komandan Randu</span></>}</button>)}</div>}
 {notice&&<p className="dg-note dg-notice" role="status">{notice}</p>}
-{logTab==="darat"&&<JagaDarat supabase={sb} unitId={profile.unit_id} userId={user.id} canManage={canManage} canOperate={canOperate} viewer={isViewer} refreshKey={logRefresh} preview={{file:docName,busy:docBusy,saving:busy,plans:docPlans,days:docDailyMeta}} onFile={handlePhstUpload} onImport={importPhstPlans} onCancelPreview={()=>{setDocPlans([]);setDocMeta({});setDocDailyMeta([]);setDocName("")}}/>}
-{logTab==="laut"&&<JagaLaut supabase={sb} unitId={profile.unit_id} userId={user.id} role={profile.role} viewer={isViewer} replay={<LogShip3D sb={sb} unitId={profile.unit_id} userId={user.id} role={profile.role} canAccessClassV={canAccessClassV} modes={["putar-ulang","latihan"]}/>}/>}
-{logTab==="arsip"&&<DailyWatchArchive supabase={sb} unitId={profile.unit_id} userId={user.id} role={profile.role} viewer={isViewer} title="Arsip Logbook" lang="id"/>}
+{canRandu&&logView==="komandan"?<KomandanRandu supabase={sb} unitId={unitId} userId={user.id} role={profile.role} canRandu={canRandu} viewer={isViewer} queue={randuQueue} onReviewed={()=>setLogRefresh(n=>n+1)}/>:<>
+<div role="group" aria-label="Jenis jaga" className="dg-seg dg-log-mode">{([["darat","Jaga Darat"],["laut","Jaga Laut"],["arsip","Arsip Logbook"]] as const).map(([k,l])=>
+<button type="button" key={k} aria-pressed={logTab===k} onClick={()=>setLogTab(k)}>{l}</button>)}</div>
+{logTab==="darat"&&<JagaDarat supabase={sb} unitId={unitId} userId={user.id} canManage={canManage} canOperate={canOperate} viewer={isViewer} refreshKey={logRefresh} preview={{file:docName,
+busy:docBusy,saving:busy,plans:docPlans,days:docDailyMeta}} onFile={handlePhstUpload} onImport={importPhstPlans} onCancelPreview={()=>{setDocPlans([]);setDocMeta({});setDocDailyMeta([]);
+setDocName("")}} onChange={randuQueue.reload} onOpenKomandan={canRandu?()=>setLogView("komandan"):undefined}/>}
+{logTab==="laut"&&<JagaLaut supabase={sb} unitId={unitId} userId={user.id} role={profile.role} viewer={isViewer} replay={<LogShip3D sb={sb} unitId={unitId} userId={user.id} role={profile.role} canAccessClassV={canAccessClassV} modes={["putar-ulang","latihan"]}/>}/>}
+{logTab==="arsip"&&<DailyWatchArchive supabase={sb} unitId={unitId} userId={user.id} role={profile.role} viewer={isViewer} title="Arsip Logbook"/>}
+</>}
 </div>}
 {selected?.table && <>
-{module==="NAVYDOCS"&&<DailyWatchArchive supabase={sb} unitId={profile.unit_id} userId={user.id} role={profile.role} viewer={isViewer} title="Archive centre"/>}
-{module==="NAVYSTOCK"&&<StockWorkspace rows={rows} movements={movements} busy={busy} search={search} setSearch={setSearch} canOperate={canOperate} canManage={canManage} allowedClasses={profile.stock_classes||undefined} canAccessClassV={canAccessClassV} selectedClass={expandedStockClass} setSelectedClass={setExpandedStockClass} onReload={()=>void loadModule()} notice={notice}
- onNewMovement={(itemId)=>{const chosen=rows.find(r=>r.id===itemId);setMovementDraft({item_id:itemId||"",movement_type:"inbound",quantity:"",movement_date:new Date().toISOString().slice(0,10),condition_status:chosen&&["BBM","Air Tawar"].includes(chosen.category)?"not_applicable":"ready"})}}
- onNewItem={d=>setStockDraft(d)} onEditItem={r=>setStockDraft({...r})}
+{module==="NAVYDOCS"&&<DailyWatchArchive supabase={sb} unitId={unitId} userId={user.id} role={profile.role} viewer={isViewer} title="Pusat Arsip"/>}
+{module==="NAVYSTOCK"&&<StockWorkspace rows={rows} movements={movements} busy={busy} search={search} setSearch={setSearch} canOperate={canOperate} canManage={canManage} allowedClasses={profile.stock_classes||undefined}
+canAccessClassV={canAccessClassV} departmentCode={profile.department_code} supabase={sb} canAdjustTanks={isAdmin} selectedClass={expandedStockClass} setSelectedClass={setExpandedStockClass} onReload={()=>void loadModule()} notice={notice}
+onNewMovement={itemId=>setStockEditor({mode:"movement",itemId})} onNewItem={d=>setStockEditor({mode:"item",draft:d})} onEditItem={r=>setStockEditor({mode:"edit",itemId:r.id})}
  onEditSupply={item=>{const cur=Number(item.stock_ready||0);setSupplyDraft({...item,target_stock:String(cur),stock_ready_current:cur})}}
  onEditSkiff={item=>{const cur=Number(item.stock_ready||0);setSkiffFuelDraft({...item,target_stock:String(cur),stock_ready_current:cur})}}
- tank3d={<section className="dg-glass dg-card dg-3d-section"><div className="dg-card-head"><div><div className="dg-eyebrow">3D model · Class I &amp; III</div><h2 className="dg-h dg-card-title">Fuel &amp; fresh water tanks</h2><div className="dg-sub">Tank levels come from the HSD and fresh water inventory. {isAdmin?"Enter a sounding to update the balance.":"Only the Admin can update soundings."} Tank positions on the model are schematic.</div></div></div><VesselModel3D supabase={sb} unitId={profile.unit_id} userId={user.id} role={profile.role} canAccessClassV={canAccessClassV} modes={["tangki"]} onDataChange={()=>{void loadModule();setSupplyTick(t=>t+1)}} className="dg-3d"/></section>}
- editors={<>{module==="NAVYSTOCK"&&movementDraft&&<div className="dg-modal" role="dialog" aria-modal="true"><section className="dg-modal-card dg-editor"><h3>Record stock transaction</h3><p>The stock balance is calculated by the database. Fuel/fresh water use the “N/A” condition; other categories choose ready or not-ready stock.</p><div className="editor-grid"><label>Item<select value={movementDraft.item_id||""} onChange={e=>{const chosen=rows.find(r=>r.id===e.target.value);setMovementDraft((v:any)=>({...v,item_id:e.target.value,condition_status:["BBM","Air Tawar"].includes(chosen?.category)?"not_applicable":"ready"}))}}><option value="">Select item</option>{rows.filter(r=>r.is_active).map(r=><option key={r.id} value={r.id}>{r.item_code} · {enText(r.item_name)} ({r.stock_ready} {en(r.unit_of_measure)})</option>)}</select></label><label>Transaction type<select value={movementDraft.movement_type} onChange={e=>setMovementDraft((v:any)=>({...v,movement_type:e.target.value}))}><option value="inbound">Inbound</option><option value="outbound">Outbound</option></select></label><label>Quantity<input type="number" min="0.01" step="any" value={movementDraft.quantity} onChange={e=>setMovementDraft((v:any)=>({...v,quantity:e.target.value}))}/></label><label>Date<input type="date" value={movementDraft.movement_date} onChange={e=>setMovementDraft((v:any)=>({...v,movement_date:e.target.value}))}/></label><label>Stock condition<select value={movementDraft.condition_status} onChange={e=>setMovementDraft((v:any)=>({...v,condition_status:e.target.value}))}><option value="ready">Ready</option><option value="unready">Not ready</option><option value="not_applicable">N/A (fuel/water)</option></select></label><label>Reference no.<input value={movementDraft.reference_no||""} onChange={e=>setMovementDraft((v:any)=>({...v,reference_no:e.target.value}))}/></label><label>Purpose<input value={movementDraft.movement_purpose||""} onChange={e=>setMovementDraft((v:any)=>({...v,movement_purpose:e.target.value}))}/></label><label>Notes<input value={movementDraft.notes||""} onChange={e=>setMovementDraft((v:any)=>({...v,notes:e.target.value}))}/></label></div><div className="editor-actions"><button className="outline" onClick={()=>setMovementDraft(null)}>Cancel</button><button disabled={movementSaving} onClick={saveMovement}>{movementSaving?"Saving…":"Save transaction"}</button></div></section></div>}{module==="NAVYSTOCK"&&canManage&&skiffFuelDraft&&<div className="dg-modal" role="dialog" aria-modal="true"><section className="dg-modal-card dg-editor"><h3>Enter rescue boat fuel</h3><p>Recorded in actual litres. Rescue boat fuel has no capacity percentage or level bar.</p><div className="editor-grid"><label>Rescue boat fuel (litres)<input type="number" min="0" step="any" value={skiffFuelDraft.target_stock??""} onChange={e=>setSkiffFuelDraft((v:any)=>({...v,target_stock:e.target.value}))}/><small>Saldo saat ini: {Number(skiffFuelDraft.stock_ready_current||0).toLocaleString("en-GB")} L</small></label></div><div className="editor-actions"><button className="outline" type="button" onClick={()=>setSkiffFuelDraft(null)} disabled={skiffFuelSaving}>Cancel</button><button type="button" onClick={saveSkiffFuelData} disabled={skiffFuelSaving}>{skiffFuelSaving?"Saving…":"Save litres"}</button></div></section></div>}{module==="NAVYSTOCK"&&canManage&&stockDraft&&<div className="dg-modal" role="dialog" aria-modal="true"><section className="dg-modal-card dg-editor">
-<div>
-<small>ADMIN CONTROL · STOCK</small>
-<h3>{stockDraft.id?"Edit inventory item":"Add inventory item"}</h3>
-</div>
-
-<div className="stock-editor-grid"><p className="wide">Opening and running balances only change through inbound/outbound transactions so history and stock calculations stay consistent.</p>{["item_code","item_name","category","unit_of_measure","minimum_stock","brand","caliber","caliber_unit","secondary_caliber","ammo_type","lot_no","manufacture_year","country_of_origin","unit_price","capacity_liters"].map(k=>
-<label key={k}>{labels[k]||k.replaceAll("_"," ")}<input type={["initial_quantity","stock_ready","stock_unready","minimum_stock","unit_price","capacity_liters","manufacture_year"].includes(k)?"number":"text"} step={["unit_price","capacity_liters","initial_quantity","stock_ready","stock_unready","minimum_stock"].includes(k)?"any":"1"} value={stockDraft[k]??""} onChange={e=>setStockDraft((v:any)=>({...v,[k]:e.target.value}))}/>
-</label>)}<label>Status<select value={stockDraft.is_active?"true":"false"} onChange={e=>setStockDraft((v:any)=>({...v,is_active:e.target.value==="true"}))}>
-<option value="true">Active</option>
-<option value="false">Inactive</option>
-</select>
-</label>
-</div>
-
-<div className="stock-editor-actions">
-<button className="outline" onClick={()=>setStockDraft(null)} disabled={stockSaving}>Cancel</button>
-<button onClick={saveStockItem} disabled={stockSaving}>{stockSaving?"Saving...":"Save"}</button>
-</div>
-
-</section></div>
-}</>}/>}
-{module==="NAVYMAINT"&&<MaintenanceWorkspace assets={rows} faults={maintenanceRows} busy={busy} section={maintSection as any} setSection={s=>{setMaintSection(s);setSearch("")}} search={search} setSearch={setSearch} canOperate={canOperate} canManage={canManage} onReload={()=>void loadModule()} notice={notice}
- onReportFault={()=>setMaintenanceDraft({report_date:new Date().toISOString().slice(0,10),asset_id:"",issue_description:"",action_taken:""})}
- onAddAsset={()=>setAssetDraft({asset_code:"",asset_name:"",category:maintSection==="ALL"?"PLATFORM":maintSection,location_label:"",condition_label:"Baik",is_active:true})}
- onEditAsset={r=>setAssetDraft({...r})} onStatus={(r,st)=>void updateMaintenanceStatus(r,st)}
+tank3d={<section className="dg-glass dg-card dg-3d-section"><div className="dg-card-head"><div><div className="dg-eyebrow">Model 3D · Bahan Bakar &amp; Air Tawar</div><h2 className="dg-h dg-card-title">
+Tangki bahan bakar &amp; air tawar</h2><div className="dg-sub">Isi tangki berasal dari persediaan HSD dan Air Tawar. {isAdmin?"Masukkan hasil sounding untuk memperbarui saldo.":"Hanya Admin yang dapat memperbarui hasil sounding."} Posisi tangki pada model bersifat skematis.</div></div></div>
+<VesselModel3D supabase={sb} unitId={unitId} userId={user.id} role={profile.role} canAccessClassV={canAccessClassV} modes={["tangki"]} onDataChange={()=>{void loadModule();setSupplyTick(t=>t+1)}} className="dg-3d"/></section>}
+editors={<>{stockEditor&&<StockEditors supabase={sb} profile={profile} userId={user.id} items={rows} canManage={canManage} canAccessClassV={canAccessClassV} mode={stockEditor.mode} itemId={stockEditor.itemId} draft={stockEditor.draft}
+onClose={()=>setStockEditor(null)} onSaved={msg=>{setStockEditor(null);setSupplyTick(t=>t+1);void loadModule(msg)}}/>}
+{isAdmin&&skiffFuelDraft&&<div className="dg-modal" role="dialog" aria-modal="true" aria-labelledby="skiff-editor-title"><section className="dg-modal-card dg-editor"><h3 id="skiff-editor-title">Isi BBM skoci</h3>
+<p>Dicatat dalam liter aktual sebagai penyesuaian saldo. BBM skoci tidak memiliki persentase kapasitas atau batang level.</p><div className="editor-grid"><label>BBM skoci (liter)<input type="number" min="0" step="any" inputMode="decimal"
+value={skiffFuelDraft.target_stock??""} onChange={e=>setSkiffFuelDraft((v:any)=>({...v,target_stock:e.target.value,_err:""}))}/><small>Saldo saat ini: {nfId(skiffFuelDraft.stock_ready_current||0,2)} liter</small></label></div>
+{skiffFuelDraft._err&&<p className="dg-err" role="alert">{skiffFuelDraft._err}</p>}
+<div className="editor-actions"><button className="outline" type="button" onClick={()=>setSkiffFuelDraft(null)} disabled={skiffFuelSaving}>Batal</button><button type="button" onClick={saveSkiffFuelData} disabled={skiffFuelSaving}>
+{skiffFuelSaving?"Menyimpan…":"Simpan liter"}</button></div></section></div>}</>}/>}
+{module==="NAVYMAINT"&&<MaintenanceWorkspace assets={rows} faults={maintenanceRows} busy={busy} section={maintSection as any} setSection={s=>{setMaintSection(s);
+setSearch("")}} search={search} setSearch={setSearch} canOperate={canOperate} canManage={canManage} onReload={()=>void loadModule()} notice={notice}
+onReportFault={()=>setMaintenanceDraft(newFaultDraft())}
+onAddAsset={()=>setAssetDraft(newAssetDraft(maintSection))}
+onEditAsset={r=>setAssetDraft({...r})} onStatus={async(r,st)=>{const res=await updateFaultStatus({supabase:sb,unitId,role:profile.role,row:r,status:st});if(res.ok)await loadModule(res.message);else setNotice(res.message)}}
  onShowOnShip={partId=>{setFocusPart(partId);window.setTimeout(()=>document.getElementById("maint-3d")?.scrollIntoView({behavior:"smooth",block:"start"}),60)}}
- ship3d={<section id="maint-3d" className="dg-glass dg-card dg-3d-section"><div className="dg-card-head"><div><div className="dg-eyebrow">3D model · faults &amp; deck plan</div><h2 className="dg-h dg-card-title">Mark faults on the ship</h2><div className="dg-sub">Select a ship part to report a fault or change its status. {canManage?"In the Decks view, pick a room to fill an asset location.":""}</div></div></div><VesselModel3D supabase={sb} unitId={profile.unit_id} userId={user.id} role={profile.role} canAccessClassV={canAccessClassV} modes={["kerusakan","geladak"]} key={"maint3d-"+(focusPart||"")} initialPart={focusPart} onDataChange={loadModule} onRoomPick={canManage?pickAssetRoom:undefined} roomPickLabel="Use as asset location" className="dg-3d"/></section>}
- editors={<>{module==="NAVYMAINT"&&maintenanceDraft&&<div className="dg-modal" role="dialog" aria-modal="true"><section className="dg-modal-card dg-editor"><h3>Report fault / maintenance</h3><div className="editor-grid"><label>Related asset<select value={maintenanceDraft.asset_id||""} onChange={e=>setMaintenanceDraft((v:any)=>({...v,asset_id:e.target.value}))}><option value="">Select asset (optional)</option>{rows.map(r=><option key={r.id} value={r.id}>{r.asset_code} · {r.asset_name}</option>)}</select></label><label>Report date<input type="date" value={maintenanceDraft.report_date||""} onChange={e=>setMaintenanceDraft((v:any)=>({...v,report_date:e.target.value}))}/></label><label className="wide">Fault / finding description<textarea value={maintenanceDraft.issue_description||""} onChange={e=>setMaintenanceDraft((v:any)=>({...v,issue_description:e.target.value}))} rows={3}/></label><label className="wide">Initial action (if any)<textarea value={maintenanceDraft.action_taken||""} onChange={e=>setMaintenanceDraft((v:any)=>({...v,action_taken:e.target.value}))} rows={2}/></label></div><div className="editor-actions"><button className="outline" onClick={()=>setMaintenanceDraft(null)}>Cancel</button><button disabled={maintenanceSaving} onClick={saveMaintenance}>{maintenanceSaving?"Saving…":"Save report"}</button></div></section></div>}{module==="NAVYMAINT"&&assetDraft&&<div className="dg-modal" role="dialog" aria-modal="true"><section className="dg-modal-card dg-editor"><h3>{assetDraft.id?"Edit asset":"Add maintenance asset"}</h3><div className="editor-grid">{[["asset_code","Asset code"],["asset_name","Asset name"],["location_label","Location"]].map(([k,l])=><label key={k}>{l}<input value={assetDraft[k]??""} onChange={e=>setAssetDraft((v:any)=>({...v,[k]:e.target.value}))}/></label>)}<label>Subsystem<select value={String(assetDraft.category||maintSection).toUpperCase().includes("PLATFORM")?"PLATFORM":"SEWACO"} onChange={e=>setAssetDraft((v:any)=>({...v,category:e.target.value}))}><option value="SEWACO">SEWACO</option><option value="PLATFORM">PLATFORM</option></select></label><label>Condition<select value={assetDraft.condition_label||"Baik"} onChange={e=>setAssetDraft((v:any)=>({...v,condition_label:e.target.value}))}>{["Baik","Perlu Perhatian","Rusak Ringan","Rusak Berat"].map(x=><option key={x} value={x}>{({"Baik":"Good","Perlu Perhatian":"Needs attention","Rusak Ringan":"Minor damage","Rusak Berat":"Major damage"} as Record<string,string>)[x]}</option>)}</select></label></div><div className="editor-actions"><button className="outline" onClick={()=>setAssetDraft(null)}>Cancel</button><button disabled={assetSaving} onClick={saveAsset}>{assetSaving?"Saving…":"Save asset"}</button></div></section></div>}</>}/>}
-{module!=="NAVYLOG"&&module!=="NAVYDOCS"&&module!=="NAVYSTOCK"&&module!=="NAVYMAINT"&&<section className="panel data-panel">
+ship3d={<section id="maint-3d" className="dg-glass dg-card dg-3d-section"><div className="dg-card-head"><div><div className="dg-eyebrow">Model 3D · kerusakan &amp; denah geladak</div>
+<h2 className="dg-h dg-card-title">Tandai kerusakan di kapal</h2><div className="dg-sub">Pilih bagian kapal untuk melaporkan kerusakan atau mengubah statusnya. Kondisi aset di Daftar aset naik otomatis sesuai prioritas. {canManage?"Di tampilan Geladak, pilih ruangan untuk mengisi lokasi aset.":""}</div></div></div><VesselModel3D supabase={sb} unitId={unitId} userId={user.id} role={profile.role} canAccessClassV={canAccessClassV} modes={["kerusakan","geladak"]}
+key={"maint3d-"+(focusPart||"")} initialPart={focusPart} onDataChange={loadModule} onRoomPick={canManage?pickAssetRoom:undefined} roomPickLabel="Gunakan sebagai lokasi aset" className="dg-3d"/></section>}
+editors={<MaintenanceEditors supabase={sb} unitId={unitId} userId={user.id} role={profile.role} assets={rows} section={maintSection} faultDraft={maintenanceDraft} setFaultDraft={setMaintenanceDraft}
+assetDraft={assetDraft} setAssetDraft={setAssetDraft} onSaved={msg=>loadModule(msg)}/>}/>}
+{module==="NAVYCREW"&&<section className="panel data-panel">
 <div className="panelhead">
 <div>
-<h3>{module==="NAVYMAINT"?(maintSection==="ALL"?"SHIP MAINTENANCE":maintSection):(titles[selected.table]||module)}</h3>
-<p>{IS_WEB_DEMO?"Web demo · fictional crew, nothing is saved":"Live data from Supabase · RLS protected"}</p>
+<h3>{titles[selected.table]||selected.nameId}</h3>
+<p>{IS_WEB_DEMO?(demoStatus==="offline"?"Demo web · data fiktif, hanya tersimpan sementara di browser ini":"Demo web · data fiktif, tersimpan bersama untuk semua pengunjung"):"Data langsung dari Supabase · dilindungi RLS"}</p>
 </div>
 
-<div className="panelhead-actions">{module==="NAVYSTOCK"&&canOperate&&<button onClick={()=>setMovementDraft({item_id:"",movement_type:"inbound",quantity:"",movement_date:new Date().toISOString().slice(0,10),condition_status:"ready"})}>+ Record transaction</button>}{module==="NAVYSTOCK"&&canManage&&<button className="outline" onClick={()=>setStockDraft({item_code:"",item_name:"",category:"Logistik",unit_of_measure:"unit",initial_quantity:0,stock_ready:0,stock_unready:0,minimum_stock:0,is_active:true})}>+ Add item</button>}{module==="NAVYMAINT"&&canOperate&&<button onClick={()=>setMaintenanceDraft({report_date:new Date().toISOString().slice(0,10),asset_id:"",issue_description:"",action_taken:""})}>+ Report fault</button>}{module==="NAVYMAINT"&&canManage&&<button className="outline" onClick={()=>setAssetDraft({asset_code:"",asset_name:"",category:maintSection,location_label:"",condition_label:"Baik",is_active:true})}>+ Add {maintSection} asset</button>}{module==="NAVYCREW"&&canManage&&<button onClick={()=>setCrewDraft({sequence_no:"",full_name:"",rank_title:"",position:"",roster_period:new Date().toISOString().slice(0,10)})}>+ Add personnel</button>}<button className="outline" onClick={()=>loadModule()} disabled={busy}>{busy?"Loading…":"↻ Refresh"}</button>
+<div className="panelhead-actions">{canManage&&<button onClick={()=>setCrewDraft({sequence_no:"",full_name:"",rank_title:"",position:"",roster_period:todayWib()})}>+ Tambah personel</button>}
+<button className="outline" onClick={()=>void loadModule()} disabled={busy}>{busy?"Memuat…":"↻ Muat ulang"}</button>
 </div>
 
 </div>
 
 <div className="toolbar">
-<input value={search} onChange={e=>setSearch(e.target.value)} placeholder={module==="NAVYSTOCK"?"Search items…":"Search records…"}/>
-<span>{filtered.length} / {rows.length} records</span>
+<input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Cari personel…" aria-label="Cari personel"/>
+<span>{filtered.length} / {rows.length} data</span>
 </div>
 
-
-
-{module==="NAVYCREW"&&crewDraft&&<section className="editor-panel"><h3>{crewDraft.id?"Edit personnel":"Add personnel"}</h3><div className="editor-grid">{[["sequence_no","Sequence no.","number"],["full_name","Full name","text"],["rank_title","Rank","text"],["position","Position","text"],["roster_period","Roster period","date"]].map(([k,l,t])=><label key={k}>{l}<input type={t} value={crewDraft[k]??""} onChange={e=>setCrewDraft((v:any)=>({...v,[k]:e.target.value}))}/></label>)}</div><div className="editor-actions"><button className="outline" onClick={()=>setCrewDraft(null)}>Cancel</button><button disabled={crewSaving} onClick={saveCrew}>{crewSaving?"Saving…":"Save personnel"}</button></div></section>}
-{notice&&<div className="notice">{notice}</div>
+{crewDraft&&<section className="editor-panel"><h3>{crewDraft.id?"Ubah personel":"Tambah personel"}</h3><div className="editor-grid">{[["sequence_no","Nomor urut","number"],
+["full_name","Nama lengkap","text"],["rank_title","Pangkat","text"],["position","Jabatan","text"],["roster_period","Periode roster","date"]].map(([k,l,t])=><label key={k}>
+{l}<input type={t} value={crewDraft[k]??""} onChange={e=>setCrewDraft((v:any)=>({...v,[k]:e.target.value}))}/></label>)}</div><div className="editor-actions"><button className="outline" onClick={()=>
+setCrewDraft(null)}>Batal</button><button disabled={crewSaving} onClick={saveCrew}>{crewSaving?"Menyimpan…":"Simpan personel"}</button></div></section>}
+{notice&&<div className="notice" role="status">{notice}</div>
 }
-{module==="NAVYSTOCK"?null:busy?<div className="empty">Loading secured records…</div>:filtered.length>0?<div className={"table-wrap"+(module==="NAVYCREW"?" navycrew-table-wrap":"")}><table className={module==="NAVYCREW"?"navycrew-fit-table":undefined}><thead><tr>{(fields[selected.table]||Object.keys(filtered[0])).map(k=><th key={k}>{labels[k]||k.replaceAll("_"," ")}</th>)}{(module==="NAVYSTOCK"&&canManage||module==="NAVYCREW"&&canManage||module==="NAVYMAINT"&&canManage)&&<th>Aksi</th>}</tr></thead><tbody>{filtered.map((r,i)=><tr key={r.id||i}>{(fields[selected.table]||Object.keys(r)).map(k=><td key={k} className={module==="NAVYSTOCK"&&canManage&&!["initial_quantity","stock_ready","stock_unready"].includes(k)?"editable-stock-cell":""} onClick={()=>{if(module==="NAVYSTOCK"&&canManage&&!cellSaving&&!["initial_quantity","stock_ready","stock_unready"].includes(k)){setEditingCell({id:r.id,field:k});setCellDraft(r[k]===null||r[k]===undefined?"":String(r[k]))}}}>{module==="NAVYSTOCK"&&canManage&&!["initial_quantity","stock_ready","stock_unready"].includes(k)&&editingCell?.id===r.id&&editingCell?.field===k?<input autoFocus type={["minimum_stock","unit_price","capacity_liters","manufacture_year"].includes(k)?"number":"text"} value={cellDraft} disabled={cellSaving} onClick={e=>e.stopPropagation()} onChange={e=>setCellDraft(e.target.value)} onBlur={()=>saveInlineCell(r,k)} onKeyDown={e=>{if(e.key==="Enter")e.currentTarget.blur();if(e.key==="Escape")setEditingCell(null)}} aria-label={"Edit "+(labels[k]||k)}/>:fmt(r[k])}</td>)}{module==="NAVYSTOCK"&&canManage&&<td><button className="outline stock-edit-button" onClick={()=>setStockDraft({...r})}>Edit</button></td>}{module==="NAVYCREW"&&canManage&&<td><button className="outline stock-edit-button" onClick={()=>setCrewDraft({...r})}>Edit</button></td>}{module==="NAVYMAINT"&&canManage&&<td><button className="outline stock-edit-button" onClick={()=>setAssetDraft({...r})}>Edit</button></td>}</tr>)}</tbody></table></div>:<div className="empty">No data in this table, or the account has no read access.</div>}
+{busy?<div className="empty">Memuat data personel…</div>:filtered.length>0?<div className="table-wrap navycrew-table-wrap">
+<table className="navycrew-fit-table"><thead><tr>{(fields[selected.table]||Object.keys(filtered[0])).map(k=><th key={k}>{labels[k]||k.replaceAll("_"," ")}</th>
+)}{canManage&&<th>Aksi</th>}</tr></thead><tbody>{filtered.map((r,i)=><tr key={r.id||i}>
+{(fields[selected.table]||Object.keys(r)).map(k=><td key={k}>{k==="roster_period"&&r[k]?dateId(r[k]):fmt(r[k])}</td>)}{canManage&&<td>
+<button className="outline stock-edit-button" onClick={()=>setCrewDraft({...r})}>Ubah</button></td>}</tr>)}</tbody>
+</table></div>:<div className="empty">Tidak ada data personel, atau akun ini tidak memiliki akses baca.</div>}
 </section>
 }
 
@@ -488,10 +484,10 @@ return withLoader(<NavRuntimeProvider supabase={sb} unitId={profile.unit_id} isA
 {!selected?.table&&module!=="ADMINISTRATION" && <section className="panel coming">
 <div className="coming-icon">◇</div>
 
-<small>MODULE FOUNDATION</small>
-<h3>{module} is not yet connected to an operational database</h3>
-<p>This module has no dedicated table in the audited Supabase schema yet. No sample data is shown. The data structure, workflow and access rights must be defined before the module is enabled.</p>
-<span className="glass-chip">NO MOCK DATA · SECURE BY DESIGN</span>
+<small>FONDASI MODUL</small>
+<h3>{selected?.nameId||module} belum terhubung ke database operasional</h3>
+<p>Modul ini belum memiliki tabel khusus dalam skema Supabase yang telah diaudit. Tidak ada data contoh yang ditampilkan. Struktur data, alur kerja, dan hak akses harus ditetapkan sebelum modul diaktifkan.</p>
+<span className="glass-chip">TANPA DATA CONTOH · AMAN SEJAK RANCANGAN</span>
 </section>
 }</div>
 }

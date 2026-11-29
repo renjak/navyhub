@@ -53,10 +53,10 @@ export function IdleGuard({ sb, email }: { sb: SupabaseClient; email: string }) 
 
   if (phase === "warn") return <Portal><div className="dg-modal dg-sec-idle" role="alertdialog" aria-modal="true" aria-labelledby="idle-title">
     <div className="dg-modal-card dg-editor dg-sec-dialog">
-      <h3 id="idle-title">Still there?</h3>
-      <p>For security you will be {tracking ? "locked out" : "signed out"} in <b>{left}</b> seconds because there was no activity.</p>
-      <div className="dg-head-actions"><button type="button" className="dg-btn dg-btn-accent" onClick={() => { last.current = 0; touch(); }} autoFocus>Stay signed in</button>
-        <button type="button" className="dg-btn" onClick={() => void sb.auth.signOut()}>Sign out now</button></div>
+      <h3 id="idle-title">Masih aktif?</h3>
+      <p>Demi keamanan, {tracking ? "layar akan dikunci" : "Anda akan keluar otomatis"} dalam <b>{left}</b> detik karena tidak ada aktivitas.</p>
+      <div className="dg-head-actions"><button type="button" className="dg-btn dg-btn-accent" onClick={() => { last.current = 0; touch(); }} autoFocus>Tetap masuk</button>
+        <button type="button" className="dg-btn" onClick={() => void sb.auth.signOut()}>Keluar sekarang</button></div>
     </div></div></Portal>;
   if (phase === "locked") return <LockScreen sb={sb} email={email} onUnlock={() => { last.current = 0; setPhase("active"); touch(); }} />;
   return null;
@@ -68,19 +68,19 @@ function LockScreen({ sb, email, onUnlock }: { sb: SupabaseClient; email: string
     e.preventDefault(); setBusy(true); setErr("");
     const { error } = await sb.auth.signInWithPassword({ email, password });
     setBusy(false);
-    if (error) { setErr("Password not accepted."); return; }
+    if (error) { setErr("Kata sandi tidak diterima."); return; }
     setPassword(""); onUnlock();
   };
-  return <Portal><div className="dg-sec-lock" role="dialog" aria-modal="true" aria-label="Screen locked" data-lenis-prevent>
+  return <Portal><div className="dg-sec-lock" role="dialog" aria-modal="true" aria-label="Layar terkunci" data-lenis-prevent>
     <form className="loginbox dg-sec-box" onSubmit={submit}>
-      <img className="alnav-brand-logo alnav-login-logo" src="/branding/alnav-dms-logo.jpg" alt="Official ALNAV DMS logo" />
-      <small>SCREEN LOCKED</small><h1 className="dg-sec-title">Locked</h1>
-      <p>No activity for {IDLE_MIN} minutes. Master GPS keeps sending the ship position while locked.</p>
-      <label>Password for {email}</label>
-      <input type="password" autoComplete="current-password" value={password} onChange={e => setPassword(e.target.value)} required autoFocus />
+      <img className="alnav-brand-logo alnav-login-logo" src="/branding/alnav-dms-logo.jpg" alt="Logo resmi ALNAV DMS" />
+      <small>LAYAR TERKUNCI</small><h1 className="dg-sec-title">Terkunci</h1>
+      <p>Tidak ada aktivitas selama {IDLE_MIN} menit. Master GPS tetap mengirim posisi perangkat Admin (proksi posisi kapal, bukan GPS kapal) selama layar terkunci.</p>
+      <label htmlFor="lock-password">Kata sandi untuk {email}</label>
+      <input id="lock-password" type="password" autoComplete="current-password" value={password} onChange={e => setPassword(e.target.value)} required autoFocus />
       {err && <div className="error" role="alert">{err}</div>}
-      <button disabled={busy}>{busy ? "Checking…" : "Unlock"}</button>
-      <button type="button" className="dg-sec-link" onClick={() => void sb.auth.signOut()}>Sign out (stops Master GPS)</button>
+      <button disabled={busy}>{busy ? "Memeriksa…" : "Buka kunci"}</button>
+      <button type="button" className="dg-sec-link" onClick={() => void sb.auth.signOut()}>Keluar (menghentikan Master GPS)</button>
     </form>
   </div></Portal>;
 }

@@ -1,0 +1,21 @@
+/* Dasbor — tambahan upgrade (ubin Komandan Randu, stok per kelompok).
+   Mengikuti gaya dark-glass (dg-*); tidak mengubah globals.css / theme-dark-glass.css. */
+
+/* Ubin "Logbook menunggu Komandan Randu" di sisi kanan judul (bekas tab periode). */
+.dg-glass.dg-randu-tile{display:flex;align-items:center;gap:14px;box-sizing:border-box;max-width:100%;min-width:0;padding:12px 14px;
+  border-color:var(--dg-accent-line);background:linear-gradient(180deg,rgba(231,19,28,.18),rgba(231,19,28,.06))}
+.dg-randu-count{flex:none;min-width:1.6ch;font-size:30px;font-weight:700;line-height:1;text-align:center;color:#fff;font-variant-numeric:tabular-nums}
+.dg-randu-text{display:flex;flex-direction:column;gap:2px;min-width:0}
+.dg-randu-text strong{font-size:15px;font-weight:600;line-height:1.3;color:var(--dg-ink);overflow-wrap:anywhere}
+.dg-randu-text small{font-size:12.5px;line-height:1.4;color:var(--dg-muted)}
+.dg-randu-tile .dg-btn-accent{flex:none;min-width:88px;min-height:44px}
+@media(max-width:640px){
+  .dg-glass.dg-randu-tile{width:100%}
+  .dg-randu-tile .dg-btn-accent{margin-left:auto}
+}
+
+/* Stok per kelompok: satu grid agar batang sejajar dan nama kelompok yang panjang tidak terpotong. */
+.dg-bars.dg-groups{display:grid;grid-template-columns:fit-content(11rem) minmax(48px,1fr) auto;column-gap:10px;row-gap:9px;align-items:center}
+.dg-bars.dg-groups .dg-bar-row{display:contents}
+.dg-bars.dg-groups .dg-bar-row>span:first-child{min-width:0;overflow-wrap:anywhere;line-height:1.3}
+.dg-bars.dg-groups .dg-bar-row>b{min-width:2ch}

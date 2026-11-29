@@ -227,14 +227,15 @@ export default function StockWorkspace(p: Props) {
         ].filter(Boolean) as string[];
         return <li key={m.id} className={"dg-stk-move is-" + (kind || "none")}>
           <p className="dg-stk-move-line">
-            <span className={"dg-pill " + (kind === "inbound" ? "dg-pill-live" : kind === "outbound" ? "dg-pill-proxy" : "dg-pill-none")}><i />{statusLabel(kind)}</span>
-            <span className="dg-stk-sep" aria-hidden="true">·</span>
-            <b className="dg-stk-qtytext">{qtyUnit(m.quantity, unit)}</b>
-            <span className="dg-stk-sep" aria-hidden="true">·</span>
-            <span className="dg-stk-item">{legacyText(it?.item_name) || "—"}</span>
-            <span className="dg-stk-sep" aria-hidden="true">·</span>
-            <span>Dicatat oleh <b>{recorder(m.recorded_by)}</b></span>
-            <span className="dg-stk-sep" aria-hidden="true">·</span>
+            {/* spasi antar-bagian menjaga teks tetap terbaca untuk pembaca layar dan salin-tempel */}
+            <span className={"dg-pill " + (kind === "inbound" ? "dg-pill-live" : kind === "outbound" ? "dg-pill-proxy" : "dg-pill-none")}><i />{statusLabel(kind)}</span>{" "}
+            <span className="dg-stk-sep" aria-hidden="true">·</span>{" "}
+            <b className="dg-stk-qtytext">{qtyUnit(m.quantity, unit)}</b>{" "}
+            <span className="dg-stk-sep" aria-hidden="true">·</span>{" "}
+            <span className="dg-stk-item">{legacyText(it?.item_name) || "—"}</span>{" "}
+            <span className="dg-stk-sep" aria-hidden="true">·</span>{" "}
+            <span>Dicatat oleh <b>{recorder(m.recorded_by)}</b></span>{" "}
+            <span className="dg-stk-sep" aria-hidden="true">·</span>{" "}
             <time dateTime={m.movement_date || undefined}>{dateId(m.movement_date)}</time>
           </p>
           {extra.length > 0 && <small>{extra.join(" · ")}</small>}
