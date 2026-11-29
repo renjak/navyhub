@@ -28,12 +28,21 @@ const ENSURE_EVERY_MS = 10 * 60_000;
 const ENSURE_RETRY_MS = 60_000;
 const READ_LIMIT = 600, READ_WINDOW_MS = 60_000;
 const WRITE_WINDOW_MS = 5 * 60_000;
+/* New rows per IP per hour (all tables together). The demo DB refuses inserts past 5000 rows per table, so a few
+   large anonymous batches must not be able to fill it (P12-SEC-2). A PHST import of about a week is ~300 rows. */
+const ROW_WINDOW_MS = 60 * 60_000;
+/** Section C items per PHST day accepted from the demo (normal PHST: about 10–30). */
+const MAX_CHECK_ITEMS = 60;
 const PROD_PROJECT_REF = "unrczmuesfcelqeesrnp";
 
 /* ---------- daftar izin ---------- */
 /* m: G=GET H=HEAD P=POST U=PATCH. required = kolom pelaku yang selalu diisi DEMO_USER_ID saat POST
    (dan saat PATCH bila dikirim); optional = diisi DEMO_USER_ID hanya bila dikirim tidak kosong. */
-type TableSpec = { m: string; unit: boolean; upsert?: string[]; required?: string[]; optional?: string[]; strip?: string[]; stripPatch?: string[]; maxRows?: number };
+type TableSpec = {
+  m: string; unit: boolean; upsert?: string[]; required?: string[]; optional?: string[]; strip?: string[]; stripPatch?: string[]; maxRows?: number;
+  /** Extra row check after normalisation: returns an Indonesian refusal text, or null. `count` = rows in this request. */
+  check?: (row: Record<string, unknown>, count: number) => string | null;
+};
 const TABLES: Record<string, TableSpec> = {
   profiles: { m: "GH", unit: true },
   personnel: { m: "GHPU", unit: true },
@@ -41,18 +50,54 @@ const TABLES: Record<string, TableSpec> = {
   stock_movements: { m: "GHP", unit: true, required: ["recorded_by"], strip: ["approved_by", "approved_at"] },
   maintenance_assets: { m: "GHPU", unit: true },
   maintenance_records: { m: "GHPU", unit: true, required: ["reported_by"] },
-  activity_logs: { m: "GHPU", unit: true, required: ["created_by"], strip: ["verified_by", "verified_at"], maxRows: 1000 },
+  activity_logs: { m: "GHPU", unit: true, required: ["created_by"], strip: ["verified_by", "verified_at"], maxRows: 500, check: checkActivityLog },
   phst_daily_orders: { m: "GHPU", unit: true, upsert: ["unit_id,activity_date"], optional: ["created_by"] },
-  phst_checklist_items: { m: "GHPU", unit: true, upsert: ["daily_order_id,sequence_no"], optional: ["checked_by"], maxRows: 200 },
+  phst_checklist_items: { m: "GHPU", unit: true, upsert: ["daily_order_id,sequence_no"], optional: ["checked_by"], maxRows: MAX_CHECK_ITEMS, check: checkChecklistItem },
   phst_commander_reviews: { m: "GHP", unit: true, required: ["reviewed_by"] },
   sea_watch_rotations: { m: "GHP", unit: true, upsert: ["unit_id,duty_date,watch_code"], required: ["set_by"], maxRows: 3 },
-  daily_watch_reports: { m: "GHPU", unit: true, required: ["created_by"], strip: ["approved_by", "approved_at"] },
+  daily_watch_reports: { m: "GHPU", unit: true, required: ["created_by"], strip: ["approved_by", "approved_at"], stripPatch: ["report_data", "duty_date", "assignment_id"], check: checkWatchReport },
   daily_watch_assignments: { m: "GH", unit: true },
   checklist_runs: { m: "GH", unit: true },
   checklist_responses: { m: "GH", unit: false },
   checklist_items: { m: "GH", unit: false },
   checklists: { m: "GH", unit: true },
 };
+/* ---------- row checks (function declarations: hoisted above TABLES) ---------- */
+const PHST_CATEGORIES = ["A. SITUASI", "B. TUGAS POKOK", "C. UMUM", "D. KHUSUS", "F. LAIN-LAIN", "PHST META"];
+/** Several rows in one request are only accepted in the PHST-import shape (page.tsx importPhstPlans). */
+function checkActivityLog(row: Record<string, unknown>, count: number): string | null {
+  if (count <= 1) return null;
+  const ok = typeof row.category === "string" && PHST_CATEGORIES.includes(row.category)
+    && typeof row.activity_date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(row.activity_date)
+    && typeof row.title === "string" && row.title.trim().length > 0;
+  return ok ? null : "Penyimpanan banyak kegiatan sekaligus hanya untuk impor PHST.";
+}
+/** Section C has at most MAX_CHECK_ITEMS items per day (upsert key daily_order_id + sequence_no). */
+function checkChecklistItem(row: Record<string, unknown>): string | null {
+  const n = row.sequence_no;
+  if (n === undefined) return null;
+  return typeof n === "number" && Number.isInteger(n) && n >= 1 && n <= MAX_CHECK_ITEMS ? null : `Nomor urut ceklis harus 1–${MAX_CHECK_ITEMS}.`;
+}
+/** report_data is rendered by the archive (print/Word/CSV): only the shape the app writes, flat scalar rows. */
+const REPORT_LISTS = ["activity_logs", "checklist_runs", "checklist_responses", "checklist_items"];
+const REPORT_KEYS = [...REPORT_LISTS, "watch_assignment", "generated_at", "generated_by"];
+function scalarCell(v: unknown): boolean { return v === null || typeof v === "number" || typeof v === "boolean" || (typeof v === "string" && v.length <= 4000); }
+function flatRow(v: unknown): boolean {
+  return !!v && typeof v === "object" && !Array.isArray(v) && Object.entries(v as Record<string, unknown>).every(([k, x]) => /^[a-z_][a-z0-9_]{0,62}$/.test(k) && scalarCell(x));
+}
+function checkWatchReport(row: Record<string, unknown>): string | null {
+  if (!("report_data" in row)) return null;
+  const bad = "Isi rekap jaga tidak valid untuk demo.";
+  const d = row.report_data;
+  if (!d || typeof d !== "object" || Array.isArray(d)) return bad;
+  for (const [k, v] of Object.entries(d as Record<string, unknown>)) {
+    if (!REPORT_KEYS.includes(k)) return bad;
+    if (REPORT_LISTS.includes(k)) { if (!Array.isArray(v) || v.length > 500 || !v.every(flatRow)) return bad; }
+    else if (k === "watch_assignment") { if (v !== null && !flatRow(v)) return bad; }
+    else if (!(v === null || (typeof v === "string" && v.length <= 200))) return bad;
+  }
+  return null;
+}
 type RpcSpec = { m: string; write: boolean; args: string[]; required: string[] };
 const RPCS: Record<string, RpcSpec> = {
   personnel_directory: { m: "GHP", write: false, args: [], required: [] },
@@ -117,6 +162,10 @@ function config(): Cfg | null {
   return { base: u.origin + u.pathname.replace(/\/+$/, ""), key, jwt: key.startsWith("eyJ") };
 }
 const writesEnabled = () => (process.env.DEMO_WRITES_ENABLED || "").trim().toLowerCase() !== "false";
+function rowLimit(): number {
+  const n = Number(process.env.DEMO_ROW_LIMIT);
+  return Number.isInteger(n) && n > 0 && n <= 100_000 ? n : 800;
+}
 function writeLimit(): number {
   const n = Number(process.env.DEMO_WRITE_LIMIT);
   return Number.isInteger(n) && n > 0 && n <= 10_000 ? n : 120;
@@ -175,6 +224,17 @@ function clientKey(req: NextRequest): string {
   const ip = (req.headers.get("x-forwarded-for") || "").split(",")[0].trim() || (req.headers.get("x-real-ip") || "").trim() || "lokal";
   return createHash("sha256").update(ip + "|" + (process.env.DEMO_RATE_SALT || "alnav-demo")).digest("hex").slice(0, 32);
 }
+/** Take `n` units from a bucket; refuses (and takes nothing) when the bucket would go over `limit`. */
+function take(key: string, n: number, limit: number, windowMs: number): boolean {
+  const now = Date.now();
+  if (buckets.size > 20_000) for (const [k, b] of buckets) if (now >= b.reset) buckets.delete(k);
+  let b = buckets.get(key);
+  if (!b || now >= b.reset) { b = { n: 0, reset: now + windowMs }; buckets.set(key, b); }
+  if (b.n + n > limit) return false;
+  b.n += n;
+  return true;
+}
+const ROWS_REFUSED = "Batas data demo untuk perangkat ini tercapai. Coba lagi dalam satu jam.";
 function allow(key: string, limit: number, windowMs: number): boolean {
   const now = Date.now();
   if (buckets.size > 20_000) for (const [k, b] of buckets) if (now >= b.reset) buckets.delete(k);
@@ -408,9 +468,11 @@ async function handle(req: NextRequest, path: string[] | undefined): Promise<Res
       for (const r of rows) {
         const n = normalizeRow(spec, r, method as "POST" | "PATCH");
         if (typeof n === "string") return fail(400, n);
+        if (spec.check) { const e = spec.check(n, rows.length); if (e) return fail(400, e); }
         norm.push(n);
       }
       if (method === "PATCH" && !Object.keys(norm[0]).length) return fail(400, "Tidak ada kolom yang dapat diubah.");
+      if (method === "POST" && !take("n:" + ip, norm.length, rowLimit(), ROW_WINDOW_MS)) return fail(429, ROWS_REFUSED);
       if (q.columns) {
         const keys = Array.from(new Set(norm.flatMap(r => Object.keys(r))));
         q.params.set("columns", keys.map(k => `"${k}"`).join(","));
@@ -422,12 +484,16 @@ async function handle(req: NextRequest, path: string[] | undefined): Promise<Res
       if (!isRow(args)) return fail(400, "Argumen fungsi harus berupa objek.");
       const keys = Object.keys(args);
       if (keys.some(k => !t.spec.args.includes(k)) || t.spec.required.some(k => !(k in args))) return fail(400, "Argumen fungsi tidak sesuai.", "PGRST202");
+      if (t.spec.write && !take("n:" + ip, 1, rowLimit(), ROW_WINDOW_MS)) return fail(429, ROWS_REFUSED);
       payload = JSON.stringify(args);
     }
   }
 
   if (!(await sentinel(cfg))) return offline();
-  if (t.kind === "fn") return emulateFunction(cfg, t.name, parsed);
+  if (t.kind === "fn") {
+    if (!take("n:" + ip, 1, rowLimit(), ROW_WINDOW_MS)) return fail(429, ROWS_REFUSED);
+    return emulateFunction(cfg, t.name, parsed);
+  }
   if (t.kind === "table" && t.name.startsWith("phst_")) await ensureToday(cfg);
 
   const headers: Record<string, string> = { accept: filterAccept(req.headers.get("accept")) };

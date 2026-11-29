@@ -177,9 +177,9 @@ export default function DashboardHome({ supabase: sb, unitId, userId, role, gree
           <p>Ringkasan KRI ALAMANG-644 · {longDate()}</p>
         </div>
         {randu > 0 && (
-          <div className="dg-glass dg-randu-tile" role="status" aria-live="polite">
-            <b className="dg-h dg-randu-count">{fmtInt(randu)}</b>
-            <div className="dg-randu-text">
+          <div className="dg-glass dg-randu-tile">
+            <b className="dg-h dg-randu-count" aria-hidden="true">{fmtInt(randu)}</b>
+            <div className="dg-randu-text" role="status" aria-live="polite">
               <strong>Logbook menunggu Komandan Randu</strong>
               <small>{randu} hari siap diperiksa Komandan</small>
             </div>

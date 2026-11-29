@@ -390,7 +390,7 @@ function checkRow(table: string, r: Row) {
     case "stock_movements":
       req("item_id", "Barang");
       if (!["inbound", "outbound", "adjustment"].includes(r.movement_type)) throw new PgErr("22P02", "Jenis mutasi stok tidak valid.");
-      if (!(Number(r.quantity) > 0)) bad("Jumlah mutasi harus lebih dari 0.");
+      if (!(Math.round(Number(r.quantity) * 100) / 100 > 0)) bad("Jumlah mutasi harus lebih dari 0.");
       if (!["ready", "unready", "not_applicable"].includes(r.condition_status)) bad("Kondisi stok tidak valid.");
       if (r.movement_purpose != null && !PURPOSE_CODES.includes(r.movement_purpose)) bad("Keperluan mutasi harus salah satu dari PENERIMAAN, OPS, LAT, DIK, PUS, PENYESUAIAN.");
       break;
@@ -478,27 +478,28 @@ function beforeUpdate(table: string, old: Row, next: Row) {
   }
   if (table === "profiles") next.can_access_class_v = Array.isArray(next.stock_classes) && next.stock_classes.includes("V");
 }
-const round3 = (n: number) => Math.round(n * 1000) / 1000;
+/* numeric(14,2) in production: quantities and balances are kept to 2 decimals */
+const round2 = (n: number) => Math.round(n * 100) / 100;
 /** Salinan perilaku apply_stock_movement_balance (BBM/Air Tawar = tangki; lainnya ready/unready). */
 function applyStockBalance(m: Row) {
   const it = rowsOf("inventory_items").find(x => x.id === m.item_id && x.unit_id === m.unit_id && x.is_active !== false);
   if (!it) throw new PgErr("P0001", "Item persediaan tidak ditemukan atau tidak aktif");
-  const q = Number(m.quantity), delta = m.movement_type === "inbound" ? q : m.movement_type === "outbound" ? -q : 0;
+  const q = round2(Number(m.quantity)), delta = m.movement_type === "inbound" ? q : m.movement_type === "outbound" ? -q : 0;
   const ready = Number(it.stock_ready || 0), unready = Number(it.stock_unready || 0), now = iso(Date.now());
   if (it.category === "BBM" || it.category === "Air Tawar") {
     if (m.condition_status !== "not_applicable") throw new PgErr("P0001", "Status kondisi tidak berlaku untuk BBM/Air Tawar");
     if (ready + delta < 0) throw new PgErr("P0001", "Stok tidak mencukupi");
     if (it.capacity_liters != null && ready + delta > Number(it.capacity_liters)) throw new PgErr("P0001", "Transaksi melebihi kapasitas maksimum");
-    it.stock_ready = round3(ready + delta); it.updated_at = now;
+    it.stock_ready = round2(ready + delta); it.updated_at = now;
     return;
   }
   if (m.condition_status !== "ready" && m.condition_status !== "unready") throw new PgErr("P0001", "Pilih kondisi stok amunisi");
   if (m.condition_status === "ready") {
     if (ready + delta < 0) throw new PgErr("P0001", "Stok siap tidak mencukupi");
-    it.stock_ready = round3(ready + delta);
+    it.stock_ready = round2(ready + delta);
   } else {
     if (unready + delta < 0) throw new PgErr("P0001", "Stok tidak siap tidak mencukupi");
-    it.stock_unready = round3(unready + delta);
+    it.stock_unready = round2(unready + delta);
   }
   it.updated_at = now;
 }

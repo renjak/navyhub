@@ -4,7 +4,8 @@
      DEMO lewat proxy /api/demo (lihat demo/data.ts); bila proxy tidak tersedia, tab beralih ke
      mesin lokal di memori browser.
    - "?login=1" membuka sign-in asli dari tab browser (diingat di perangkat itu); "?demo=1" kembali
-     ke demo. "?demo=local" juga kembali ke demo dan memaksa mesin lokal (untuk pengujian). */
+     ke demo dan menghapus sesi login asli yang tersimpan di browser ini. "?demo=local" juga kembali ke
+     demo dan memaksa mesin lokal (untuk pengujian). */
 
 const FORCE_LOGIN_KEY = "alnav-force-login";
 
@@ -16,7 +17,12 @@ function detect(): boolean {
   try {
     const q = new URLSearchParams(window.location.search);
     if (q.get("login") === "1") localStorage.setItem(FORCE_LOGIN_KEY, "1");
-    if (q.get("demo") === "1" || q.get("demo") === "local") localStorage.removeItem(FORCE_LOGIN_KEY);
+    if (q.get("demo") === "1" || q.get("demo") === "local") {
+      localStorage.removeItem(FORCE_LOGIN_KEY);
+      // switching this tab to the shared demo also ends the real session stored on this origin, so a real
+      // Supabase token never sits next to demo content that other visitors can write
+      for (const k of Object.keys(localStorage)) if (/^sb-.+-auth-token(-code-verifier)?$/.test(k) && k !== "sb-demo-auth-token") localStorage.removeItem(k);
+    }
     if (localStorage.getItem(FORCE_LOGIN_KEY) === "1") return false;
   } catch { /* storage blocked: stay in demo */ }
   return true;
