@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { checklistResultLabel, dateId, isChecklistDone, isChecklistMarked, timeId, todayWib } from "./displayId";
+import { checklistResultLabel, dateId, friendlyError, isChecklistDone, isChecklistMarked, timeId, todayWib } from "./displayId";
 import "./styles/logbook.css";
 
 /* Logbook PHST · tampilan Komandan ("Komandan Randu").
@@ -57,15 +57,12 @@ export function isMissingTable(e: any): boolean {
   return /phst_commander_reviews/.test(m) && /could not find the table|does not exist/i.test(m);
 }
 
-/** Pesan galat untuk pengguna. Pesan dari trigger/RLS database sudah berbahasa Indonesia dan ditampilkan apa adanya. */
+/** Pesan galat untuk pengguna (friendlyError bersama, ditambah teks khusus bila tabel Randu belum ada).
+    Pesan dari trigger database sudah berbahasa Indonesia dan ditampilkan apa adanya. */
 export function friendlyDbError(e: any): string {
   if (!e) return "";
   if (isMissingTable(e)) return RANDU_MISSING_TEXT;
-  const m = String(e.message || e || "").trim();
-  if (/failed to fetch|networkerror|load failed|network request failed|fetch failed/i.test(m)) return "Koneksi ke server gagal. Periksa jaringan lalu coba lagi.";
-  if (/jwt|refresh token|not authenticated/i.test(m)) return "Sesi berakhir. Silakan masuk kembali.";
-  if (/permission denied|row-level security/i.test(m)) return "Akun ini tidak memiliki izin untuk tindakan ini.";
-  return m || "Terjadi kesalahan yang tidak dikenal.";
+  return friendlyError(e);
 }
 
 /** Waktu Randu, mis. "29 Nov 2026 · 08.15 WIB". */
@@ -174,7 +171,7 @@ const countText = (d: Pick<QueueDay, "total" | "completed" | "notDone" | "pendin
   !d.total ? "Belum ada butir Bagian C" : d.pending ? `${d.total - d.pending}/${d.total} ditandai · ${d.pending} belum` : `${d.completed} terlaksana · ${d.notDone} tidak terlaksana`;
 
 /** Tampilan Komandan di Logbook PHST. */
-export default function KomandanRandu({ supabase, unitId, userId, role, canRandu, viewer = false, queue: shared, onReviewed }: {
+export default function KomandanRandu({ supabase, unitId, userId, role, canRandu, viewer = false, queue: shared, onReviewed, initialOrderId }: {
   supabase: any; unitId: string; userId: string; role: string;
   /** Hitung di page.tsx: role admin/commander dan bukan viewer. */
   canRandu: boolean;
@@ -183,6 +180,8 @@ export default function KomandanRandu({ supabase, unitId, userId, role, canRandu
   queue?: KomandanQueue;
   /** Dipanggil setelah Randu tersimpan (mis. untuk memuat ulang Jaga Darat / notifikasi). */
   onReviewed?: (day: QueueDay) => void;
+  /** Opsional: PHST harian yang dibuka pertama (mis. dari tombol "Buka tampilan Komandan" di Jaga Darat). */
+  initialOrderId?: string | null;
 }) {
   const own = useKomandanQueue(supabase, unitId, !shared);
   const q = shared ?? own;
@@ -195,17 +194,37 @@ export default function KomandanRandu({ supabase, unitId, userId, role, canRandu
   const [detailErr, setDetailErr] = useState("");
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [confirmFor, setConfirmFor] = useState<string | null>(null), [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState<{ ok: boolean; text: string; orderId: string } | null>(null);
+  // kind: ok = tersimpan, info = sudah di-Randu sebelumnya (mis. perangkat/akun lain), bad = gagal
+  const [msg, setMsg] = useState<{ kind: "ok" | "info" | "bad"; text: string; orderId: string } | null>(null);
+  // Randu yang baru tersimpan dari perangkat ini, sampai antrean dimuat ulang (form tidak muncul kembali)
+  const [saved, setSaved] = useState<Record<string, QueueReview>>({});
+  // the database answered "sudah di-Randu" (23505) but the stored review is not loaded yet: no form for that order
+  const [dup, setDup] = useState<Record<string, true>>({});
+  const [focusTo, setFocusTo] = useState<"btn" | "msg" | null>(null);
   const detailRef = useRef<HTMLDivElement>(null), headRef = useRef<HTMLHeadingElement>(null);
+  const randuBtnRef = useRef<HTMLButtonElement>(null), msgRef = useRef<HTMLParagraphElement>(null);
   const dseq = useRef(0);
 
+  // keep keyboard / screen-reader focus after the confirmation closes (the focused button unmounts)
+  useEffect(() => {
+    if (!focusTo) return;
+    const el = focusTo === "btn" ? randuBtnRef.current || msgRef.current : msgRef.current || randuBtnRef.current;
+    el?.focus();
+    setFocusTo(null);
+  }, [focusTo]);
+
+  // the day the caller asked for (e.g. the day shown in Jaga Darat) wins once it is in the list
+  const wanted = useRef<string | null>(initialOrderId ?? null);
+  useEffect(() => { wanted.current = initialOrderId ?? null; }, [initialOrderId]);
   // default selection: first day ready for review, else today, else newest; keep the user's choice across reloads
   useEffect(() => {
     if (!q.days.length) { if (sel) setSel(null); return; }
+    const w = wanted.current;
+    if (w && q.days.some(d => d.orderId === w)) { wanted.current = null; if (sel !== w) setSel(w); return; }
     if (sel && q.days.some(d => d.orderId === sel)) return;
     const pick = q.days.find(d => d.status === "siap") || q.days.find(d => d.date === todayWib()) || q.days[0];
     setSel(pick.orderId);
-  }, [q.days, sel]);
+  }, [q.days, sel, initialOrderId]);
   const day = q.days.find(d => d.orderId === sel) || null;
   const orderId = day?.orderId || null;
 
@@ -251,34 +270,52 @@ export default function KomandanRandu({ supabase, unitId, userId, role, canRandu
 
   const loaded = !!day && itemsFor === day.orderId;
   const c = loaded ? tally(items.map(x => x.result)) : day ? { total: day.total, completed: day.completed, notDone: day.notDone, pending: day.pending } : null;
-  const ready = !!day && day.status === "siap" && !!c && c.total > 0 && c.pending === 0;
+  // the irreversible step needs the freshly loaded checklist (Tidak Terlaksana items + notes visible), never the queue counts alone
+  const ready = loaded && !!day && day.status === "siap" && !!c && c.total > 0 && c.pending === 0;
   const notDoneItems = loaded ? items.filter(x => tone(x.result) === "bad") : [];
   const who = (id: string | null) => (id ? names[id] || "" : "");
   const note = day ? notes[day.orderId] ?? "" : "";
+  const review = day ? day.review ?? saved[day.orderId] ?? null : null;
+  const statusOfDay = (d: QueueDay): QueueStatus => (d.review || saved[d.orderId] ? "randu" : d.status);
+
+  const cancelConfirm = () => { if (busy) return; setConfirmFor(null); setFocusTo("btn"); };
 
   const randu = async () => {
-    if (!day || !allowed || q.missing || !ready || busy) return;
+    if (!day || !allowed || q.missing || !ready || busy || review || dup[day.orderId]) return;
     const text = note.trim();
-    if (text.length > RANDU_NOTE_MAX) { setMsg({ ok: false, text: `Catatan Komandan maksimal ${RANDU_NOTE_MAX} karakter.`, orderId: day.orderId }); return; }
+    if (text.length > RANDU_NOTE_MAX) { setMsg({ kind: "bad", text: `Catatan Komandan maksimal ${RANDU_NOTE_MAX} karakter.`, orderId: day.orderId }); return; }
     setBusy(true); setMsg(null);
-    let error: any = null;
+    let error: any = null, row: QueueReview | null = null;
     try {
-      const res = await supabase.from("phst_commander_reviews").insert({ unit_id: unitId, daily_order_id: day.orderId, reviewed_by: userId, commander_note: text || null });
+      const res = await supabase.from("phst_commander_reviews")
+        .insert({ unit_id: unitId, daily_order_id: day.orderId, reviewed_by: userId, commander_note: text || null })
+        .select(REVIEW_COLS).single();
       error = res.error;
+      row = (res.data || null) as QueueReview | null;
     } catch (e) { error = e; }
     setBusy(false); setConfirmFor(null);
     if (error) {
-      setMsg({ ok: false, text: friendlyDbError(error), orderId: day.orderId });
+      if (String(error.code || "") === "23505") {
+        // the database already holds a Randu for this order (another device/account): not a failure of this screen
+        setDup(v => ({ ...v, [day.orderId]: true }));
+        setMsg({ kind: "info", text: "Logbook ini sudah di-Randu (mungkin dari perangkat atau akun lain).", orderId: day.orderId });
+        setFocusTo("msg");
+      } else {
+        setMsg({ kind: "bad", text: friendlyDbError(error), orderId: day.orderId });
+        setFocusTo("btn");
+      }
       q.reload(); // "sudah di-Randu" / "Ceklis belum lengkap": show the real state
       return;
     }
+    if (row && row.daily_order_id === day.orderId) { const r = row; setSaved(v => ({ ...v, [day.orderId]: r })); }
     setNotes(v => { const n = { ...v }; delete n[day.orderId]; return n; });
-    setMsg({ ok: true, text: `Logbook ${dateId(day.date, LONG)} sudah di-Randu Komandan. Ceklis tanggal ini kini terkunci.`, orderId: day.orderId });
+    setMsg({ kind: "ok", text: `Logbook ${dateId(day.date, LONG)} sudah di-Randu Komandan. Ceklis tanggal ini kini terkunci.`, orderId: day.orderId });
+    setFocusTo("msg");
     q.reload();
     onReviewed?.(day);
   };
 
-  const pendingCount = q.pending.length;
+  const pendingCount = q.pending.filter(d => !saved[d.orderId]).length;
   const firstLoad = q.stamp === 0 && !q.error;
 
   return <section className="dg-glass dg-card dg-kr" aria-labelledby="kr-title">
@@ -303,9 +340,9 @@ export default function KomandanRandu({ supabase, unitId, userId, role, canRandu
     </div>) : <div className="dg-kr-layout">
       <nav className="dg-kr-days" aria-label="Daftar tanggal logbook">
         <ul data-lenis-prevent>{q.days.map(d => <li key={d.orderId}>
-          <button type="button" className={"dg-kr-day is-" + d.status} aria-current={d.orderId === sel ? "true" : undefined} onClick={() => choose(d.orderId)}>
+          <button type="button" className={"dg-kr-day is-" + statusOfDay(d)} aria-current={d.orderId === sel ? "true" : undefined} onClick={() => choose(d.orderId)}>
             <span className="dg-kr-day-text"><b>{dayTitle(d.date)}</b><small>{countText(d)}</small></span>
-            <span className={"dg-pill " + PILL[d.status]}><i />{RANDU_STATUS_LABEL[d.status]}</span>
+            <span className={"dg-pill " + PILL[statusOfDay(d)]}><i />{RANDU_STATUS_LABEL[statusOfDay(d)]}</span>
           </button>
         </li>)}</ul>
       </nav>
@@ -314,7 +351,7 @@ export default function KomandanRandu({ supabase, unitId, userId, role, canRandu
         {day && c && <>
           <div className="dg-kr-detail-head">
             <div><div className="dg-eyebrow">PHST harian</div><h3 className="dg-h" tabIndex={-1} ref={headRef}>{dateId(day.date, LONG)}</h3></div>
-            <span className={"dg-pill " + PILL[day.status]}><i />{RANDU_STATUS_LABEL[day.status]}</span>
+            <span className={"dg-pill " + PILL[statusOfDay(day)]}><i />{RANDU_STATUS_LABEL[statusOfDay(day)]}</span>
           </div>
 
           <div className="dg-kr-crew">
@@ -346,7 +383,7 @@ export default function KomandanRandu({ supabase, unitId, userId, role, canRandu
           </div>}
 
           {loaded ? (items.length ? <details className="dg-kr-block dg-kr-all" open>
-            <summary><h4 className="dg-h">Seluruh ceklis Bagian C · {items.length} butir</h4><span className="dg-note">Hanya baca</span></summary>
+            <summary><h4 className="dg-h">Seluruh ceklis Bagian C · {items.length} butir <span className="dg-kr-caret" aria-hidden="true" /></h4><span className="dg-note">Hanya baca</span></summary>
             <ol className="dg-checklist">{items.map(it => <li key={it.id} className={"dg-check is-" + tone(it.result)}>
               <time>{it.scheduled_time?.slice(0, 5) || "—"}</time>
               <div className="dg-check-body">
@@ -358,9 +395,11 @@ export default function KomandanRandu({ supabase, unitId, userId, role, canRandu
           </details> : <p className="dg-note">PHST tanggal ini tidak memiliki butir Bagian C, sehingga tidak dapat di-Randu.</p>) : !detailErr && <p className="dg-note">Memuat ceklis…</p>}
 
           <div className="dg-kr-action">
-            {day.review ? <RanduBanner review={day.review} reviewerName={who(day.review.reviewed_by)} />
+            {review ? <RanduBanner review={review} reviewerName={who(review.reviewed_by)} />
               : q.missing ? <p className="dg-kr-wait">{RANDU_MISSING_TEXT}</p>
-              : !ready ? <p className="dg-kr-wait">{!c.total ? "Tidak ada butir Bagian C untuk diperiksa." : `Menunggu Perwira Jaga: ${c.pending} butir belum ditandai. Komandan Randu tersedia setelah semua butir ditandai.`}</p>
+              : dup[day.orderId] ? <p className="dg-kr-wait">Memuat hasil Komandan Randu yang tersimpan… Tekan Muat ulang bila belum tampil.</p>
+              : !loaded ? <p className="dg-kr-wait">{detailErr ? "Komandan Randu tersedia setelah ceklis tanggal ini berhasil dimuat." : "Memuat ceklis… Komandan Randu tersedia setelah seluruh ceklis tampil."}</p>
+              : !ready ? <p className="dg-kr-wait">{!c.total ? "Tidak ada butir Bagian C untuk diperiksa." : c.pending ? `Menunggu Perwira Jaga: ${c.pending} butir belum ditandai. Komandan Randu tersedia setelah semua butir ditandai.` : "Status logbook sedang diperbarui. Tekan Muat ulang bila tombol Komandan Randu belum muncul."}</p>
               : !allowed ? <p className="dg-kr-wait">Semua butir sudah ditandai. Menunggu Komandan Randu oleh akun Komandan atau Admin.</p>
               : <div className="dg-kr-form">
                 <label className="dg-field">Catatan Komandan (opsional)
@@ -369,16 +408,18 @@ export default function KomandanRandu({ supabase, unitId, userId, role, canRandu
                     placeholder="Arahan atau catatan untuk Perwira Jaga (tidak wajib)" aria-describedby={"kr-note-count-" + day.orderId} />
                 </label>
                 <small id={"kr-note-count-" + day.orderId} className="dg-kr-count">{note.length}/{RANDU_NOTE_MAX} karakter</small>
-                {confirmFor === day.orderId ? <div className="dg-kr-confirm" role="group" aria-label="Konfirmasi Komandan Randu">
+                {confirmFor === day.orderId ? <div className="dg-kr-confirm" role="group" aria-label="Konfirmasi Komandan Randu"
+                  onKeyDown={e => { if (e.key === "Escape" && !busy) { e.preventDefault(); e.stopPropagation(); cancelConfirm(); } }}>
                   <p id={"kr-confirm-" + day.orderId}>Komandan Randu bersifat final. Setelah disimpan, ceklis {dateId(day.date, LONG)} terkunci untuk semua akun dan tidak dapat dibatalkan.</p>
                   <div className="dg-kr-confirm-actions">
                     <button type="button" className="dg-kr-btn" onClick={randu} disabled={busy} autoFocus aria-describedby={"kr-confirm-" + day.orderId}>{busy ? "Menyimpan…" : "Ya, Komandan Randu"}</button>
-                    <button type="button" className="dg-btn" onClick={() => setConfirmFor(null)} disabled={busy}>Batal</button>
+                    <button type="button" className="dg-btn" onClick={cancelConfirm} disabled={busy}>Batal</button>
                   </div>
-                </div> : <button type="button" className="dg-kr-btn" onClick={() => { setMsg(null); setConfirmFor(day.orderId); }}>Komandan Randu</button>}
+                </div> : <button type="button" className="dg-kr-btn" ref={randuBtnRef} onClick={() => { setMsg(null); setConfirmFor(day.orderId); }}>Komandan Randu</button>}
               </div>}
-            {msg && msg.orderId === day.orderId && <p className={"dg-kr-msg " + (msg.ok ? "is-ok" : "is-bad")} role={msg.ok ? "status" : "alert"}>
-              {!msg.ok && <b>Komandan Randu belum tersimpan. </b>}{msg.text}
+            {/* a failure text is moot once the banner shows the stored Randu (e.g. saved but the reply was lost) */}
+            {msg && msg.orderId === day.orderId && !(msg.kind === "bad" && review) && <p ref={msgRef} tabIndex={-1} className={"dg-kr-msg " + (msg.kind === "bad" ? "is-bad" : msg.kind === "info" ? "is-info" : "is-ok")} role={msg.kind === "bad" ? "alert" : "status"}>
+              {msg.kind === "bad" && <b>Komandan Randu belum tersimpan. </b>}{msg.text}
             </p>}
           </div>
         </>}

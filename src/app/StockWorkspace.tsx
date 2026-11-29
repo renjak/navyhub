@@ -1,6 +1,6 @@
 "use client";
 import Portal from "./Portal";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import "./styles/stock.css";
 import { STOCK_GROUPS, groupOf, isMainTank, type StockGroup, type StockGroupId } from "./stockGroups";
 import { categoryLabel, dateId, depLabel, legacyText, nfId, purposeLabel, qtyUnit, statusLabel, todayWib } from "./displayId";
@@ -100,20 +100,27 @@ export default function StockWorkspace(p: Props) {
 
   // "Dicatat oleh": nama pencatat dari profiles (recorded_by → auth.users, jadi tidak bisa di-embed; kueri kedua)
   const [names, setNames] = useState<Record<string, string>>({});
+  // id yang pencariannya gagal: tampil "—" (bukan "…" terus-menerus) dan dicoba lagi saat daftar catatan berubah
+  const failedNames = useRef<Set<string>>(new Set());
   useEffect(() => {
     if (!p.supabase || p.recorders) return;
-    const ids = Array.from(new Set(movements.map(m => m.recorded_by).filter(Boolean).map(String))).filter(id => !(id in names)).slice(0, 300);
+    const ids = Array.from(new Set(movements.map(m => m.recorded_by).filter(Boolean).map(String))).filter(id => !(id in names) || failedNames.current.has(id)).slice(0, 300);
     if (!ids.length) return;
     let alive = true;
+    const giveUp = () => {
+      for (const id of ids) failedNames.current.add(id);
+      setNames(prev => { const next = { ...prev }; for (const id of ids) if (!next[id]) next[id] = ""; return next; });
+    };
     (async () => {
       try {
         const { data, error } = await p.supabase.from("profiles").select("id,full_name,rank_title").in("id", ids);
-        if (!alive || error) return;
+        if (!alive) return;
+        if (error) { giveUp(); return; }
         const found: Record<string, string> = {};
-        for (const id of ids) found[id] = "";
+        for (const id of ids) { found[id] = ""; failedNames.current.delete(id); }
         for (const r of (data || []) as Row[]) found[String(r.id)] = recorderName(r);
         setNames(prev => ({ ...prev, ...found }));
-      } catch { /* nama tetap "—" */ }
+      } catch { if (alive) giveUp(); }
     })();
     return () => { alive = false; };
   }, [movements, p.supabase, p.recorders]); // names sengaja bukan dependensi: hanya penyaring cache
@@ -226,18 +233,15 @@ export default function StockWorkspace(p: Props) {
           m.notes && legacyText(m.notes),
         ].filter(Boolean) as string[];
         return <li key={m.id} className={"dg-stk-move is-" + (kind || "none")}>
-          <p className="dg-stk-move-line">
-            {/* spasi antar-bagian menjaga teks tetap terbaca untuk pembaca layar dan salin-tempel */}
-            <span className={"dg-pill " + (kind === "inbound" ? "dg-pill-live" : kind === "outbound" ? "dg-pill-proxy" : "dg-pill-none")}><i />{statusLabel(kind)}</span>{" "}
-            <span className="dg-stk-sep" aria-hidden="true">·</span>{" "}
-            <b className="dg-stk-qtytext">{qtyUnit(m.quantity, unit)}</b>{" "}
-            <span className="dg-stk-sep" aria-hidden="true">·</span>{" "}
-            <span className="dg-stk-item">{legacyText(it?.item_name) || "—"}</span>{" "}
-            <span className="dg-stk-sep" aria-hidden="true">·</span>{" "}
-            <span>Dicatat oleh <b>{recorder(m.recorded_by)}</b></span>{" "}
-            <span className="dg-stk-sep" aria-hidden="true">·</span>{" "}
-            <time dateTime={m.movement_date || undefined}>{dateId(m.movement_date)}</time>
-          </p>
+          <p className="dg-stk-move-line"><span className="dg-stk-move-parts">
+            {/* setiap bagian diawali pemisah "·"; pemisah di awal baris tersembunyi (lihat stock.css), jadi
+                baris yang terlipat tidak menyisakan titik menggantung. Spasi menjaga teks untuk pembaca layar. */}
+            <span className="dg-stk-part"><span className="dg-stk-sep" aria-hidden="true">·</span><span className={"dg-pill " + (kind === "inbound" ? "dg-pill-live" : kind === "outbound" ? "dg-pill-proxy" : "dg-pill-none")}><i />{statusLabel(kind)}</span></span>{" "}
+            <span className="dg-stk-part"><span className="dg-stk-sep" aria-hidden="true">·</span><b className="dg-stk-qtytext">{qtyUnit(m.quantity, unit)}</b></span>{" "}
+            <span className="dg-stk-part dg-stk-item"><span className="dg-stk-sep" aria-hidden="true">·</span>{legacyText(it?.item_name) || "—"}</span>{" "}
+            <span className="dg-stk-part"><span className="dg-stk-sep" aria-hidden="true">·</span>Dicatat oleh <b>{recorder(m.recorded_by)}</b></span>{" "}
+            <span className="dg-stk-part"><span className="dg-stk-sep" aria-hidden="true">·</span><time dateTime={m.movement_date || undefined}>{dateId(m.movement_date)}</time></span>
+          </span></p>
           {extra.length > 0 && <small>{extra.join(" · ")}</small>}
         </li>;
       })}</ul>

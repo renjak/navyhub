@@ -157,15 +157,26 @@ const fallbackFix = (): Row => ({
 });
 let positions: Row[] = [fallbackFix()];
 let posLoaded = 0;
-async function refreshPosition() {
-  if (Date.now() - posLoaded < 60_000) return;
+let posFlight: Promise<void> | null = null;
+/** Ambil posisi nyata paling sering sekali per ~55 s (poll NavRuntime 60 s selalu dapat data baru).
+    Pembaca yang datang saat permintaan masih berjalan menunggu permintaan yang SAMA, sehingga layar
+    pertama (intro, Telemetri, 3D) langsung memakai posisi nyata, bukan posisi cadangan. */
+function refreshPosition(): Promise<void> {
+  if (posFlight) return posFlight;
+  if (Date.now() - posLoaded < 55_000) return Promise.resolve();
   posLoaded = Date.now();
-  try {
-    const r = await fetch("/api/demo-position", { cache: "no-store" });
-    if (!r.ok) return;
-    const j = await r.json();
-    if (j && Number.isFinite(j.latitude) && Number.isFinite(j.longitude)) positions = [{ ...fallbackFix(), ...j, unit_id: UNIT }];
-  } catch { /* tetap posisi cadangan */ }
+  posFlight = (async () => {
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), 4_000);
+    try {
+      const r = await fetch("/api/demo-position", { cache: "no-store", signal: ctl.signal });
+      if (!r.ok) return;
+      const j = await r.json();
+      if (j && Number.isFinite(j.latitude) && Number.isFinite(j.longitude)) positions = [{ ...fallbackFix(), fix_quality: null, ...j, unit_id: UNIT }];
+    } catch { /* tetap posisi terakhir / cadangan */ }
+    finally { clearTimeout(timer); posFlight = null; }
+  })();
+  return posFlight;
 }
 
 /* =====================================================================================
@@ -208,6 +219,8 @@ const PURPOSE_CODES = ["PENERIMAAN", "OPS", "LAT", "DIK", "PUS", "PENYESUAIAN"];
 const CONDITIONS = ["Baik", "Perlu Perhatian", "Rusak Ringan", "Rusak Berat"];
 const SEEDED_PREFIX = "6440d3a0-0000-4000-8000-";
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** Hanya kunci milik daftar itu sendiri (bukan "__proto__", "constructor", … dari Object.prototype). */
+const own = <T,>(map: Record<string, T>, key: string): T | undefined => (Object.prototype.hasOwnProperty.call(map, key) ? map[key] : undefined);
 
 let DB: Record<string, Row[]> | null = null;
 function store(): Record<string, Row[]> {
@@ -336,7 +349,7 @@ function readRes(all: Row[], method: string, sp: URLSearchParams, single: boolea
 
 /* ---------- nilai bawaan kolom (seperti DEFAULT di database) ---------- */
 function defaults(table: string): Row {
-  const t = iso(Date.now()), d = todayKey(), spec = TABLES[table];
+  const t = iso(Date.now()), d = todayKey(), spec = own(TABLES, table);
   const base: Row = { id: uuid(), created_at: t };
   if (spec?.unit) base.unit_id = UNIT;
   if (spec?.updatedAt) base.updated_at = t;
@@ -541,7 +554,7 @@ function rpcReportFault(a: Row): string {
   if (!issue) throw new PgErr("22023", "Uraian kerusakan wajib diisi.");
   if (issue.length > 4000) throw new PgErr("22023", "Uraian kerusakan terlalu panjang (maks. 4000 karakter).");
   const prio = String(a.p_priority ?? "sedang").trim().toLowerCase();
-  const min = ({ rendah: "Perlu Perhatian", sedang: "Rusak Ringan", tinggi: "Rusak Berat" } as Record<string, string>)[prio];
+  const min = own<string>({ rendah: "Perlu Perhatian", sedang: "Rusak Ringan", tinggi: "Rusak Berat" }, prio);
   if (!min) throw new PgErr("22023", "Prioritas tidak dikenal (gunakan rendah, sedang, atau tinggi).");
   const reportDate = String(a.p_report_date ?? "").trim() || todayKey();
   if (reportDate > todayKey()) throw new PgErr("22023", "Tanggal laporan tidak boleh melewati hari ini (WIB).");
@@ -690,9 +703,9 @@ async function handleLocal(url: URL, method: string, headers: Headers, bodyText:
       return errRes(new PgErr("PGRST202", "Fungsi tidak tersedia di demo."));
     }
 
-    const spec = TABLES[name];
+    const spec = own(TABLES, name);
     if (!spec) return errRes(new PgErr("PGRST205", "Sumber data tidak tersedia di demo."));
-    if (!LETTER[method] || !spec.m.includes(LETTER[method])) return errRes(new PgErr("ALNAV405", "Metode tidak tersedia untuk sumber data ini di demo."));
+    if (!own(LETTER, method) || !spec.m.includes(LETTER[method])) return errRes(new PgErr("ALNAV405", "Metode tidak tersedia untuk sumber data ini di demo."));
     if (name.startsWith("phst_")) ensureTodayLocal();
     const table = name;
 

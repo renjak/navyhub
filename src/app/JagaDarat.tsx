@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { checklistResultLabel, dateId, dateTimeId, depLabel, isChecklistDone, isChecklistMarked, todayWib } from "./displayId";
 import { RanduBanner, REVIEW_COLS, friendlyDbError, isMissingTable, type QueueReview } from "./KomandanRandu";
 import "./styles/logbook.css";
@@ -21,43 +21,68 @@ const fmtDate = (v: string) => dateId(v, { weekday: "long", day: "numeric", mont
 const LOCKED = /sudah di-Randu/i;
 const dash = (v?: string | null) => (v && v.trim() ? v.trim() : "—");
 
-export default function JagaDarat({ supabase, unitId, userId, canManage, canOperate, viewer, refreshKey, preview, onFile, onImport, onCancelPreview, onChange, onOpenKomandan }: {
+export default function JagaDarat({ supabase, unitId, userId, canManage, canOperate, viewer, refreshKey, preview, onFile, onImport, onCancelPreview, onChange, onOpenKomandan, date: shownDate, onDateChange }: {
   supabase: any; unitId: string; userId: string; canManage: boolean; canOperate: boolean; viewer: boolean; refreshKey: number;
   preview: PhstPreview; onFile: (e: React.ChangeEvent<HTMLInputElement>) => void; onImport: () => void; onCancelPreview: () => void;
   /** Opsional: dipanggil setelah butir ceklis berhasil ditandai (page.tsx memuat ulang antrean Komandan Randu). */
   onChange?: () => void;
-  /** Opsional: membuka tampilan Komandan (hanya diberikan untuk akun Komandan/Admin). */
-  onOpenKomandan?: () => void;
+  /** Opsional: membuka tampilan Komandan pada PHST harian yang sedang ditampilkan (hanya untuk akun Komandan/Admin). */
+  onOpenKomandan?: (orderId: string) => void;
+  /** Opsional: tanggal tampil dikendalikan page.tsx, agar tetap sama setelah pindah ke tampilan Komandan / tab lain. */
+  date?: string;
+  onDateChange?: (date: string) => void;
 }) {
-  const [date, setDate] = useState(todayWib());
+  const [ownDate, setOwnDate] = useState(() => shownDate || todayWib());
+  const date = shownDate || ownDate;
+  const changeRef = useRef(onDateChange);
+  changeRef.current = onDateChange;
+  const setDate = useCallback((d: string) => { setOwnDate(d); changeRef.current?.(d); }, []);
   const [order, setOrder] = useState<DailyOrder | null>(null), [items, setItems] = useState<CheckItem[]>([]), [rows, setRows] = useState<LogRow[]>([]);
   const [loading, setLoading] = useState(true), [notice, setNotice] = useState(""), [notes, setNotes] = useState<Record<string, string>>({});
-  const [review, setReview] = useState<QueueReview | null>(null), [savingId, setSavingId] = useState<string | null>(null);
+  const [review, setReview] = useState<QueueReview | null>(null);
+  // saves in flight, per item: a tap on another item is never dropped while one save is still running
+  const [saving, setSaving] = useState<Record<string, true>>({});
+  const savingRef = useRef(new Set<string>());
+  // only the newest load may write state, and only for the date on screen (a late reply for another date is dropped)
+  const seq = useRef(0), dateRef = useRef(date);
+  dateRef.current = date;
 
   // quiet = reload after a mark / Randu check without hiding the list (keeps the scroll position on iPad)
   const load = useCallback(async (quiet = false) => {
-    if (!unitId) return;
-    if (!quiet) setLoading(true);
-    setNotice("");
-    const [o, r] = await Promise.all([
-      supabase.from("phst_daily_orders").select("*").eq("unit_id", unitId).eq("activity_date", date).maybeSingle(),
-      supabase.from("activity_logs").select("category,title,description,created_at").eq("unit_id", unitId).eq("activity_date", date).in("category", ["A. SITUASI", "B. TUGAS POKOK", "D. KHUSUS", "F. LAIN-LAIN"]).order("created_at", { ascending: false }),
-    ]);
-    if (o.error) setNotice("PHST gagal dimuat: " + o.error.message);
-    setOrder((o.data || null) as DailyOrder | null);
-    setRows((r.data || []) as LogRow[]);
-    if (o.data) {
-      const [c, rv] = await Promise.all([
-        supabase.from("phst_checklist_items").select("*").eq("unit_id", unitId).eq("daily_order_id", o.data.id).order("sequence_no"),
-        supabase.from("phst_commander_reviews").select(REVIEW_COLS).eq("unit_id", unitId).eq("daily_order_id", o.data.id).maybeSingle(),
+    if (!unitId || date !== dateRef.current) return;
+    const my = ++seq.current;
+    const stale = () => my !== seq.current || date !== dateRef.current;
+    if (!quiet) { setLoading(true); setNotice(""); }
+    try {
+      const [o, r] = await Promise.all([
+        supabase.from("phst_daily_orders").select("*").eq("unit_id", unitId).eq("activity_date", date).maybeSingle(),
+        supabase.from("activity_logs").select("category,title,description,created_at").eq("unit_id", unitId).eq("activity_date", date).in("category", ["A. SITUASI", "B. TUGAS POKOK", "D. KHUSUS", "F. LAIN-LAIN"]).order("created_at", { ascending: false }),
       ]);
-      if (c.error) setNotice("Ceklis gagal dimuat: " + friendlyDbError(c.error));
-      setItems((c.data || []) as CheckItem[]);
-      // table not created yet (Preview before the migration) = no Randu feature, not an error
-      if (rv.error && !isMissingTable(rv.error)) setNotice(n => n || "Status Komandan Randu gagal dimuat: " + friendlyDbError(rv.error));
-      setReview(rv.error ? null : ((rv.data || null) as QueueReview | null));
-    } else { setItems([]); setReview(null); }
-    setLoading(false);
+      if (stale()) return;
+      const ord = (o.data && String(o.data.activity_date).slice(0, 10) === date ? o.data : null) as DailyOrder | null;
+      if (ord) {
+        const [c, rv] = await Promise.all([
+          supabase.from("phst_checklist_items").select("*").eq("unit_id", unitId).eq("daily_order_id", ord.id).order("sequence_no"),
+          supabase.from("phst_commander_reviews").select(REVIEW_COLS).eq("unit_id", unitId).eq("daily_order_id", ord.id).maybeSingle(),
+        ]);
+        if (stale()) return;
+        // order, items and Randu lock are set together, all from the same date
+        setOrder(ord); setRows((r.data || []) as LogRow[]);
+        setItems((c.data || []) as CheckItem[]);
+        setReview(rv.error ? null : ((rv.data || null) as QueueReview | null));
+        if (o.error) setNotice("PHST gagal dimuat: " + friendlyDbError(o.error));
+        else if (c.error) setNotice("Ceklis gagal dimuat: " + friendlyDbError(c.error));
+        // table not created yet (Preview before the migration) = no Randu feature, not an error
+        else if (rv.error && !isMissingTable(rv.error)) setNotice("Status Komandan Randu gagal dimuat: " + friendlyDbError(rv.error));
+      } else {
+        setOrder(null); setRows((r.data || []) as LogRow[]); setItems([]); setReview(null);
+        if (o.error) setNotice("PHST gagal dimuat: " + friendlyDbError(o.error));
+      }
+    } catch (e) {
+      if (!stale()) setNotice("PHST gagal dimuat: " + friendlyDbError(e));
+    } finally {
+      if (!stale()) setLoading(false);
+    }
   }, [supabase, unitId, date]);
   useEffect(() => { void load(); }, [load, refreshKey]);
   // a Randu made on another device locks this day: check quietly every 60 s while the page is visible
@@ -74,7 +99,7 @@ export default function JagaDarat({ supabase, unitId, userId, canManage, canOper
   }, [supabase, unitId, orderId, review, load]);
   // a freshly read PHST opens on its own date, so the saved checklist is shown right after "Simpan"
   const firstDay = preview.days[0]?.activity_date;
-  useEffect(() => { if (firstDay) setDate(firstDay); }, [firstDay]);
+  useEffect(() => { if (firstDay) setDate(firstDay); }, [firstDay, setDate]);
 
   // newest row per (category, title): a later import of the same day wins, older history stays in the database
   const latest = useMemo(() => { const m = new Map<string, LogRow>(); for (const r of rows) { const k = r.category + "|" + r.title.trim(); if (!m.has(k)) m.set(k, r); } return [...m.values()]; }, [rows]);
@@ -89,14 +114,22 @@ export default function JagaDarat({ supabase, unitId, userId, canManage, canOper
   const locked = !!review;
   const canEdit = canOperate && !viewer && !locked;
   const mark = async (item: CheckItem, result: "completed" | "not_done") => {
-    if (!canEdit || savingId) return;
-    setNotice(""); setSavingId(item.id);
-    const { error } = await supabase.from("phst_checklist_items").update({ result, checked_by: userId, checked_at: new Date().toISOString(), execution_notes: (notes[item.id] ?? item.execution_notes ?? "").trim() }).eq("id", item.id).eq("unit_id", unitId);
-    setSavingId(null);
+    if (!canEdit || savingRef.current.has(item.id)) return; // re-entry for the same item only
+    savingRef.current.add(item.id);
+    setSaving(v => ({ ...v, [item.id]: true }));
+    setNotice("");
+    let error: any = null;
+    try {
+      const res = await supabase.from("phst_checklist_items").update({ result, checked_by: userId, checked_at: new Date().toISOString(), execution_notes: (notes[item.id] ?? item.execution_notes ?? "").trim() }).eq("id", item.id).eq("unit_id", unitId);
+      error = res.error;
+    } catch (e) { error = e; }
+    savingRef.current.delete(item.id);
+    setSaving(v => { const n = { ...v }; delete n[item.id]; return n; });
     if (error) {
       const m = String(error.message || "");
+      const what = [item.scheduled_time?.slice(0, 5), item.activity_text].filter(Boolean).join(" ");
       // the database refuses changes once the Komandan has done Randu: reload to show the banner, keep its message
-      if (LOCKED.test(m)) { await load(true); setNotice(m); } else setNotice("Ceklis gagal disimpan: " + friendlyDbError(error));
+      if (LOCKED.test(m)) { await load(true); setNotice(m); } else setNotice("Ceklis gagal disimpan" + (what ? " (" + what + ")" : "") + ": " + friendlyDbError(error));
       return;
     }
     await load(true);
@@ -159,21 +192,21 @@ export default function JagaDarat({ supabase, unitId, userId, canManage, canOper
       {review && <RanduBanner review={review} compact />}
       {!review && items.length > 0 && pending === 0 && <div className="dg-darat-ready" role="status">
         <span>Semua butir Bagian C sudah ditandai. Menunggu Komandan Randu.</span>
-        {onOpenKomandan && <button type="button" className="dg-btn" onClick={onOpenKomandan}>Buka tampilan Komandan</button>}
+        {onOpenKomandan && <button type="button" className="dg-btn" onClick={() => onOpenKomandan(order.id)}>Buka tampilan Komandan</button>}
       </div>}
       {items.length ? <ol className="dg-checklist">{items.map(item => {
         const t = item.scheduled_time?.slice(0, 5) || "";
         const due = isToday && t && t <= nowHm && !isChecklistMarked(item.result) && !locked;
-        return <li key={item.id} className={"dg-check is-" + tone(item.result) + (due ? " is-due" : "")}>
+        return <li key={item.id} className={"dg-check is-" + tone(item.result) + (due ? " is-due" : "")} aria-busy={saving[item.id] ? true : undefined}>
           <time>{t || "—"}</time>
           <div className="dg-check-body">
             <b>{item.activity_text}</b>
             <small><i className={"dg-dot dg-dot-" + tone(item.result)} />{due ? "Sudah waktunya · belum ditandai" : checklistResultLabel(item.result)}{item.checked_at && isChecklistMarked(item.result) ? " · " + dateTimeId(item.checked_at) + " WIB" : ""}</small>
-            {(canEdit || item.execution_notes) && <textarea rows={1} disabled={!canEdit} aria-label={"Catatan untuk " + item.activity_text} value={notes[item.id] ?? item.execution_notes ?? ""} onChange={e => setNotes(v => ({ ...v, [item.id]: e.target.value }))} placeholder="Catatan / hasil pemeriksaan (opsional)" />}
+            {(canEdit || item.execution_notes) && <textarea rows={1} disabled={!canEdit} aria-label={"Catatan untuk " + item.activity_text} value={notes[item.id] ?? item.execution_notes ?? ""} onChange={e => setNotes(v => ({ ...v, [item.id]: e.target.value }))} placeholder="Catatan (opsional)" />}
           </div>
           {canEdit && <div className="dg-check-actions" role="group" aria-label={"Status pelaksanaan " + item.activity_text}>
-            <button type="button" aria-pressed={isChecklistDone(item.result)} className="is-ok" disabled={savingId === item.id} onClick={() => mark(item, "completed")}>Terlaksana</button>
-            <button type="button" aria-pressed={isChecklistMarked(item.result) && !isChecklistDone(item.result)} className="is-bad" disabled={savingId === item.id} onClick={() => mark(item, "not_done")}>Tidak Terlaksana</button>
+            <button type="button" aria-pressed={isChecklistDone(item.result)} className="is-ok" disabled={!!saving[item.id]} onClick={() => mark(item, "completed")}>Terlaksana</button>
+            <button type="button" aria-pressed={isChecklistMarked(item.result) && !isChecklistDone(item.result)} className="is-bad" disabled={!!saving[item.id]} onClick={() => mark(item, "not_done")}>Tidak Terlaksana</button>
           </div>}
         </li>;
       })}</ol> : <p className="dg-note">PHST tanggal ini tidak memiliki jadwal Bagian C.</p>}

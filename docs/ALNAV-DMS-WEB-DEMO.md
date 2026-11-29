@@ -115,7 +115,9 @@ Satu-satunya nilai nyata: `GET /api/demo-position` (produksi, hanya-baca, posisi
 waktu, lintang/bujur, SOG, COG, sumber, akurasi). `vessel_gps_positions` selalu dijawab lokal di
 browser, tidak pernah lewat proxy dan tidak ada di database demo; simulasi navigasi (berlabel DEMO)
 tidak pernah disimpan sebagai telemetri. Tanpa posisi nyata, demo memakai posisi cadangan bersumber
-`demo_fallback`.
+`demo_fallback`. Posisi diambil paling sering sekali per ~55 detik (poll Telemetri 60 detik selalu
+mendapat data baru); pembacaan yang datang bersamaan (intro, hitungan Dashboard, Telemetri, 3D) menunggu
+permintaan yang sama (batas waktu 4 detik), sehingga layar pertama langsung memakai posisi nyata bila ada.
 
 ## Reset data demo
 Tidak ada tombol reset publik. Pemilik menjalankan `select public.demo_reset();` dari SQL editor
@@ -135,7 +137,9 @@ Master GPS "Aktifkan" (tanpa sesi asli), auto-logout idle, unduhan dokumen. Tomb
 
 ## Pemeriksaan
 - Proxy: uji izin/tolak dengan upstream tiruan (GET/HEAD/POST/PATCH diteruskan dengan kunci service
-  dan tanpa header auth klien; tabel/RPC di luar daftar 404; PATCH tanpa `id=eq` 400; DELETE 405;
+  dan tanpa header auth klien; tabel/RPC di luar daftar 404 — termasuk nama bawaan objek JavaScript
+  seperti `__proto__`, `constructor`, `toString` (galat tak terduga → 500 JSON singkat tanpa stack
+  trace); PATCH tanpa `id=eq` 400; DELETE 405;
   body > 64 KB 413; laju 429; env kosong / host produksi / tanpa `demo_meta` → 503 offline;
   `DEMO_WRITES_ENABLED=false` → 403; `content-range` diteruskan).
 - Klien: semua bentuk panggilan supabase-js aplikasi lolos validasi proxy; mode offline diuji lewat

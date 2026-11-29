@@ -10,7 +10,13 @@
 .mt-editor select{text-overflow:ellipsis}
 .mt-editor textarea{min-height:88px;resize:vertical;line-height:1.45}
 .mt-editor .editor-actions button{min-height:44px}
-.mt-editor h3+p{line-height:1.5}
+.mt-editor h3+p,.mt-editor .mt-head+p{line-height:1.5}
+.mt-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;min-width:0}
+.mt-head h3{min-width:0;padding-top:10px}
+.mt-x{flex:none;width:44px;height:44px;border-radius:12px;border:1px solid var(--dg-line);background:rgba(255,255,255,.05);color:var(--dg-ink);font-size:24px;line-height:1;cursor:pointer}
+.mt-x:hover{background:rgba(255,255,255,.1)}
+.mt-x:focus-visible{outline:2px solid var(--dg-info);outline-offset:2px}
+.mt-x:disabled{opacity:.5;cursor:default}
 
 .mt-field{display:flex;flex-direction:column;gap:6px}
 .mt-label{font-size:12.5px;color:var(--dg-muted)}
@@ -47,6 +53,16 @@
 .dg-maint .dg-table td:nth-child(4){min-width:110px}
 .dg-maint .dg-table th.num{white-space:normal;width:92px;line-height:1.3}
 
+/* Target sentuh ≥44px di iPad dan ponsel (tema: .dg-fault-actions 36px, .dg-row-actions .dg-btn 34px, .dg-seg-sm 34px,
+   .dg-btn 40px). Selektor diberi awalan .dg-content agar menang atas aturan tema apa pun urutan CSS-nya. */
+@media (pointer:coarse),(max-width:1180px){
+  .dg-content .dg-maint .dg-titlebar .dg-btn,
+  .dg-content .dg-maint .dg-fault-actions .dg-btn,
+  .dg-content .dg-maint .dg-fault-actions select,
+  .dg-content .dg-maint .dg-row-actions .dg-btn,
+  .dg-content .dg-maint .dg-seg-sm button{min-height:44px;min-width:44px}
+  .dg-content .dg-maint .dg-row-actions .dg-btn{padding:0 14px}
+}
 @media(max-width:650px){
   .mt-prio button{font-size:13.5px;padding:0 6px}
 }

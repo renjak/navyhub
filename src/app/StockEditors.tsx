@@ -1,9 +1,9 @@
 "use client";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import Portal from "./Portal";
 import "./styles/stock.css";
 import { ACCESS_CHIPS, STOCK_GROUPS, groupById, groupOf, isMainTank, type StockGroup, type StockGroupId } from "./stockGroups";
-import { PURPOSES, depLabel, legacyText, qtyUnit, todayWib } from "./displayId";
+import { PURPOSES, depLabel, friendlyError, legacyText, nfId, qtyUnit, todayWib } from "./displayId";
 
 /* Dialog stok sederhana (Bahasa Indonesia). Semua logika simpan ada di sini; page.tsx hanya memasang.
    - "Tambah barang" (Admin/Komandan, sesuai RLS inventory_items): nama, kelompok, satuan, jumlah awal opsional.
@@ -79,13 +79,25 @@ export function canMoveItem(r: Row, a: StockAccess, departmentCode?: string | nu
 export const conditionFor = (item: Row, wanted?: string) => (isMainTank(item) ? "not_applicable" : wanted === "unready" ? "unready" : "ready");
 export const recorderName = (p: Row | null | undefined) => [p?.rank_title, p?.full_name].map(v => String(v ?? "").trim()).filter(Boolean).join(" ");
 
-export const GROUP_PREFIX: Record<StockGroupId, string> = { bahan_bakar: "BB", air_tawar: "AT", bahan_basah: "BS", bahan_kering: "BK", amunisi: "AM", medis: "MD", suku_cadang: "SC" };
-/** Kode berikutnya untuk awalan kelompok, mis. ["BB-001","BB-007"] → "BB-008". */
+/* Awalan kode otomatis per kelompok. BBM = Bahan Bakar Minyak (sama dengan kode tangki "BBM-…"), BB = Bahan Basah,
+   BK = Bahan Kering; sama dengan skema dataset demo (BBM-, AT-, BB-, BK-, AMU-, MED-, SC-) agar nomor baru
+   melanjutkan seri kelompok yang benar dan tidak tercampur dengan kelompok lain. */
+export const GROUP_PREFIX: Record<StockGroupId, string> = { bahan_bakar: "BBM", air_tawar: "AT", bahan_basah: "BB", bahan_kering: "BK", amunisi: "AMU", medis: "MED", suku_cadang: "SC" };
+/** Kode berikutnya untuk awalan kelompok, mis. ["BB-001","BB-007"] → "BB-008"; lebar angka mengikuti seri yang ada (["BB-06"] → "BB-07"). */
 export function nextItemCode(prefix: string, codes: unknown[]): string {
   const re = new RegExp("^" + prefix + "-(\\d+)$", "i");
-  let max = 0;
-  for (const c of codes) { const m = re.exec(String(c ?? "").trim()); if (m) max = Math.max(max, Number(m[1])); }
-  return `${prefix}-${String(max + 1).padStart(3, "0")}`;
+  let max = 0, width = 3;
+  for (const c of codes) {
+    const m = re.exec(String(c ?? "").trim());
+    if (m && Number(m[1]) >= max) { width = Number(m[1]) === max ? Math.max(width, m[1].length) : m[1].length; max = Number(m[1]); }
+  }
+  return `${prefix}-${String(max + 1).padStart(width, "0")}`;
+}
+/** Jumlah stok: lebih dari 0 dan paling banyak 2 angka desimal (saldo database numeric(14,2)). "" bila sah. */
+export function qtyProblem(q: number | null, unit?: string): string {
+  if (q === null || !Number.isFinite(q) || q <= 0) return "Isi jumlah lebih dari 0.";
+  if (Number(q.toFixed(2)) !== q) return q < 0.01 ? `Jumlah minimal 0,01${unit ? " " + unit : ""}.` : "Jumlah paling banyak 2 angka di belakang koma (mis. 2,25).";
+  return "";
 }
 /** Pesan galat ramah. Pesan trigger database sudah berbahasa Indonesia dan diteruskan apa adanya. */
 export function stockErrorText(e: any, ctx: "movement" | "item"): string {
@@ -96,20 +108,51 @@ export function stockErrorText(e: any, ctx: "movement" | "item"): string {
   if (code === "23503") return "Data rujukan tidak ditemukan (barang atau departemen).";
   if (code === "23514" || /check constraint/i.test(msg)) return "Nilai ditolak database (periksa jumlah, keperluan dan kondisi).";
   if (/failed to fetch|networkerror|network request failed|load failed/i.test(msg)) return "Koneksi terputus. Periksa jaringan lalu coba lagi.";
-  return msg || "kesalahan tidak diketahui";
+  return friendlyError(e);
 }
-const round6 = (n: number) => Math.round(n * 1e6) / 1e6;
+const round2 = (n: number) => Math.round(n * 100) / 100;
 const toNum = (s: string) => { const t = s.trim(); if (!t) return null; const n = Number(t); return Number.isFinite(n) ? n : NaN; };
+const sameUnit = (a: unknown, b: unknown) => String(a ?? "").trim().toLowerCase() === String(b ?? "").trim().toLowerCase();
 
 /* ---------------- komponen kecil ---------------- */
+const FOCUSABLE = 'a[href],button:not([disabled]),input:not([disabled]):not([type="hidden"]),select:not([disabled]),textarea:not([disabled]),summary,[tabindex]:not([tabindex="-1"])';
+/* Dialog: fokus dikunci di dalam kartu (Tab/Shift+Tab berputar), Escape dan × menutup, ketukan latar hanya
+   menutup selama belum ada isian (mencegah isian hilang karena salah ketuk di iPad), dan fokus kembali ke
+   tombol pembuka setelah dialog tertutup. */
 function Shell({ kicker, title, sub, onClose, saving, children, actions }: { kicker: string; title: string; sub?: string; onClose: () => void; saving: boolean; children: ReactNode; actions: ReactNode }) {
+  const cardRef = useRef<HTMLElement>(null);
+  const dirty = useRef(false), open = useRef(false);
+  // dibaca saat render pertama, sebelum autoFocus di dalam dialog memindahkan fokus
+  const [opener] = useState<HTMLElement | null>(() => (typeof document === "undefined" ? null : (document.activeElement as HTMLElement | null)));
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape" && !saving) onClose(); };
+    open.current = true;
+    return () => {
+      open.current = false;
+      // StrictMode (dev) menjalankan cleanup + effect sekali saat mount; kembalikan fokus hanya bila dialog benar-benar tertutup
+      window.setTimeout(() => {
+        if (open.current || !opener || opener === document.body || !opener.isConnected) return;
+        const a = document.activeElement;
+        if (!a || a === document.body) opener.focus({ preventScroll: true });
+      }, 0);
+    };
+  }, [opener]);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") { if (!saving) onClose(); return; }
+      if (e.key !== "Tab" || e.altKey || e.ctrlKey || e.metaKey) return;
+      const card = cardRef.current;
+      if (!card) return;
+      const list = Array.from(card.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(el => el.getClientRects().length > 0);
+      if (!list.length) { e.preventDefault(); return; }
+      const first = list[0], last = list[list.length - 1], a = document.activeElement as HTMLElement | null;
+      const inside = !!a && card.contains(a);
+      if (e.shiftKey ? !inside || a === first : !inside || a === last) { e.preventDefault(); (e.shiftKey ? last : first).focus(); }
+    };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [saving, onClose]);
-  return <Portal><div className="dg-modal dg-stk-modal" data-lenis-prevent role="dialog" aria-modal="true" aria-labelledby="dg-stk-title" onMouseDown={e => { if (e.target === e.currentTarget && !saving) onClose(); }}>
-    <section className="dg-modal-card dg-editor dg-stk-editor">
+  return <Portal><div className="dg-modal dg-stk-modal" data-lenis-prevent role="dialog" aria-modal="true" aria-labelledby="dg-stk-title" onMouseDown={e => { if (e.target === e.currentTarget && !saving && !dirty.current) onClose(); }}>
+    <section ref={cardRef} className="dg-modal-card dg-editor dg-stk-editor" onInput={() => { dirty.current = true; }}>
       <header className="dg-stk-head">
         <div><small>{kicker}</small><h3 id="dg-stk-title">{title}</h3>{sub && <p>{sub}</p>}</div>
         <button type="button" className="dg-stk-x" aria-label="Tutup" onClick={onClose} disabled={saving}>×</button>
@@ -140,8 +183,15 @@ function UnitPicker({ units, value, custom, onPick, onCustom }: { units: string[
   </div>;
 }
 
+/** Bidang dengan teks bantuan: teks bantuan di luar <label> (bukan bagian nama aksesibel), dirujuk lewat aria-describedby. */
+function Hinted({ hint, children }: { hint?: ReactNode; children: (describedBy: string | undefined) => ReactNode }) {
+  const id = useId();
+  if (!hint) return <>{children(undefined)}</>;
+  return <div className="dg-stk-cell">{children(id)}<small id={id}>{hint}</small></div>;
+}
+
 function Text({ label, value, onChange, placeholder, type = "text", max, hint }: { label: string; value: string; onChange: (v: string) => void; placeholder?: string; type?: string; max?: number; hint?: string }) {
-  return <label>{label}<input type={type} value={value} placeholder={placeholder} maxLength={type === "text" ? max ?? 120 : undefined} inputMode={type === "number" ? "decimal" : undefined} step={type === "number" ? "any" : undefined} min={type === "number" ? 0 : undefined} onChange={e => onChange(e.target.value)} />{hint && <small>{hint}</small>}</label>;
+  return <Hinted hint={hint}>{db => <label>{label}<input type={type} value={value} placeholder={placeholder} maxLength={type === "text" ? max ?? 120 : undefined} inputMode={type === "number" ? "decimal" : undefined} step={type === "number" ? "any" : undefined} min={type === "number" ? 0 : undefined} aria-describedby={db} onChange={e => onChange(e.target.value)} /></label>}</Hinted>;
 }
 
 /* ---------------- komponen utama ---------------- */
@@ -179,8 +229,11 @@ function MovementForm({ p, access }: { p: StockEditorsProps; access: StockAccess
   const useUnready = !tank && cond === "unready";
   const avail = item ? Number((useUnready ? item.stock_unready : item.stock_ready) || 0) : 0;
   const q = toNum(qty);
-  const qOk = q !== null && Number.isFinite(q) && q > 0;
-  const after = qOk && item ? round6(type === "inbound" ? avail + (q as number) : avail - (q as number)) : null;
+  // saldo database 2 desimal: jumlah dengan desimal lebih banyak ditolak di sini, tidak dibulatkan diam-diam
+  const qMsg = q === null ? "" : qtyProblem(q, unit);
+  const qOk = q !== null && !qMsg;
+  const after = qOk && item ? round2(type === "inbound" ? avail + (q as number) : avail - (q as number)) : null;
+  const ids = { item: useId(), meta: useId(), qty: useId(), preview: useId(), date: useId() };
   const cap = tank && Number(item?.capacity_liters) > 0 ? Number(item!.capacity_liters) : null;
   const overOut = after !== null && after < 0;
   const overCap = after !== null && cap !== null && type === "inbound" && after > cap;
@@ -192,7 +245,7 @@ function MovementForm({ p, access }: { p: StockEditorsProps; access: StockAccess
     setErr("");
     if (!p.profile.unit_id || !p.userId) { setErr("Data akun atau satuan kapal tidak tersedia."); return; }
     if (!item) { setErr("Pilih barang."); return; }
-    if (!qOk) { setErr("Isi jumlah lebih dari 0."); return; }
+    if (!qOk) { setErr(qMsg || "Isi jumlah lebih dari 0."); return; }
     if (overOut) { setErr(`Jumlah keluar melebihi ${stockWord} (${qtyUnit(avail, unit)}).`); return; }
     if (overCap) { setErr(`Melebihi kapasitas tangki (${qtyUnit(cap, unit)}).`); return; }
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) { setErr("Tanggal tidak valid."); return; }
@@ -223,14 +276,14 @@ function MovementForm({ p, access }: { p: StockEditorsProps; access: StockAccess
 
   return <Shell kicker="Stok & Logistik" title="Catat masuk/keluar" sub="Saldo dihitung otomatis oleh database." onClose={p.onClose} saving={saving}
     actions={<><button type="button" className="dg-btn" onClick={p.onClose} disabled={saving}>Batal</button><button type="button" className="dg-btn dg-btn-accent" onClick={save} disabled={saving || !item || !qOk || overOut || overCap}>{saving ? "Menyimpan…" : "Simpan"}</button></>}>
-    <label className="dg-stk-field">
-      <span className="dg-stk-label">Barang <em>wajib</em></span>
-      <select value={itemId} autoFocus={!itemId} onChange={e => setItemId(e.target.value)}>
+    <div className="dg-stk-field">
+      <label htmlFor={ids.item}><span className="dg-stk-label">Barang <em>wajib</em></span></label>
+      <select id={ids.item} value={itemId} autoFocus={!itemId} aria-describedby={item ? ids.meta : undefined} onChange={e => setItemId(e.target.value)}>
         <option value="">Pilih barang…</option>
         {buckets.map(b => <optgroup key={b.id} label={b.label}>{b.rows.map(r => <option key={r.id} value={r.id}>{legacyText(r.item_name) || r.item_code || "—"} — sisa {qtyUnit(r.stock_ready, r.unit_of_measure)}</option>)}</optgroup>)}
       </select>
-      {item && <small>{groupById(groupOf(item))?.label ?? UNGROUPED_LABEL}{item.item_code ? ` · ${item.item_code}` : ""}{item.department_code ? ` · ${depLabel(item.department_code)}` : ""}{cap !== null ? ` · kapasitas ${qtyUnit(cap, unit)}` : ""}{!tank && Number(item.stock_unready) > 0 ? ` · tidak siap ${qtyUnit(item.stock_unready, unit)}` : ""}</small>}
-    </label>
+      {item && <small id={ids.meta}>{groupById(groupOf(item))?.label ?? UNGROUPED_LABEL}{item.item_code ? ` · ${item.item_code}` : ""}{item.department_code ? ` · ${depLabel(item.department_code)}` : ""}{cap !== null ? ` · kapasitas ${qtyUnit(cap, unit)}` : ""}{!tank && Number(item.stock_unready) > 0 ? ` · tidak siap ${qtyUnit(item.stock_unready, unit)}` : ""}</small>}
+    </div>
 
     <div className="dg-stk-field" role="group" aria-label="Jenis">
       <span className="dg-stk-label">Jenis</span>
@@ -240,20 +293,22 @@ function MovementForm({ p, access }: { p: StockEditorsProps; access: StockAccess
       </div>
     </div>
 
-    <label className="dg-stk-field">
-      <span className="dg-stk-label">Jumlah <em>wajib</em></span>
-      <span className="dg-stk-qty"><input type="number" inputMode="decimal" min={0} step="any" value={qty} autoFocus={!!itemId} placeholder="0" aria-describedby="dg-stk-preview" onChange={e => setQty(e.target.value)} /><b>{unit || "satuan"}</b></span>
-      <span id="dg-stk-preview" className={"dg-stk-preview" + (overOut || overCap ? " is-bad" : "")} aria-live="polite">
+    <div className="dg-stk-field">
+      <label htmlFor={ids.qty}><span className="dg-stk-label">Jumlah <em>wajib</em></span></label>
+      {/* satuan tampil di samping kotak; untuk pembaca layar satuan sudah ada di pratinjau (aria-describedby) */}
+      <span className="dg-stk-qty"><input id={ids.qty} type="number" inputMode="decimal" min={0} step="0.01" value={qty} autoFocus={!!itemId} placeholder="0" aria-describedby={ids.preview} aria-invalid={qMsg || overOut || overCap ? true : undefined} onChange={e => setQty(e.target.value)} /><b aria-hidden="true">{unit || "satuan"}</b></span>
+      <span id={ids.preview} className={"dg-stk-preview" + (qMsg || overOut || overCap ? " is-bad" : "")} aria-live="polite">
         {!item ? "Pilih barang untuk melihat sisa stok."
+          : qMsg ? <>{qMsg} Sisa sekarang <b>{qtyUnit(avail, unit)}</b>{useUnready ? " (tidak siap)" : ""}</>
           : after === null ? <>Sisa sekarang <b>{qtyUnit(avail, unit)}</b>{useUnready ? " (tidak siap)" : ""}</>
           : <>Sisa sekarang <b>{qtyUnit(avail, unit)}</b> → setelah dicatat <b>{qtyUnit(after, unit)}</b>{overOut ? ` · melebihi ${stockWord}` : overCap ? " · melebihi kapasitas tangki" : ""}</>}
       </span>
-    </label>
+    </div>
 
     <details className="dg-stk-more">
       <summary>Detail lainnya <small>tanggal, keperluan, referensi, catatan</small></summary>
       <div className="dg-stk-grid">
-        <label>Tanggal<input type="date" value={date} max={today} onChange={e => setDate(e.target.value)} /><small>Bawaan: hari ini (WIB).</small></label>
+        <div className="dg-stk-cell"><label>Tanggal<input type="date" value={date} max={today} aria-describedby={ids.date} onChange={e => setDate(e.target.value)} /></label><small id={ids.date}>Bawaan: hari ini (WIB).</small></div>
         <label>Keperluan<select value={purpose} onChange={e => { setPurpose(e.target.value); setPurposeTouched(true); }}>
           <option value="">— Tanpa keperluan —</option>
           {PURPOSES.map(x => <option key={x.code} value={x.code}>{x.label}</option>)}
@@ -278,12 +333,28 @@ function ItemForm({ p, access }: { p: StockEditorsProps; access: StockAccess }) 
   const startGroup = editing ? (src ? groupOf(src) : null) : (groupById(d.group ?? d.stock_group)?.id ?? (d.category ? groupOf({ category: d.category }) : null));
   const s = (k: string) => (d[k] === null || d[k] === undefined ? "" : String(d[k]));
 
+  // Ubah barang: satuan tersimpan tetap menjadi pilihan dan tidak pernah diganti otomatis saat kelompok berubah,
+  // karena saldo dan seluruh riwayat masuk/keluar tercatat (dan ditampilkan) dalam satuan barang.
+  const storedUnit = editing ? s("unit_of_measure").trim() : "";
+  const unitChoices = (grp: StockGroup | null, current: string, custom: boolean) => {
+    const base = grp?.units ?? [];
+    if (!editing) return base;
+    const extra: string[] = [];
+    for (const u of [storedUnit, custom ? "" : current.trim()]) if (u && !base.some(b => sameUnit(b, u)) && !extra.some(x => sameUnit(x, u))) extra.push(u);
+    return [...extra, ...base];
+  };
+
   const [saving, setSaving] = useState(false), [err, setErr] = useState("");
   const [group, setGroup] = useState<StockGroupId | null>(startGroup && groups.some(g => g.id === startGroup) ? startGroup : null);
   const g = groupById(group);
   const [name, setName] = useState(s("item_name"));
   const [unit, setUnit] = useState(() => s("unit_of_measure") || (g?.units[0] ?? ""));
-  const [customUnit, setCustomUnit] = useState(() => !!s("unit_of_measure") && !(g?.units ?? []).some(u => u.toLowerCase() === s("unit_of_measure").toLowerCase()));
+  const [customUnit, setCustomUnit] = useState(() => !!s("unit_of_measure") && !unitChoices(g, s("unit_of_measure"), false).some(u => sameUnit(u, s("unit_of_measure"))));
+  const [unitOk, setUnitOk] = useState(false);
+  const unitKey = unit.trim().toLowerCase();
+  useEffect(() => { setUnitOk(false); }, [unitKey]); // setiap satuan baru perlu dikonfirmasi ulang
+  const unitChanged = editing && !!storedUnit && !!unit.trim() && !sameUnit(storedUnit, unit);
+  const fid = { opening: useId(), openingUnit: useId(), openingHint: useId(), dept: useId() };
   const [opening, setOpening] = useState("");
   const [code, setCode] = useState(s("item_code"));
   const [minimum, setMinimum] = useState(editing ? s("minimum_stock") : "");
@@ -300,7 +371,8 @@ function ItemForm({ p, access }: { p: StockEditorsProps; access: StockAccess }) 
   const pickGroup = (id: StockGroupId) => {
     setGroup(id);
     const ng = groupById(id);
-    if (ng && !customUnit && !ng.units.some(u => u.toLowerCase() === unit.toLowerCase())) setUnit(ng.units[0]);
+    // barang baru: satuan ikut kelompok; Ubah barang: satuan hanya diisi otomatis bila belum ada
+    if (ng && !customUnit && !(editing && unit.trim()) && !ng.units.some(u => sameUnit(u, unit))) setUnit(ng.units[0]);
   };
   const title = editing ? "Ubah barang" : "Tambah barang";
   const close = <button type="button" className="dg-btn dg-btn-accent" onClick={p.onClose}>Tutup</button>;
@@ -332,6 +404,7 @@ function ItemForm({ p, access }: { p: StockEditorsProps; access: StockAccess }) 
     if (!un) { setErr("Pilih satuan."); return; }
     const op = toNum(opening);
     if (Number.isNaN(op) || (op !== null && op < 0)) { setErr("Jumlah awal harus angka 0 atau lebih."); return; }
+    if (op !== null && op > 0 && qtyProblem(op, un)) { setErr("Jumlah awal: " + qtyProblem(op, un)); return; }
     const extra = optional();
     if (typeof extra === "string") { setErr(extra); return; }
     // kategori dari kelompok; kategori isian awal (mis. "Bahan Bakar Skoci") dipakai bila tetap di kelompok yang sama
@@ -397,6 +470,7 @@ function ItemForm({ p, access }: { p: StockEditorsProps; access: StockAccess }) 
     if (!cd) { setErr("Isi kode barang."); return; }
     if (!un) { setErr("Pilih satuan."); return; }
     if (!g && !tank) { setErr("Pilih kelompok barang terlebih dahulu."); return; }
+    if (unitChanged && !unitOk) { setErr(`Centang konfirmasi perubahan satuan, atau kembalikan satuan ke ${storedUnit}.`); return; }
     const extra = optional();
     if (typeof extra === "string") { setErr(extra); return; }
     const payload: Row = { ...extra, item_code: cd, item_name: nm, unit_of_measure: un, department_code: dept || null, is_active: active, updated_at: new Date().toISOString() };
@@ -433,23 +507,27 @@ function ItemForm({ p, access }: { p: StockEditorsProps; access: StockAccess }) 
     {editing && !tank && g && src && groupOf(src) !== g.id && <p className="dg-stk-note">Mengubah kelompok juga mengubah hak akses barang ini (mis. Amunisi hanya untuk akun berizin).</p>}
 
     {g || tank
-      ? <UnitPicker units={g?.units ?? []} value={unit} custom={customUnit} onPick={u => setUnit(u)} onCustom={() => { setCustomUnit(true); setUnit(""); }} />
+      ? <UnitPicker units={unitChoices(g, unit, customUnit)} value={unit} custom={customUnit} onPick={u => setUnit(u)} onCustom={() => { setCustomUnit(true); setUnit(""); }} />
       : <p className="dg-stk-note">Pilih kelompok untuk melihat pilihan satuan.</p>}
-    {customUnit && !!(g?.units.length) && <button type="button" className="dg-stk-link" onClick={() => { setCustomUnit(false); setUnit(g!.units[0]); }}>Kembali ke pilihan satuan</button>}
+    {customUnit && !!(g?.units.length) && <button type="button" className="dg-stk-link" onClick={() => { setCustomUnit(false); setUnit(storedUnit || g!.units[0]); }}>Kembali ke pilihan satuan</button>}
+    {unitChanged && src && <div className="dg-stk-note is-warn" role="group" aria-label="Perubahan satuan">
+      <p>Satuan akan diubah dari <b>{storedUnit}</b> menjadi <b>{unit.trim()}</b>. Angka saldo ({nfId(src.stock_ready, 2)}{!tank && Number(src.stock_unready) > 0 ? ` siap, ${nfId(src.stock_unready, 2)} tidak siap` : ""}) dan semua catatan masuk/keluar lama tidak dikonversi; semuanya akan dibaca dalam satuan baru.</p>
+      <label className="dg-stk-check"><input type="checkbox" checked={unitOk} onChange={e => setUnitOk(e.target.checked)} />Ya, ubah satuan barang ini menjadi {unit.trim()}</label>
+    </div>}
 
-    {!editing && <label className="dg-stk-field"><span className="dg-stk-label">Jumlah awal <em className="is-opt">opsional</em></span>
-      <span className="dg-stk-qty"><input type="number" inputMode="decimal" min={0} step="any" value={opening} placeholder="0" onChange={e => setOpening(e.target.value)} /><b>{unit || "satuan"}</b></span>
-      <small>Dicatat sebagai barang masuk (Penerimaan) hari ini, sehingga saldo dihitung otomatis.</small></label>}
+    {!editing && <div className="dg-stk-field"><label htmlFor={fid.opening}><span className="dg-stk-label">Jumlah awal <em className="is-opt">opsional</em></span></label>
+      <span className="dg-stk-qty"><input id={fid.opening} type="number" inputMode="decimal" min={0} step="0.01" value={opening} placeholder="0" aria-describedby={`${fid.openingUnit} ${fid.openingHint}`} onChange={e => setOpening(e.target.value)} /><b id={fid.openingUnit}>{unit || "satuan"}</b></span>
+      <small id={fid.openingHint}>Dicatat sebagai barang masuk (Penerimaan) hari ini, sehingga saldo dihitung otomatis. Paling banyak 2 angka di belakang koma.</small></div>}
 
     <details className="dg-stk-more" open={editing}>
       <summary>{editing ? "Detail barang" : "Detail lainnya"} <small>kode, stok minimum, departemen{showAmmo ? ", kaliber" : ""}</small></summary>
       <div className="dg-stk-grid">
-        <Text label="Kode barang" value={code} onChange={setCode} max={40} placeholder={editing ? "" : `Otomatis, mis. ${g ? GROUP_PREFIX[g.id] : "BK"}-001`} hint={editing ? undefined : "Kosongkan agar dibuat otomatis."} />
+        <Text label="Kode barang" value={code} onChange={setCode} max={40} placeholder={editing ? "" : `Otomatis, mis. ${nextItemCode(g ? GROUP_PREFIX[g.id] : "BK", p.items.map(r => r.item_code))}`} hint={editing ? undefined : "Kosongkan agar dibuat otomatis."} />
         <Text label="Stok minimum" type="number" value={minimum} onChange={setMinimum} placeholder="0" hint={unit ? `dalam ${unit}` : undefined} />
-        <label>Departemen<select value={dept} onChange={e => setDept(e.target.value)}>
+        <div className="dg-stk-cell"><label>Departemen<select value={dept} aria-describedby={fid.dept} onChange={e => setDept(e.target.value)}>
           {editing ? <option value="">Tanpa departemen</option> : <option value="">Otomatis ({depLabel(autoDept)})</option>}
           {DEPTS.map(c => <option key={c} value={c}>{depLabel(c)}</option>)}
-        </select><small>Barang hanya dapat dicatat oleh departemen pemiliknya (dan Admin/Komandan).</small></label>
+        </select></label><small id={fid.dept}>Barang hanya dapat dicatat oleh departemen pemiliknya (dan Admin/Komandan).</small></div>
         <Text label="Merek" value={brand} onChange={setBrand} />
         <Text label="Nomor lot" value={lot} onChange={setLot} max={60} />
         <Text label="Harga satuan (Rp)" type="number" value={price} onChange={setPrice} />

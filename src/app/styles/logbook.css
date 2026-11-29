@@ -5,6 +5,8 @@
 /* ---------- Tampilan Komandan ---------- */
 .dg-kr{container-type:inline-size;gap:14px;min-width:0}
 .dg-kr .dg-head-actions{align-items:center}
+/* touch: the header "Muat ulang" button reaches the 44px target (iPad / phone) */
+@media (pointer:coarse){.dg-kr .dg-head-actions .dg-btn,.dg-logbook .dg-log-mode button{min-height:44px}}
 .dg-kr-alert{display:flex;flex-direction:column;gap:4px;padding:12px 14px;border-radius:12px;background:rgba(245,181,68,.10);box-shadow:inset 0 0 0 1px rgba(245,181,68,.32);font-size:13.5px;line-height:1.45}
 .dg-kr-alert b{color:#F5C46B}
 .dg-kr-alert span{color:var(--dg-muted)}
@@ -28,6 +30,12 @@
 .dg-kr-day-text b{font-size:14px;font-weight:600;line-height:1.3}
 .dg-kr-day-text small{font-size:12px;color:var(--dg-dim);line-height:1.35}
 .dg-kr-day .dg-pill{flex:none;font-size:12px;padding:2px 9px;white-space:nowrap}
+/* narrow day column (two-column layout) and phones: the status pill always sits on its own line,
+   so every row keeps the full text width (no squeezed/broken date or count line, same layout on every row) */
+@container (min-width:760px) or (max-width:519px){
+  .dg-kr-day-text{flex-basis:100%}
+  .dg-kr-day-text b{white-space:nowrap}
+}
 
 .dg-kr-detail{display:flex;flex-direction:column;gap:12px;min-width:0;scroll-margin-top:12px}
 .dg-kr-detail-head{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:8px 12px}
@@ -60,8 +68,9 @@
 
 .dg-kr-all>summary{list-style:none;cursor:pointer;display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:4px 12px;min-height:44px;align-content:center}
 .dg-kr-all>summary::-webkit-details-marker{display:none}
-.dg-kr-all>summary h4::after{content:" ▾";color:var(--dg-dim);font-weight:400}
-.dg-kr-all[open]>summary h4::after{content:" ▴"}
+.dg-kr-all>summary .dg-kr-caret{color:var(--dg-dim);font-weight:400}
+.dg-kr-all>summary .dg-kr-caret::before{content:"▾"}
+.dg-kr-all[open]>summary .dg-kr-caret::before{content:"▴"}
 .dg-kr-all>summary:focus-visible{outline:2px solid var(--dg-info);outline-offset:2px;border-radius:8px}
 .dg-kr-itemnote{margin:2px 0 0;font-size:13px;line-height:1.5;color:var(--dg-ink-2);white-space:pre-wrap;overflow-wrap:anywhere}
 
@@ -86,6 +95,9 @@
 .dg-kr-msg{margin:0;padding:10px 12px;border-radius:10px;font-size:13.5px;line-height:1.5}
 .dg-kr-msg.is-ok{background:rgba(52,211,153,.10);color:#BFF5DD;box-shadow:inset 0 0 0 1px rgba(52,211,153,.3)}
 .dg-kr-msg.is-bad{background:rgba(255,90,95,.10);color:#FFD0D2;box-shadow:inset 0 0 0 1px rgba(255,90,95,.35)}
+.dg-kr-msg.is-info{background:rgba(127,178,229,.10);color:#D6E7F8;box-shadow:inset 0 0 0 1px rgba(127,178,229,.35)}
+.dg-kr-msg:focus{outline:none}
+.dg-kr-msg:focus-visible{outline:2px solid var(--dg-info);outline-offset:2px}
 
 /* ---------- Hasil Randu (Komandan + Jaga Darat) ---------- */
 .dg-randu{display:flex;gap:12px;align-items:flex-start;padding:14px;border-radius:14px;background:linear-gradient(180deg,rgba(52,211,153,.12),rgba(52,211,153,.05));box-shadow:inset 0 0 0 1px rgba(52,211,153,.35)}

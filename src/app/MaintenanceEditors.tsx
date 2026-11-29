@@ -21,7 +21,7 @@
    Kesalahan validasi/simpan ditampilkan di dalam dialog. */
 
 import { useEffect, useRef, useState } from "react";
-import { CONDITIONS, PRIORITIES, conditionLabel, conditionRank, statusLabel, todayWib } from "./displayId";
+import { CONDITIONS, PRIORITIES, conditionLabel, conditionRank, friendlyError, statusLabel, todayWib } from "./displayId";
 import "./styles/maint.css";
 
 type Row = Record<string, any>;
@@ -79,7 +79,28 @@ export type FaultReportInput = {
   /** Tindakan awal; RPC tidak punya kolom ini, jadi pada jalur RPC ditambahkan ke teks laporan. */
   actionTaken?: string | null;
 };
-export type FaultReportResult = { ok: true; recordId: string | null; fallback: boolean } | { ok: false; message: string };
+/** condition = kondisi aset yang benar-benar tersimpan setelah RPC (dibaca ulang; bisa sudah dinaikkan pengguna lain).
+    null = tanpa aset, jalur cadangan, atau tidak terbaca → tampilkan "minimal <kondisi prioritas>", bukan tebakan. */
+export type FaultReportResult = { ok: true; recordId: string | null; fallback: boolean; condition: string | null } | { ok: false; message: string };
+
+/** Baca condition_label aset yang ditautkan RPC (id aset, atau kode 3D seperti RPC: upper(btrim(kode))). */
+async function storedCondition(i: FaultReportInput): Promise<string | null> {
+  const code = String(i.part?.code ?? "").trim().toUpperCase();
+  if (!i.assetId && !code) return null;
+  try {
+    const q = i.supabase.from("maintenance_assets").select("condition_label").eq("unit_id", i.unitId);
+    const r = await (i.assetId ? q.eq("id", i.assetId) : q.eq("asset_code", code)).limit(1);
+    const row = !r?.error && Array.isArray(r?.data) ? r.data[0] : null;
+    return row && String(row.condition_label ?? "").trim() ? String(row.condition_label) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Kalimat kondisi untuk pemberitahuan: nilai tersimpan bila terbaca, selain itu batas minimal prioritas. */
+export function conditionNotice(subject: string, stored: string | null, priority: unknown): string {
+  return stored ? `Kondisi ${subject}: ${conditionLabel(stored)}.` : `Kondisi ${subject} minimal ${priorityCondition(priority)}.`;
+}
 
 /** Simpan laporan kerusakan lewat RPC report_maintenance_fault, dengan cadangan insert langsung bila RPC belum ada. */
 export async function reportMaintenanceFault(i: FaultReportInput): Promise<FaultReportResult> {
@@ -92,18 +113,18 @@ export async function reportMaintenanceFault(i: FaultReportInput): Promise<Fault
       p_part_code: i.part?.code ?? null, p_part_name: i.part?.name ?? null, p_category: i.part?.category ?? null, p_location: i.part?.location ?? null,
       p_report_date: date,
     });
-    if (!res.error) return { ok: true, recordId: typeof res.data === "string" ? res.data : null, fallback: false };
-    if (!isMissingRpc(res.error, res.status)) return { ok: false, message: String(res.error.message || "Kesalahan tidak dikenal.") };
+    if (!res.error) return { ok: true, recordId: typeof res.data === "string" ? res.data : null, fallback: false, condition: await storedCondition(i) };
+    if (!isMissingRpc(res.error, res.status)) return { ok: false, message: friendlyError(res.error) };
   } catch (e: any) {
-    return { ok: false, message: String(e?.message || "Koneksi gagal.") };
+    return { ok: false, message: friendlyError(e) };
   }
   /* cadangan: RPC belum ada → insert langsung seperti sebelumnya (kondisi aset tidak berubah) */
   const ins = await i.supabase.from("maintenance_records").insert({
     unit_id: i.unitId, asset_id: i.assetId || null, report_date: date, issue_description: i.issue.slice(0, 4000),
     action_taken: action || null, status: "reported", reported_by: i.userId,
   });
-  if (ins.error) return { ok: false, message: String(ins.error.message || "Kesalahan tidak dikenal.") };
-  return { ok: true, recordId: null, fallback: true };
+  if (ins.error) return { ok: false, message: friendlyError(ins.error) };
+  return { ok: true, recordId: null, fallback: true, condition: null };
 }
 
 /** Ubah status laporan (hanya Admin/Komandan; RLS juga menegakkan). Kondisi aset tidak diubah. */
@@ -112,8 +133,9 @@ export async function updateMaintenanceStatus(o: { supabase: any; unitId: string
   const now = new Date().toISOString();
   const payload: Row = { status: o.status, updated_at: now };
   if (o.status === "completed") payload.completed_at = now;
-  const { error } = await o.supabase.from("maintenance_records").update(payload).eq("id", o.row.id).eq("unit_id", o.unitId);
-  if (error) return { ok: false, message: "Status kerusakan gagal diperbarui: " + error.message };
+  let error: any = null;
+  try { ({ error } = await o.supabase.from("maintenance_records").update(payload).eq("id", o.row.id).eq("unit_id", o.unitId)); } catch (e) { error = e; }
+  if (error) return { ok: false, message: "Status kerusakan gagal diperbarui: " + friendlyError(error) };
   return { ok: true, message: "Status kerusakan diperbarui: " + statusLabel(o.status) + "." + (o.status === "completed" ? " Kondisi aset tidak berubah otomatis; perbarui di Daftar aset bila sudah baik." : "") };
 }
 
@@ -133,17 +155,45 @@ const condPill = (v: unknown) => { const r = conditionRank(v); return r >= 3 ? "
 export default function MaintenanceEditors(p: Props) {
   return <>
     {p.faultDraft && <FaultDialog {...p} draft={p.faultDraft} />}
-    {p.assetDraft && <AssetDialog {...p} draft={p.assetDraft} />}
+    {p.assetDraft && <AssetDialog key={p.assetDraft.id || "baru"} {...p} draft={p.assetDraft} />}
   </>;
 }
 
-function useEscape(close: () => void, busy: boolean) {
+const FOCUSABLE = 'a[href],button:not([disabled]),input:not([disabled]):not([type="hidden"]),select:not([disabled]),textarea:not([disabled]),summary,[tabindex]:not([tabindex="-1"])';
+/** Dialog modal: Escape menutup, Tab/Shift+Tab berputar di dalam kartu, dan fokus kembali ke tombol pembuka
+    setelah dialog tertutup (pola yang sama dengan dialog Stok). Ketukan latar tidak menutup (isian tidak hilang). */
+function useDialog(cardRef: React.RefObject<HTMLElement | null>, close: () => void, busy: boolean) {
   const ref = useRef(close); ref.current = close;
+  const open = useRef(false);
+  // dibaca saat render pertama, sebelum autoFocus di dalam dialog memindahkan fokus
+  const [opener] = useState<HTMLElement | null>(() => (typeof document === "undefined" ? null : (document.activeElement as HTMLElement | null)));
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape" && !busy) ref.current(); };
+    open.current = true;
+    return () => {
+      open.current = false;
+      // StrictMode (dev) menjalankan cleanup + effect sekali saat mount; kembalikan fokus hanya bila dialog benar-benar tertutup
+      window.setTimeout(() => {
+        if (open.current || !opener || opener === document.body || !opener.isConnected) return;
+        const a = document.activeElement;
+        if (!a || a === document.body) opener.focus({ preventScroll: true });
+      }, 0);
+    };
+  }, [opener]);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") { if (!busy) ref.current(); return; }
+      if (e.key !== "Tab" || e.altKey || e.ctrlKey || e.metaKey) return;
+      const card = cardRef.current;
+      if (!card) return;
+      const list = Array.from(card.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(el => el.getClientRects().length > 0);
+      if (!list.length) { e.preventDefault(); return; }
+      const first = list[0], last = list[list.length - 1], a = document.activeElement as HTMLElement | null;
+      const inside = !!a && card.contains(a);
+      if (e.shiftKey ? !inside || a === first : !inside || a === last) { e.preventDefault(); (e.shiftKey ? last : first).focus(); }
+    };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [busy]);
+  }, [busy, cardRef]);
 }
 
 function FaultDialog(p: Props & { draft: Row }) {
@@ -151,10 +201,23 @@ function FaultDialog(p: Props & { draft: Row }) {
   const [saving, setSaving] = useState(false), [err, setErr] = useState("");
   const canOperate = ["admin", "commander", "officer", "operator"].includes(p.role);
   const close = () => { if (!saving) p.setFaultDraft(null); };
-  useEscape(close, saving);
+  const cardRef = useRef<HTMLElement>(null);
+  useDialog(cardRef, close, saving);
   const prio: PriorityId = (PRIORITIES.find(x => x.id === d.priority)?.id ?? "sedang") as PriorityId;
   const asset = d.asset_id ? p.assets.find(a => a.id === d.asset_id) : undefined;
   const today = todayWib();
+  /* Pratinjau memakai kondisi terbaru dari database (baris halaman bisa sudah lama; pengguna lain bisa menaikkannya). */
+  const [fresh, setFresh] = useState<{ id: string; cond: string } | null>(null);
+  useEffect(() => {
+    const id = String(d.asset_id || "");
+    if (!id || !p.unitId) return;
+    let alive = true;
+    Promise.resolve(p.supabase.from("maintenance_assets").select("condition_label").eq("id", id).eq("unit_id", p.unitId).limit(1))
+      .then((r: any) => { const row = !r?.error && Array.isArray(r?.data) ? r.data[0] : null; if (alive && row) setFresh({ id, cond: String(row.condition_label ?? "") }); })
+      .catch(() => { /* tetap pakai baris halaman */ });
+    return () => { alive = false; };
+  }, [d.asset_id, p.supabase, p.unitId]);
+  const assetCond = asset ? (fresh && fresh.id === asset.id ? fresh.cond : asset.condition_label) : undefined;
 
   async function save() {
     setErr("");
@@ -175,15 +238,15 @@ function FaultDialog(p: Props & { draft: Row }) {
     if (!res.ok) { setErr("Laporan kerusakan gagal disimpan: " + res.message); return; }
     const msg = "Laporan kerusakan tersimpan dengan status Dilaporkan. " + (res.fallback
       ? "Kondisi aset belum diperbarui otomatis (fitur database belum aktif)."
-      : asset ? `Kondisi aset ${asset.asset_code || asset.asset_name || "terkait"}: ${raisedCondition(asset.condition_label, prio)}.`
+      : asset ? conditionNotice(`aset ${asset.asset_code || asset.asset_name || "terkait"}`, res.condition, prio)
         : "Tidak ada aset terkait, jadi kondisi aset tidak berubah.");
     p.setFaultDraft(null);
     await p.onSaved(msg);
   }
 
   return <div className="dg-modal" role="dialog" aria-modal="true" aria-labelledby="mt-fault-title">
-    <section className="dg-modal-card dg-editor mt-editor">
-      <h3 id="mt-fault-title">Laporkan kerusakan</h3>
+    <section ref={cardRef} className="dg-modal-card dg-editor mt-editor">
+      <header className="mt-head"><h3 id="mt-fault-title">Laporkan kerusakan</h3><button type="button" className="mt-x" aria-label="Tutup" onClick={close} disabled={saving}>×</button></header>
       <p>Laporan masuk ke Kondisi Teknis dengan status Dilaporkan. Bila aset dipilih, kondisinya dinaikkan sesuai prioritas dan tidak pernah diturunkan.</p>
       <div className="editor-grid">
         <label className="wide">Aset terkait
@@ -198,7 +261,7 @@ function FaultDialog(p: Props & { draft: Row }) {
             {PRIORITIES.map(x => <button type="button" key={x.id} aria-pressed={prio === x.id} className={"is-" + x.id} onClick={() => set({ priority: x.id })}>{x.label}</button>)}
           </div>
           <small>{asset
-            ? <>Kondisi {asset.asset_code || "aset"}: <span className={"dg-pill " + condPill(asset.condition_label)}><i />{conditionLabel(asset.condition_label)}</span> → setelah laporan: <span className={"dg-pill " + condPill(raisedCondition(asset.condition_label, prio))}><i />{raisedCondition(asset.condition_label, prio)}</span></>
+            ? <>Kondisi {asset.asset_code || "aset"}: <span className={"dg-pill " + condPill(assetCond)}><i />{conditionLabel(assetCond)}</span> → setelah laporan: <span className={"dg-pill " + condPill(raisedCondition(assetCond, prio))}><i />{raisedCondition(assetCond, prio)}</span></>
             : <>Kondisi aset minimal setelah laporan: <b>{priorityCondition(prio)}</b> (bila aset dipilih).</>}</small>
         </div>
         <label>Tanggal laporan<input type="date" value={d.report_date || ""} max={today} onChange={e => set({ report_date: e.target.value })} /></label>
@@ -219,10 +282,15 @@ function AssetDialog(p: Props & { draft: Row }) {
   const [saving, setSaving] = useState(false), [err, setErr] = useState("");
   const canManage = ["admin", "commander"].includes(p.role);
   const close = () => { if (!saving) p.setAssetDraft(null); };
-  useEscape(close, saving);
+  const cardRef = useRef<HTMLElement>(null);
+  useDialog(cardRef, close, saving);
   const category = normAssetCategory(d.category, String(p.section));
   const known = (CONDITIONS as readonly string[]).includes(conditionLabel(d.condition_label));
   const condition = known ? conditionLabel(d.condition_label) : "Baik";
+  /* Kondisi saat dialog dibuka (dialog di-mount ulang per aset lewat key). Saat mengubah aset, condition_label hanya
+     dikirim bila pengguna mengubahnya, dan hanya bila nilai tersimpan masih sama (cek optimistis) — agar kondisi
+     yang baru dinaikkan laporan kerusakan dari perangkat lain tidak tertimpa/turun. */
+  const [origCond] = useState<string | null>(() => (d.condition_label == null ? null : String(d.condition_label)));
 
   async function save() {
     setErr("");
@@ -238,18 +306,29 @@ function AssetDialog(p: Props & { draft: Row }) {
       location_label: String(d.location_label || "").trim() || null,
       condition_label: condition, is_active: d.is_active !== false, unit_id: p.unitId,
     };
-    const res = d.id
-      ? await p.supabase.from("maintenance_assets").update({ ...payload, updated_at: new Date().toISOString() }).eq("id", d.id).eq("unit_id", p.unitId)
-      : await p.supabase.from("maintenance_assets").insert(payload);
+    const condChanged = condition !== conditionLabel(origCond);
+    let res: any;
+    if (d.id) {
+      if (!condChanged) delete payload.condition_label;
+      let q = p.supabase.from("maintenance_assets").update({ ...payload, updated_at: new Date().toISOString() }).eq("id", d.id).eq("unit_id", p.unitId);
+      if (condChanged) q = origCond === null ? q.is("condition_label", null) : q.eq("condition_label", origCond);
+      res = await q.select("id");
+    } else res = await p.supabase.from("maintenance_assets").insert(payload);
     setSaving(false);
-    if (res.error) { setErr(res.error.code === "23505" ? "Kode aset sudah dipakai di unit ini." : "Aset gagal disimpan: " + res.error.message); return; }
+    if (res.error) { setErr(res.error.code === "23505" ? "Kode aset sudah dipakai di unit ini." : "Aset gagal disimpan: " + friendlyError(res.error)); return; }
+    if (d.id && Array.isArray(res.data) && res.data.length === 0) {
+      setErr(condChanged
+        ? "Kondisi aset berubah sejak data dimuat (mis. karena laporan kerusakan baru), jadi perubahan tidak disimpan. Tutup dialog, tekan Muat ulang, lalu ubah lagi."
+        : "Aset tidak ditemukan atau tidak dapat diubah oleh akun ini. Tekan Muat ulang lalu coba lagi.");
+      return;
+    }
     p.setAssetDraft(null);
     await p.onSaved(`Aset ${code} tersimpan.`);
   }
 
   return <div className="dg-modal" role="dialog" aria-modal="true" aria-labelledby="mt-asset-title">
-    <section className="dg-modal-card dg-editor mt-editor">
-      <h3 id="mt-asset-title">{d.id ? "Ubah aset" : "Tambah aset"}</h3>
+    <section ref={cardRef} className="dg-modal-card dg-editor mt-editor">
+      <header className="mt-head"><h3 id="mt-asset-title">{d.id ? "Ubah aset" : "Tambah aset"}</h3><button type="button" className="mt-x" aria-label="Tutup" onClick={close} disabled={saving}>×</button></header>
       <p>Kode <b>3D-&lt;BAGIAN&gt;</b> (mis. 3D-M2, 3D-GUN) menautkan aset ke bagian model 3D. Subsistem hanya SEWACO atau PLATFORM.</p>
       <div className="editor-grid">
         <label>Kode aset<input value={d.asset_code ?? ""} maxLength={60} autoFocus={!d.id} onChange={e => set({ asset_code: e.target.value })} /></label>

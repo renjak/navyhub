@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useNav } from "./NavRuntime";
 import NavMapButton from "./NavMap";
-import { nfId, timeId, todayWib } from "./displayId";
+import { friendlyError, latLonDm, nfId, timeId, todayWib } from "./displayId";
 
 /* Logbook · Jaga Laut. Tiga jaga, masing-masing dua kali sehari (WIB):
    PH-MH 08–12 & 20–24, PT-DH 12–16 & 00–04, SH-LM 04–08 & 16–20.
@@ -19,7 +19,6 @@ const WATCHES: Watch[] = [
 const BLOCKS = [0, 4, 8, 12, 16, 20].map(h => ({ start: h, end: h + 4, watch: WATCHES.find(w => w.ranges.some(([s]) => s === h))! }));
 const hh = (h: number) => String(h % 24).padStart(2, "0") + ".00";
 const wibNow = () => { const p = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Jakarta", hour: "2-digit", minute: "2-digit", hour12: false }).formatToParts(new Date()); const h = Number(p.find(x => x.type === "hour")?.value) % 24, m = Number(p.find(x => x.type === "minute")?.value); return h * 60 + m; };
-const dm = (v: number, pos: string, neg: string) => { const a = Math.abs(v), d = Math.floor(a); return `${d}°${((a - d) * 60).toFixed(2).replace(".", ",")}′ ${v < 0 ? neg : pos}`; };
 const srcLabel = (s?: string | null) => s === "onboard_gps" ? "GPS kapal" : s === "admin_device_gps" ? "Perangkat Admin (proksi)" : s === "SIMULATION" ? "Simulasi (bukan posisi nyata)" : s === "demo_fallback" ? "Posisi demo" : s ? s : "—";
 const kn = (v: number) => v.toLocaleString("id-ID", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + " kn";
 
@@ -35,7 +34,7 @@ export default function JagaLaut({ replay, supabase, unitId, userId, role, viewe
   const canSet = !viewer && ["admin", "commander", "officer"].includes(role);
   const load = useCallback(async () => {
     const { data, error } = await supabase.from("sea_watch_rotations").select("watch_code,division,set_by,updated_at").eq("unit_id", unitId).eq("duty_date", day);
-    if (error) { setMsg("Pembagian divisi gagal dimuat: " + error.message); return; }
+    if (error) { setMsg("Pembagian divisi gagal dimuat: " + friendlyError(error)); return; }
     const m: Record<string, Rot> = {}; for (const r of (data || []) as Rot[]) m[r.watch_code] = r;
     setRot(m); setDraft({ "PH-MH": m["PH-MH"]?.division || "", "PT-DH": m["PT-DH"]?.division || "", "SH-LM": m["SH-LM"]?.division || "" });
     const last = (data || []).slice().sort((a: Rot, b: Rot) => b.updated_at.localeCompare(a.updated_at))[0] as Rot | undefined;
@@ -48,9 +47,10 @@ export default function JagaLaut({ replay, supabase, unitId, userId, role, viewe
     if (new Set(vals).size !== 3) { setMsg("Satu divisi hanya boleh memegang satu jaga per hari."); return; }
     setSaving(true); setMsg("");
     const rows = (Object.keys(draft) as Code[]).map(c => ({ unit_id: unitId, duty_date: day, watch_code: c, division: draft[c], set_by: userId, updated_at: new Date().toISOString() }));
-    const { error } = await supabase.from("sea_watch_rotations").upsert(rows, { onConflict: "unit_id,duty_date,watch_code" });
+    let error: any = null;
+    try { ({ error } = await supabase.from("sea_watch_rotations").upsert(rows, { onConflict: "unit_id,duty_date,watch_code" })); } catch (e) { error = e; }
     setSaving(false);
-    if (error) { setMsg("Gagal menyimpan: " + error.message); return; }
+    if (error) { setMsg("Gagal menyimpan: " + friendlyError(error)); return; }
     setEditing(false); setMsg("Pembagian divisi tersimpan."); await load();
   };
   const divOf = (code: string) => rot[code]?.division || "—";
@@ -96,7 +96,7 @@ export default function JagaLaut({ replay, supabase, unitId, userId, role, viewe
     </section>
 
     <section className="dg-glass dg-card dg-laut-pos">
-      <div className="dg-card-head"><div><div className="dg-eyebrow">Posisi kapal</div><h2 className="dg-h dg-card-title">{gps ? dm(gps.latitude, "U", "S") + "  " + dm(gps.longitude, "T", "B") : "—"}</h2>
+      <div className="dg-card-head"><div><div className="dg-eyebrow">Posisi kapal</div><h2 className="dg-h dg-card-title">{gps ? latLonDm(gps.latitude, "U", "S") + "  " + latLonDm(gps.longitude, "T", "B") : "—"}</h2>
         <div className="dg-sub">{gps ? `${srcLabel(gps.source)} · ${age != null && age >= 0 ? (age < 1 ? "baru saja" : age + " menit lalu") : "—"}` : "Belum ada posisi GPS tercatat."}</div></div>
         <NavMapButton lang="id" label="Buka peta" /></div>
       <div className="dg-laut-tele">

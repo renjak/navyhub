@@ -41,7 +41,7 @@
   .dg-stk-items td.num::before{content:attr(data-label);display:block;font-size:11.5px;color:var(--dg-dim)}
   .dg-stk-items td[data-label="Status"]{order:3;grid-column:1/-1}
   .dg-content .dg-table.dg-stk-items td.dg-row-actions{order:4;grid-column:1/-1;display:flex;flex-wrap:wrap;gap:8px;text-align:left;white-space:normal}
-  .dg-content .dg-stk-items .dg-row-actions .dg-btn{flex:0 1 160px;min-height:44px;margin:0}
+  .dg-content .dg-stk-items .dg-row-actions .dg-btn{flex:1 1 96px;max-width:240px;min-width:0;min-height:44px;margin:0}
 }
 
 /* ---------- Riwayat masuk/keluar ---------- */
@@ -49,7 +49,12 @@
 .dg-stk-move{display:flex;flex-direction:column;gap:4px;padding:10px 12px;border-radius:12px;background:var(--dg-well);box-shadow:inset 3px 0 0 rgba(255,255,255,.12);min-width:0}
 .dg-stk-move.is-inbound{box-shadow:inset 3px 0 0 rgba(52,211,153,.7)}
 .dg-stk-move.is-outbound{box-shadow:inset 3px 0 0 rgba(127,178,229,.7)}
-.dg-stk-move-line{margin:0;display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;font-size:13.5px;line-height:1.45;color:var(--dg-ink-2);min-width:0}
+.dg-stk-move-line{margin:0;padding-block:1px;overflow:hidden;font-size:13.5px;line-height:1.45;color:var(--dg-ink-2);min-width:0}
+/* Setiap bagian diawali pemisah selebar 20px; wadah digeser -20px dan dipotong (overflow:hidden), sehingga
+   pemisah di awal setiap baris (termasuk baris pertama) tidak terlihat dan tidak ada titik menggantung. */
+.dg-stk-move-parts{display:flex;flex-wrap:wrap;align-items:center;row-gap:4px;margin-left:-20px;min-width:0}
+.dg-stk-part{min-width:0}
+.dg-stk-part>.dg-stk-sep{display:inline-block;width:20px;text-align:center;font-weight:400}
 .dg-stk-move-line .dg-pill{font-size:12px;padding:2px 9px;white-space:nowrap}
 .dg-stk-move-line b{color:var(--dg-ink);font-weight:600}
 .dg-stk-qtytext{font-variant-numeric:tabular-nums;white-space:nowrap}
@@ -104,9 +109,15 @@
 .dg-stk-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;padding:4px 14px 14px}
 .dg-stk-grid .dg-stk-wide,.dg-stk-grid .dg-stk-field{grid-column:1/-1}
 .dg-stk-note{margin:0;padding:10px 12px;border-radius:12px;background:rgba(127,178,229,.08);box-shadow:inset 0 0 0 1px rgba(127,178,229,.25);font-size:13px;line-height:1.45;color:var(--dg-ink-2)}
+.dg-stk-cell{display:flex;flex-direction:column;gap:5px;min-width:0}
+.dg-stk-note.is-warn{background:rgba(245,181,68,.08);box-shadow:inset 0 0 0 1px rgba(245,181,68,.4)}
+.dg-stk-note p{margin:0 0 6px}
+.dg-stk-note b{color:var(--dg-ink)}
+.dg-editor .dg-stk-check{flex-direction:row;align-items:center;gap:10px;min-height:44px;font-size:14px;font-weight:600;color:var(--dg-ink);cursor:pointer}
+.dg-editor.dg-stk-editor .dg-stk-check input{flex:none;width:22px;height:22px;min-height:0;margin:0;padding:0;accent-color:var(--dg-accent);cursor:pointer}
 .dg-stk-empty{margin:0;font-size:14.5px;line-height:1.5;color:var(--dg-ink-2)}
 .dg-stk-link{align-self:flex-start;min-height:44px;padding:0 4px;border:0;background:transparent;color:var(--dg-info);font:inherit;font-size:13.5px;text-decoration:underline;cursor:pointer}
-.dg-stk-actions{display:flex;justify-content:flex-end;gap:10px;position:sticky;bottom:-18px;margin-top:2px;padding:12px 0 2px;background:linear-gradient(180deg,transparent,#0E1A2C 40%)}
+.dg-stk-actions{display:flex;justify-content:flex-end;gap:10px;position:sticky;bottom:-18px;margin:2px -18px 0;padding:12px 18px 2px;background:linear-gradient(180deg,rgba(9,18,31,0),#09121F 40%)}
 .dg-stk-actions .dg-btn{min-height:48px;min-width:120px;font-size:15px}
 @media (max-width:640px){
   .dg-stk-actions{bottom:-18px}

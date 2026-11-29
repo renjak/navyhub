@@ -6,7 +6,7 @@ import AdminAccess from "./AdminAccess";
 import JagaLaut from "./JagaLaut";
 import StockWorkspace from "./StockWorkspace";
 import StockEditors,{type StockEditorMode,type NewItemDraft,conditionFor} from "./StockEditors";
-import {dateId,nfId,todayWib} from "./displayId";
+import {dateId,friendlyError,nfId,todayWib} from "./displayId";
 import MaintenanceWorkspace from "./MaintenanceWorkspace";
 import MaintenanceEditors,{newFaultDraft,newAssetDraft,updateMaintenanceStatus as updateFaultStatus} from "./MaintenanceEditors";
 import KomandanRandu,{useKomandanQueue} from "./KomandanRandu";
@@ -170,6 +170,7 @@ function parsePhstLines(lines:string[]):ImportedPlan[]{
 const titles:Record<string,string>={personnel:"Daftar Personel"};
 const fields:Record<string,string[]>={personnel:["sequence_no","full_name","rank_title","nrp","position","roster_period"]};
 const labels:Record<string,string>={sequence_no:"No.",full_name:"Nama",rank_title:"Pangkat",nrp:"NRP",position:"Jabatan",roster_period:"Periode",department_code:"Departemen",remarks:"Keterangan"};
+const round2=(n:number)=>Math.round(n*100)/100;
 const fmt=(v:any)=>v===null||v===undefined||v===""?"—":typeof v==="boolean"?(v?"Ya":"Tidak"):typeof v==="object"?JSON.stringify(v):String(v);
 function LogShip3D({sb,unitId,userId,role,canAccessClassV,modes}:{sb:any;unitId:string;userId:string;role:string;canAccessClassV:boolean;modes:Array<"jaga"|"putar-ulang"|"latihan">}){const nav=useNav();return <VesselModel3D supabase={sb} unitId={unitId} userId={userId} role={role} canAccessClassV={canAccessClassV} modes={modes} nav={{gps:nav.gps,sim:null}} className="dg-3d"/>}
 export default function Home(){
@@ -200,13 +201,13 @@ export default function Home(){
  const selected=menu.find(m=>m.id===module);
  useEffect(()=>{if(!visibleMenu.some(m=>m.id===module))setModule("Dashboard")},[visibleMenu,module]);
  useEffect(()=>{if(!profile?.unit_id)return;let live=true;(async()=>{const {data,error}=await sb.from("inventory_items").select("id,item_name,category,capacity_liters,stock_ready,stock_unready,unit_of_measure").eq("unit_id",profile.unit_id!).eq("is_active",true).in("category",["Air Tawar","BBM"]);if(live)setSupplyRows(error?[]:(data||[]) as RowData[])})();return()=>{live=false}},[profile?.unit_id,supplyTick]);
- async function handlePhstUpload(e:React.ChangeEvent<HTMLInputElement>){const file=e.target.files?.[0];if(!file)return;setDocBusy(true);setNotice("");setDocName(file.name);try{const ext=file.name.toLowerCase();const lines=ext.endsWith(".docx")?await readDocxText(file):ext.endsWith(".pdf")?await readPdfText(file):(()=>{throw new Error("Gunakan dokumen Word (.docx) atau PDF (.pdf).")})();const parsed=parsePhstLines(lines);if(!parsed.length)throw new Error("Tidak ditemukan bagian A sampai E atau jadwal kegiatan. Periksa format PHST.");const meta=parsePhstHeader(lines);setDocMeta(meta);setDocDailyMeta(parsePhstDailyMeta(lines));if(Object.keys(meta).length)parsed.push({activity_date:parsed[0].activity_date,activity_time:null,title:"Petugas dan kesiapan jaga",description:Object.entries(meta).map(([k,v])=>k+": "+v).join("\n"),category:"PHST META"});setDocPlans(parsed);setNotice("Dokumen berhasil dibaca. Periksa hasil ekstraksi sebelum menyimpan ke Logbook.")}catch(err){setDocPlans([]);setNotice(err instanceof Error?err.message:"Dokumen gagal diproses.")}finally{setDocBusy(false);e.target.value=""}}
+ async function handlePhstUpload(e:React.ChangeEvent<HTMLInputElement>){const file=e.target.files?.[0];if(!file)return;setDocBusy(true);setNotice("");setDocName(file.name);try{const ext=file.name.toLowerCase();const lines=ext.endsWith(".docx")?await readDocxText(file):ext.endsWith(".pdf")?await readPdfText(file):(()=>{throw new Error("Gunakan dokumen Word (.docx) atau PDF (.pdf).")})();const parsed=parsePhstLines(lines);if(!parsed.length)throw new Error("Tidak ditemukan bagian A sampai E atau jadwal kegiatan. Periksa format PHST.");const meta=parsePhstHeader(lines);setDocMeta(meta);setDocDailyMeta(parsePhstDailyMeta(lines));if(Object.keys(meta).length)parsed.push({activity_date:parsed[0].activity_date,activity_time:null,title:"Petugas dan kesiapan jaga",description:Object.entries(meta).map(([k,v])=>k+": "+v).join("\n"),category:"PHST META"});setDocPlans(parsed);setNotice("Dokumen berhasil dibaca. Periksa hasil ekstraksi sebelum menyimpan ke Logbook.")}catch(err){setDocPlans([]);setNotice(friendlyError(err,"Dokumen gagal diproses."))}finally{setDocBusy(false);e.target.value=""}}
  async function importPhstPlans(){
   if(!profile?.unit_id||!user||!docPlans.length){setNotice("Pastikan akun, unit, dan dokumen PHST sudah tersedia.");return;}
   setBusy(true);setNotice("");
   const phstCategories=["A. SITUASI","B. TUGAS POKOK","C. UMUM","D. KHUSUS","E. LAIN-LAIN","F. LAIN-LAIN","PHST META"];
   const {data:existingRows,error:readError}=await sb.from("activity_logs").select("activity_date,activity_time,title,description,category").eq("unit_id",profile.unit_id).in("category",phstCategories);
-  if(readError){setNotice("Riwayat PHST tidak dapat diverifikasi; tidak ada data yang diubah: "+readError.message);setBusy(false);return;}
+  if(readError){setNotice("Riwayat PHST tidak dapat diverifikasi; tidak ada data yang diubah: "+friendlyError(readError));setBusy(false);return;}
   const canonicalCategory=(value:string)=>value==="E. LAIN-LAIN"?"F. LAIN-LAIN":value;
   const recordKey=(row:any)=>JSON.stringify([row.activity_date,row.activity_time||null,String(row.title||"").trim(),String(row.description||"").trim(),canonicalCategory(String(row.category||""))]);
   const existingKeys=new Set((existingRows||[]).map(recordKey));
@@ -223,14 +224,14 @@ export default function Home(){
    const dayPlans=docPlans.filter(p=>p.activity_date===dailyMeta.activity_date);const pick=(cat:string,re:RegExp)=>dayPlans.find(p=>p.category===cat&&re.test(p.title))?.description?.trim()||"";
    const brief:Record<string,string>={};const pos=pick("A. SITUASI",/posisi/i),siaga=pick("A. SITUASI",/siaga/i),tugas=pick("B. TUGAS POKOK",/tugas/i);if(pos)brief.situation=pos;if(siaga)brief.readiness_level=siaga;if(tugas)brief.main_task=tugas;
    const {data:daily,error:dailyError}=await sb.from("phst_daily_orders").upsert({unit_id:profile.unit_id,activity_date:dailyMeta.activity_date,duty_officer:cleanOfficer,duty_officer_nrp:officerNrp,duty_division:meta["Divisi Jaga"]||"",duty_nco:meta["Bintara Jaga"]||"",duty_messenger:meta["Caraka"]||"",duty_attire:meta["Tenue Jaga"]||"",...brief,source_file:docName,source_verified:true},{onConflict:"unit_id,activity_date"}).select("id").single();
-   if(dailyError){setNotice("Data personel PHST "+dailyMeta.activity_date+" gagal disimpan: "+dailyError.message);setBusy(false);return;}
+   if(dailyError){setNotice("Data personel PHST "+dailyMeta.activity_date+" gagal disimpan: "+friendlyError(dailyError));setBusy(false);return;}
    const checklist=docPlans.filter(p=>p.activity_date===dailyMeta.activity_date&&p.category==="C. UMUM"&&p.activity_time).map((p,i)=>({unit_id:profile.unit_id,daily_order_id:daily.id,sequence_no:i+1,scheduled_time:p.activity_time,activity_text:p.title}));
    if(checklist.length){const {data:reviewed}=await sb.from("phst_commander_reviews").select("id").eq("daily_order_id",daily.id).maybeSingle();
    if(reviewed)reviewedDates.push(dailyMeta.activity_date);else{const {error:checkError}=await sb.from("phst_checklist_items").upsert(checklist,{onConflict:"daily_order_id,sequence_no"});
-   if(checkError){setNotice("Ceklis Bagian C "+dailyMeta.activity_date+" gagal disimpan: "+checkError.message);setBusy(false);return;}}}
+   if(checkError){setNotice("Ceklis Bagian C "+dailyMeta.activity_date+" gagal disimpan: "+friendlyError(checkError));setBusy(false);return;}}}
   }
   const {error:insertError}=await sb.from("activity_logs").insert(payload);
-  if(insertError){setNotice("PHST gagal disimpan. Riwayat lama tetap aman: "+insertError.message);}
+  if(insertError){setNotice("PHST gagal disimpan. Riwayat lama tetap aman: "+friendlyError(insertError));}
   else{
    const reviewedNote=reviewedDates.map(d=>" PHST "+dateId(d)+": sudah di-Randu Komandan — ceklis Bagian C tidak diimpor ulang.").join("");
    setDocPlans([]);setDocMeta({});setDocDailyMeta([]);setDocName("");setLogRefresh(n=>n+1);randuQueue.reload();
@@ -244,51 +245,72 @@ export default function Home(){
    :sb.rpc("personnel_directory").select("id,unit_id,roster_period,sequence_no,full_name,rank_title,nrp,position,department_code,created_at,updated_at")).limit(500):sb.from(selected.table).select("*").eq("unit_id",profile.unit_id).limit(500);
   /* Class V rows are hidden by RLS ("restrict inventory reads by stock class"); no client filter, it also dropped rows without supply_class. */
   if(selected.table==="personnel")q=q.order("sequence_no",{ascending:true});else if(selected.table==="inventory_items")q=q.order("item_name",{ascending:true});else q=q.order("created_at",{ascending:false});
-  const {data,error}=await q;if(error){notes.push("Data tidak dapat dimuat dengan hak akses akun ini: "+error.message);setRows([])}else setRows((data||[]) as RowData[]);
-  if(module==="NAVYSTOCK"){const {data:m,error:me}=await sb.from("stock_movements").select("*").eq("unit_id",profile.unit_id).order("movement_date",{ascending:false}).limit(100);setMovements((m||[]) as RowData[]);
-   if(me)notes.push("Riwayat transaksi tidak dapat dimuat: "+me.message)}else setMovements([]);
+  const {data,error}=await q;if(error){notes.push("Data tidak dapat dimuat: "+friendlyError(error));setRows([])}else setRows((data||[]) as RowData[]);
+  if(module==="NAVYSTOCK"){const {data:m,error:me}=await sb.from("stock_movements").select("*").eq("unit_id",profile.unit_id).order("movement_date",{ascending:false}).order("created_at",{ascending:false}).limit(100);setMovements((m||[]) as RowData[]);
+   if(me)notes.push("Riwayat transaksi tidak dapat dimuat: "+friendlyError(me))}else setMovements([]);
   if(module==="NAVYMAINT"){const {data:m,error:me}=await sb.from("maintenance_records").select("*").eq("unit_id",profile.unit_id).order("report_date",{ascending:false}).limit(200);setMaintenanceRows((m||[]) as RowData[]);
-   if(me)notes.push("Riwayat kerusakan belum dapat dimuat: "+me.message)}else setMaintenanceRows([]);
+   if(me)notes.push("Riwayat kerusakan belum dapat dimuat: "+friendlyError(me))}else setMaintenanceRows([]);
   setNotice(notes.join(" "));setBusy(false)},[selected,profile?.unit_id,module,canManage]);
  useEffect(()=>{if(user&&profile?.unit_id&&profile.is_active)loadModule()},[user,profile,loadModule]);
  async function saveSkiffFuelData(){
   if(!isAdmin||!profile?.unit_id||!user||!skiffFuelDraft?.id){setNotice("Data BBM skoci tidak tersedia atau akun bukan Admin.");return}
   const fail=(m:string)=>setSkiffFuelDraft((v:any)=>v?{...v,_err:m}:v);
-  const current=Number(skiffFuelDraft.stock_ready_current||0),target=Number(skiffFuelDraft.target_stock);
+  const unitId=profile.unit_id,itemId=skiffFuelDraft.id,shown=Number(skiffFuelDraft.stock_ready_current||0),target=Number(skiffFuelDraft.target_stock);
   if(String(skiffFuelDraft.target_stock??"").trim()===""||!Number.isFinite(target)||target<0){fail("Isi BBM skoci harus berupa angka nol liter atau lebih.");return}
-  const delta=target-current;if(delta===0){setSkiffFuelDraft(null);setNotice("Tidak ada perubahan: BBM skoci tetap "+nfId(target,2)+" liter.");return}
   setSkiffFuelSaving(true);setNotice("");
-  try{const {error}=await sb.from("stock_movements").insert({unit_id:profile.unit_id,item_id:skiffFuelDraft.id,movement_type:delta>0?"inbound":"outbound",quantity:Math.abs(delta),
-   movement_date:todayWib(),condition_status:conditionFor(skiffFuelDraft),movement_purpose:"PENYESUAIAN",notes:"Penyesuaian saldo BBM skoci oleh Admin",recorded_by:user.id});
-   if(error){fail("Penyesuaian liter gagal: "+error.message);return}
-   setSkiffFuelDraft(null);await loadModule("BBM skoci diperbarui menjadi "+nfId(target,2)+" liter. Penyesuaian saldo tercatat di riwayat transaksi.")}
-  catch(error:any){fail(error?.message||"Perubahan BBM skoci gagal disimpan.")}finally{setSkiffFuelSaving(false)}
+  try{
+   /* The litres entered are an absolute reading: the adjustment is computed from the balance stored now,
+      not the one loaded with the page (another account may have recorded movements since). */
+   const {data:cur,error:readError}=await sb.from("inventory_items").select("stock_ready").eq("id",itemId).eq("unit_id",unitId).single();
+   if(readError||!cur){fail("Saldo terkini tidak dapat dibaca, jadi tidak ada perubahan yang disimpan: "+friendlyError(readError,"data BBM skoci tidak ditemukan."));return}
+   const stored=Number(cur.stock_ready||0),delta=round2(target-stored);
+   if(delta===0){setSkiffFuelDraft(null);await loadModule("Tidak ada perubahan: BBM skoci sudah "+nfId(stored,2)+" liter.");return}
+   const {error}=await sb.from("stock_movements").insert({unit_id:unitId,item_id:itemId,movement_type:delta>0?"inbound":"outbound",quantity:Math.abs(delta),
+    movement_date:todayWib(),condition_status:conditionFor(skiffFuelDraft),movement_purpose:"PENYESUAIAN",notes:"Penyesuaian saldo BBM skoci oleh Admin",recorded_by:user.id});
+   if(error){fail("Penyesuaian liter gagal: "+friendlyError(error));return}
+   const {data:after}=await sb.from("inventory_items").select("stock_ready").eq("id",itemId).eq("unit_id",unitId).maybeSingle();
+   const bal=after?Number(after.stock_ready??target):target;
+   setSkiffFuelDraft(null);
+   await loadModule("BBM skoci kini "+nfId(bal,2)+" liter."+(Math.abs(stored-shown)>=0.005?" Saldo tersimpan sudah berubah sejak formulir dibuka ("+nfId(stored,2)+" liter), jadi penyesuaian dihitung dari saldo terbaru.":"")+" Penyesuaian saldo tercatat di riwayat transaksi.")}
+  catch(error:any){fail(friendlyError(error,"Perubahan BBM skoci gagal disimpan."))}finally{setSkiffFuelSaving(false)}
   }
  async function saveSupplyData(){
   if(!isAdmin||!profile?.unit_id||!user||!supplyDraft){setNotice("Hanya Admin yang dapat mengubah data Air Tawar dan HSD.");return}
   const fail=(m:string)=>setSupplyDraft((v:any)=>v?{...v,_err:m}:v);
   const label=supplyDraft.category==="Air Tawar"?"Air Tawar":"HSD";
-  const current=Number(supplyDraft.stock_ready_current||0),target=Number(supplyDraft.target_stock),capacity=Number(supplyDraft.capacity_liters);
+  const unitId=profile.unit_id,itemId=supplyDraft.id;
+  const shown=Number(supplyDraft.stock_ready_current||0),target=Number(supplyDraft.target_stock),capacity=Number(supplyDraft.capacity_liters);
   if(String(supplyDraft.target_stock??"").trim()===""||!Number.isFinite(target)||target<0||!Number.isFinite(capacity)||capacity<=0){fail("Isi tangki harus nol liter atau lebih dan kapasitas harus lebih dari nol.");return}
   if(target>capacity){fail("Isi tangki tidak boleh melebihi kapasitas tangki.");return}
   setSupplySaving(true);setNotice("");
   try{
-   const delta=target-current;
+   /* An absolute tank reading: the adjustment is computed from the balance stored now (another account may have
+      recorded movements since the modal opened). The balance trigger checks the STORED capacity, so a larger
+      capacity is saved before the movement and a smaller one after it. */
+   const {data:cur,error:readError}=await sb.from("inventory_items").select("stock_ready,capacity_liters").eq("id",itemId).eq("unit_id",unitId).single();
+   if(readError||!cur)throw new Error("Saldo terkini tidak dapat dibaca, jadi tidak ada perubahan yang disimpan: "+friendlyError(readError,"data tangki tidak ditemukan."));
+   const stored=Number(cur.stock_ready||0),storedCap=cur.capacity_liters==null?null:Number(cur.capacity_liters);
+   const delta=round2(target-stored),capChanged=storedCap===null||Math.abs(storedCap-capacity)>=0.005,raiseFirst=capChanged&&(storedCap===null||capacity>storedCap);
+   const saveCapacity=async(afterMovement:boolean)=>{const {error}=await sb.from("inventory_items").update({capacity_liters:capacity,updated_at:new Date().toISOString()}).eq("id",itemId).eq("unit_id",unitId);
+    if(error)throw new Error((afterMovement&&delta!==0?"Saldo tercatat, tetapi pembaruan kapasitas gagal: ":"Pembaruan kapasitas gagal: ")+friendlyError(error))};
+   if(raiseFirst)await saveCapacity(false);
    if(delta!==0){
-    const {error}=await sb.from("stock_movements").insert({unit_id:profile.unit_id,item_id:supplyDraft.id,movement_type:delta>0?"inbound":"outbound",quantity:Math.abs(delta),
+    const {error}=await sb.from("stock_movements").insert({unit_id:unitId,item_id:itemId,movement_type:delta>0?"inbound":"outbound",quantity:Math.abs(delta),
      movement_date:todayWib(),condition_status:"not_applicable",movement_purpose:"PENYESUAIAN",notes:"Penyesuaian saldo "+label+" oleh Admin",recorded_by:user.id});
-    if(error)throw new Error("Penyesuaian saldo gagal: "+error.message);
+    if(error)throw new Error((raiseFirst?"Kapasitas sudah diperbarui menjadi "+nfId(capacity,2)+" liter, tetapi penyesuaian saldo gagal: ":"Penyesuaian saldo gagal: ")+friendlyError(error));
     }
-   const {error:capacityError}=await sb.from("inventory_items").update({capacity_liters:capacity,updated_at:new Date().toISOString()}).eq("id",supplyDraft.id).eq("unit_id",profile.unit_id);
-   if(capacityError)throw new Error((delta!==0?"Saldo tercatat, tetapi pembaruan kapasitas gagal: ":"Pembaruan kapasitas gagal: ")+capacityError.message);
-   const {data,error:refreshError}=await sb.from("inventory_items").select("id,item_name,category,capacity_liters,stock_ready,stock_unready,unit_of_measure").eq("unit_id",
-profile.unit_id).eq("is_active",true).in("category",["Air Tawar","BBM"]);
-   const msg=label+" diperbarui: isi "+nfId(target,2)+" liter dari kapasitas "+nfId(capacity,2)+" liter."+(delta!==0?" Penyesuaian saldo tercatat di riwayat transaksi.":"");
+   if(capChanged&&!raiseFirst)await saveCapacity(true);
+   const {data,error:refreshError}=await sb.from("inventory_items").select("id,item_name,category,capacity_liters,stock_ready,stock_unready,unit_of_measure").eq("unit_id",unitId).eq("is_active",true).in("category",["Air Tawar","BBM"]);
+   const row=((data||[]) as RowData[]).find(r=>r.id===itemId);
+   const bal=row?Number(row.stock_ready??target):target,capNow=row&&row.capacity_liters!=null?Number(row.capacity_liters):capacity;
+   const msg=delta===0&&!capChanged?"Tidak ada perubahan: "+label+" sudah "+nfId(stored,2)+" liter dari kapasitas "+nfId(capacity,2)+" liter."
+    :label+" diperbarui: isi "+nfId(bal,2)+" liter dari kapasitas "+nfId(capNow,2)+" liter."+(delta!==0?" Penyesuaian saldo tercatat di riwayat transaksi.":"")
+     +(Math.abs(stored-shown)>=0.005?" Saldo tersimpan sudah berubah sejak formulir dibuka ("+nfId(stored,2)+" liter), jadi penyesuaian dihitung dari saldo terbaru.":"");
    setSupplyDraft(null);
-   if(refreshError){setNotice("Data tersimpan, tetapi tampilan belum dapat diperbarui: "+refreshError.message);return}
+   if(refreshError){setNotice("Data tersimpan, tetapi tampilan belum dapat diperbarui: "+friendlyError(refreshError));return}
    setSupplyRows((data||[]) as RowData[]);
    if(module==="NAVYSTOCK")await loadModule(msg);else setNotice(msg);
-  }catch(error:any){fail(error?.message||"Perubahan data gagal disimpan.")}
+  }catch(error:any){fail(friendlyError(error,"Perubahan data gagal disimpan."))}
   finally{setSupplySaving(false)}
   }
  async function saveCrew(){
@@ -300,7 +322,7 @@ profile.unit_id).eq("is_active",true).in("category",["Air Tawar","BBM"]);
 roster_period:String(crewDraft.roster_period||"").trim()||todayWib()};
   setCrewSaving(true);
   const result=crewDraft.id?await sb.from("personnel").update(payload).eq("id",crewDraft.id).eq("unit_id",profile.unit_id):await sb.from("personnel").insert({...payload,unit_id:profile.unit_id});
-  if(result.error)setNotice("Data personel gagal disimpan: "+result.error.message);
+  if(result.error)setNotice("Data personel gagal disimpan: "+friendlyError(result.error));
   else{setCrewDraft(null);await loadModule("Data personel berhasil disimpan. Kolom pribadi tidak diubah.");}
   setCrewSaving(false);
   }
@@ -311,7 +333,11 @@ roster_period:String(crewDraft.roster_period||"").trim()||todayWib()};
  useEffect(()=>{setClock(new Date());const t=setInterval(()=>setClock(new Date()),20000);return()=>clearInterval(t)},[]);
  useEffect(()=>{const k=(e:KeyboardEvent)=>{if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==="k"){e.preventDefault();jumpRef.current?.focus()}};window.addEventListener("keydown",k);return()=>window.removeEventListener("keydown",k)},[]);
  const jumpMatches=useMemo(()=>{const q=jump.trim().toLowerCase();return q?visibleMenu.filter(m=>(m.nameId+" "+m.title+" "+m.label+" "+m.desc).toLowerCase().includes(q)):[]},[jump,visibleMenu]);
- const openModule=useCallback((id:string)=>{setModule(id);setSearch("");setNotice("");setStockEditor(null);window.scrollTo({top:0})},[]);
+ /* Jaga Darat date lives here so it survives the Paga ⇄ Komandan switch and the Jaga Darat/Laut/Arsip tabs;
+    it starts again at today (WIB) when the logbook is opened from another module. */
+ const [darDate,setDarDate]=useState(()=>todayWib()),[komandanFocus,setKomandanFocus]=useState<string|null>(null);
+ const moduleRef=useRef(module);moduleRef.current=module;
+ const openModule=useCallback((id:string)=>{if(id==="NAVYLOG"&&moduleRef.current!=="NAVYLOG")setDarDate(todayWib());setModule(id);setSearch("");setNotice("");setStockEditor(null);window.scrollTo({top:0})},[]);
  const tf=(o:Intl.DateTimeFormatOptions)=>clock?new Intl.DateTimeFormat("id-ID",o).format(clock):"—";
  const clockWib=tf({timeZone:"Asia/Jakarta",hour:"2-digit",minute:"2-digit",hour12:false}),clockUtc=tf({timeZone:"UTC",hour:"2-digit",minute:"2-digit",hour12:false}),clockDate=tf({timeZone:"Asia/Jakarta",weekday:"short",day:"numeric",month:"short",year:"numeric"});
  const envName=process.env.NEXT_PUBLIC_VERCEL_ENV||"";
@@ -325,7 +351,9 @@ roster_period:String(crewDraft.roster_period||"").trim()||todayWib()};
  const [logView,setLogView]=useState<"paga"|"komandan">("paga");
  const randuQueue=useKomandanQueue(sb,profile?.unit_id,canRandu);
  const randuCount=canRandu?randuQueue.pending.length:0;
- const openKomandan=()=>{openModule("NAVYLOG");setLogView("komandan")};
+ /* orderId: open that PHST day (Jaga Darat "Buka tampilan Komandan"); none = first day waiting for Randu (chip, tile). */
+ const openKomandanAt=(orderId:string|null)=>{openModule("NAVYLOG");setKomandanFocus(orderId);setLogView("komandan")};
+ const openKomandan=()=>openKomandanAt(null);
  /* Web demo: shared demo database ("online") or in-browser fallback ("offline"). */
  const demoStatus=useSyncExternalStore(subscribeDemoStatus,getDemoStatus,()=>"online" as const);
  const [focusPart,setFocusPart]=useState<string|undefined>(undefined);
@@ -352,10 +380,10 @@ return withLoader(<NavRuntimeProvider supabase={sb} unitId={profile.unit_id} isA
 <button type="button" className="dg-ship" onClick={()=>openModule("Dashboard")}><b className="dg-h">KRI ALAMANG-644</b><small>
 {IS_WEB_DEMO?(demoStatus==="offline"?"Demo web · data fiktif (offline)":"Demo web · data fiktif"):envName==="preview"?"Pratinjau · bukan produksi":"Satuan Kapal Cepat · Koarmada I"}</small>
 </button>
-<nav className="dg-nav" aria-label="Modul">{menuGroups.map(g=><div key={g.label} className="dg-nav-group"><div className="dg-nav-label">{g.label}</div>{g.ids.filter(id=>visibleMenu.some(m=>m.id===id)).map(id=>{const m=menu.find(x=>x.id===id)!;return <button type="button" key={id} aria-current={module===id?"page":undefined} onClick={()=>openModule(id)}><NavIcon id={id}/><span>{m.title}</span>{id==="NAVYLOG"&&randuCount>0&&<><span className="dg-randu-badge" aria-hidden="true">{randuCount}</span><span className="dg-sr">, {randuCount} logbook menunggu Komandan Randu</span></>}</button>})}</div>)}</nav>
+<nav className="dg-nav" aria-label="Modul">{menuGroups.map(g=><div key={g.label} className="dg-nav-group"><div className="dg-nav-label" lang="en">{g.label}</div>{g.ids.filter(id=>visibleMenu.some(m=>m.id===id)).map(id=>{const m=menu.find(x=>x.id===id)!;return <button type="button" key={id} aria-current={module===id?"page":undefined} onClick={()=>openModule(id)}><NavIcon id={id}/><span lang={m.title===m.nameId?undefined:"en"}>{m.title}</span>{id==="NAVYLOG"&&randuCount>0&&<><span className="dg-randu-badge" aria-hidden="true">{randuCount}</span><span className="dg-sr">, {randuCount} logbook menunggu Komandan Randu</span></>}</button>})}</div>)}</nav>
 <div className="dg-user">
 <div className="dg-avatar" aria-hidden="true">{initials}</div>
-<div className="dg-user-text"><b>{displayName}</b><small>{roleLabel}</small></div>
+<div className="dg-user-text"><b>{displayName}</b><small lang="en">{roleLabel}</small></div>
 <button type="button" className="dg-icon-btn" aria-label={IS_WEB_DEMO?"Masuk ke aplikasi resmi":"Keluar"} title={IS_WEB_DEMO?"Demo · masuk ke aplikasi resmi":"Keluar"} onClick={()=>IS_WEB_DEMO?openRealSignIn():sb.auth.signOut()}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M15 4h3a2 2 0 012 2v12a2 2 0 01-2 2h-3M10 16l-4-4 4-4M6 12h10"/></svg></button>
 </div>
 </aside>
@@ -376,7 +404,7 @@ return withLoader(<NavRuntimeProvider supabase={sb} unitId={profile.unit_id} isA
 </header>
 <div className="dg-content">
 {IS_WEB_DEMO&&<div className={"dg-glass dg-viewer dg-demo-banner"+(demoStatus==="offline"?" is-offline":"")} role="status" aria-live="polite"><b>DEMO</b><span>{DEMO_BANNER_TEXT[demoStatus]}</span></div>}
-{isViewer&&<div className="dg-glass dg-viewer"><b>Mode Viewer · hanya baca</b><span>Anda dapat memantau informasi kapal, tetapi tidak dapat mengubah atau menghapus data.</span></div>}
+{isViewer&&<div className="dg-glass dg-viewer"><b>Mode Peninjau · hanya baca</b><span>Anda dapat memantau informasi kapal, tetapi tidak dapat mengubah atau menghapus data.</span></div>}
 {module==="Dashboard"&&<DashboardHome supabase={sb} unitId={unitId} userId={user.id} role={profile.role} greetingName={greetName} isAdmin={isAdmin} canAccessClassV={canAccessClassV} supplyRows={supplyRows}
 onOpen={(id,partId)=>{setFocusPart(partId);openModule(id)}} onEditSupply={item=>{const cur=Number(item.stock_ready||0);setSupplyDraft({...item,target_stock:String(cur),stock_ready_current:cur})}}
 komandanPending={randuCount} onOpenKomandan={openKomandan} allowedClasses={profile.stock_classes} notice={notice}/>}
@@ -404,15 +432,15 @@ Kapasitas tangki (liter)<input type="number" min="0" step="any" inputMode="decim
 </section>
 }
 {module==="NAVYLOG"&&<div className="dg-logbook">
-{canRandu&&<div role="group" aria-label="Tampilan logbook" className="dg-seg dg-log-view">{([["paga","Paga"],["komandan","Komandan"]] as const).map(([k,l])=><button type="button" key={k} aria-pressed={logView===k} onClick={()=>setLogView(k)}>
+{canRandu&&<div role="group" aria-label="Tampilan logbook" className="dg-seg dg-log-view">{([["paga","Paga"],["komandan","Komandan"]] as const).map(([k,l])=><button type="button" key={k} aria-pressed={logView===k} onClick={()=>{if(k==="komandan"&&logView!=="komandan")setKomandanFocus(null);setLogView(k)}}>
 {l}{k==="komandan"&&randuCount>0&&<><span className="dg-randu-badge" aria-hidden="true">{randuCount}</span><span className="dg-sr">, {randuCount} logbook menunggu Komandan Randu</span></>}</button>)}</div>}
 {notice&&<p className="dg-note dg-notice" role="status">{notice}</p>}
-{canRandu&&logView==="komandan"?<KomandanRandu supabase={sb} unitId={unitId} userId={user.id} role={profile.role} canRandu={canRandu} viewer={isViewer} queue={randuQueue} onReviewed={()=>setLogRefresh(n=>n+1)}/>:<>
+{canRandu&&logView==="komandan"?<KomandanRandu supabase={sb} unitId={unitId} userId={user.id} role={profile.role} canRandu={canRandu} viewer={isViewer} queue={randuQueue} initialOrderId={komandanFocus} onReviewed={()=>setLogRefresh(n=>n+1)}/>:<>
 <div role="group" aria-label="Jenis jaga" className="dg-seg dg-log-mode">{([["darat","Jaga Darat"],["laut","Jaga Laut"],["arsip","Arsip Logbook"]] as const).map(([k,l])=>
 <button type="button" key={k} aria-pressed={logTab===k} onClick={()=>setLogTab(k)}>{l}</button>)}</div>
 {logTab==="darat"&&<JagaDarat supabase={sb} unitId={unitId} userId={user.id} canManage={canManage} canOperate={canOperate} viewer={isViewer} refreshKey={logRefresh} preview={{file:docName,
 busy:docBusy,saving:busy,plans:docPlans,days:docDailyMeta}} onFile={handlePhstUpload} onImport={importPhstPlans} onCancelPreview={()=>{setDocPlans([]);setDocMeta({});setDocDailyMeta([]);
-setDocName("")}} onChange={randuQueue.reload} onOpenKomandan={canRandu?()=>setLogView("komandan"):undefined}/>}
+setDocName("")}} onChange={randuQueue.reload} date={darDate} onDateChange={setDarDate} onOpenKomandan={canRandu?openKomandanAt:undefined}/>}
 {logTab==="laut"&&<JagaLaut supabase={sb} unitId={unitId} userId={user.id} role={profile.role} viewer={isViewer} replay={<LogShip3D sb={sb} unitId={unitId} userId={user.id} role={profile.role} canAccessClassV={canAccessClassV} modes={["putar-ulang","latihan"]}/>}/>}
 {logTab==="arsip"&&<DailyWatchArchive supabase={sb} unitId={unitId} userId={user.id} role={profile.role} viewer={isViewer} title="Arsip Logbook"/>}
 </>}

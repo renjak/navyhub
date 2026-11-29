@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import dynamic from "next/dynamic";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { NavControls, fixState, useNav } from "./NavRuntime";
-import { depLabel, todayWib } from "./displayId";
+import { depLabel, latLonDm, todayWib } from "./displayId";
 import { STOCK_GROUPS, groupOf, groupsForClasses, type StockGroup } from "./stockGroups";
 import { IS_WEB_DEMO } from "./demo/mode";
 import NavMapButton from "./NavMap";
@@ -61,10 +61,6 @@ function groupAccess(g: StockGroup, manager: boolean, classV: boolean, allowed: 
   return ok ? "open" : "locked";
 }
 
-function dm(v: number, pos: string, neg: string) {
-  const a = Math.abs(v), d = Math.floor(a), m = (a - d) * 60;
-  return `${d}°${m.toFixed(3).padStart(6, "0")}′ ${v < 0 ? neg : pos}`;
-}
 const num = (v: any) => (v === null || v === undefined || v === "" || !Number.isFinite(Number(v)) ? null : Number(v));
 const fmtInt = (v: number | null) => (v === null ? "—" : v.toLocaleString("id-ID"));
 
@@ -94,10 +90,15 @@ export default function DashboardHome({ supabase: sb, unitId, userId, role, gree
   const [counts, setCounts] = useState<Record<string, number | null>>({});
   const [phst, setPhst] = useState<Row | null | undefined>(undefined);
   const manager = role === "admin" || role === "commander";
+  /* Tanggal WIB berjalan: hitungan "Hari ini" dan PHST dimuat ulang saat lewat tengah malam WIB walau Dasbor tetap terbuka. */
+  const [today, setToday] = useState(() => todayWib());
+  useEffect(() => {
+    const t = window.setInterval(() => setToday(todayWib()), 60_000);
+    return () => window.clearInterval(t);
+  }, []);
 
   useEffect(() => {
     let live = true;
-    const today = todayWib();
     const head = (t: string) => sb.from(t).select("*", { count: "exact", head: true }).eq("unit_id", unitId);
     (async () => {
       const [gc, inv, per, prof, mov, chk, faults, watch, order, logs, runs] = await Promise.all([
@@ -121,7 +122,7 @@ export default function DashboardHome({ supabase: sb, unitId, userId, role, gree
       setPhst(order.error ? undefined : order.data || null);
     })();
     return () => { live = false; };
-  }, [sb, unitId, canAccessClassV]);
+  }, [sb, unitId, canAccessClassV, today]);
 
   /* stok per kelompok (bukan per kelas) */
   const byGroup = useMemo(() => {
@@ -133,7 +134,8 @@ export default function DashboardHome({ supabase: sb, unitId, userId, role, gree
     const rows = STOCK_GROUPS.map(g => ({ g, access: groupAccess(g, manager, canAccessClassV, allowedClasses) }))
       .filter(x => x.access !== "hidden")
       .map(x => ({ id: x.g.id as string, label: x.g.label, n: byGroup[x.g.id] || 0, locked: x.access === "locked" }));
-    if (byGroup[UNGROUPED]) rows.push({ id: UNGROUPED, label: "Belum dikelompokkan", n: byGroup[UNGROUPED], locked: false });
+    /* Sama dengan StockWorkspace: barang tanpa kelompok hanya terlihat oleh Admin/Komandan. */
+    if (manager && byGroup[UNGROUPED]) rows.push({ id: UNGROUPED, label: "Belum dikelompokkan", n: byGroup[UNGROUPED], locked: false });
     return rows;
   }, [byGroup, manager, canAccessClassV, allowedClasses]);
   const ammoShown = groupRows.some(r => r.id === "amunisi");
@@ -217,7 +219,7 @@ export default function DashboardHome({ supabase: sb, unitId, userId, role, gree
             <span className={"dg-pill dg-pill-" + gs.key}><i />{gpsErr ? "Tidak dapat dimuat" : gs.label}</span>
           </div>
           <div className="dg-grid2">
-            <div className="dg-well dg-span2"><span>{sim ? "Posisi simulasi (DEMO)" : "Posisi"}{gps && !sim ? " · " + timeWib(gps.position_at) : ""}</span><b className="dg-mono">{gps ? `${dm(gps.latitude, "U", "S")}  ${dm(gps.longitude, "T", "B")}` : "—"}</b></div>
+            <div className="dg-well dg-span2"><span>{sim ? "Posisi simulasi (DEMO)" : "Posisi"}{gps && !sim ? " · " + timeWib(gps.position_at) : ""}</span><b className="dg-mono">{gps ? `${latLonDm(gps.latitude, "U", "S")}  ${latLonDm(gps.longitude, "T", "B")}` : "—"}</b></div>
             <div className="dg-well"><span>SOG</span><b>{gps?.speed_knots != null ? gps.speed_knots.toLocaleString("id-ID", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + " kn" : "—"}</b></div>
             <div className="dg-well"><span>COG</span><b>{gps?.course_degrees != null ? String(Math.round(gps.course_degrees)).padStart(3, "0") + "°" : "—"}</b></div>
             <div className="dg-well dg-span2"><span>{sim ? "Haluan · gyro DEMO" : "Haluan"}</span><b>{sim && sim.heading_demo != null ? String(Math.round(sim.heading_demo)).padStart(3, "0") + "°" : "—"}</b></div>
@@ -247,7 +249,7 @@ export default function DashboardHome({ supabase: sb, unitId, userId, role, gree
               const body = <>
                 <div className="dg-gauge-wrap"><Gauge pct={t.pct} tone={t.tone} label={`${t.label}, ${t.pct === null ? "belum ada pembacaan" : t.pct + " persen"}`} /><b>{t.pct === null ? "—" : t.pct + "%"}</b></div>
                 <div className="dg-tank-name">{t.label}</div>
-                <small>{t.stock !== null && t.it ? fmtInt(t.stock) + " L · " : ""}kapasitas {t.cap ? fmtInt(t.cap) + " L" : "—"}</small>
+                <small>{t.stock !== null && t.it ? fmtInt(t.stock) + "\u00a0L · " : ""}kapasitas {t.cap ? fmtInt(t.cap) + "\u00a0L" : "—"}</small>
               </>;
               return editable
                 ? <button type="button" key={t.cat} className="dg-tank dg-tank-edit" onClick={() => onEditSupply(t.it!)} title="Perbarui hasil sounding" aria-label={`Perbarui hasil sounding ${t.label}`}>{body}</button>

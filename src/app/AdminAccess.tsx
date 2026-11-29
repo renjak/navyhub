@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Portal from "./Portal";
 import "./styles/stock.css";
-import { depLabel } from "./displayId";
+import { depLabel, friendlyError } from "./displayId";
 import { ACCESS_CHIPS, STOCK_GROUPS } from "./stockGroups";
 
 /* Administrasi · akun dan akses (hanya Admin).
@@ -47,6 +47,34 @@ function Switch({ label, checked, onChange, disabled, hint }: { label: string; c
     <span><b>{label}</b>{hint && <small>{hint}</small>}</span><i aria-hidden="true" /></button>;
 }
 
+/* Edge Function admin-invite-user / admin-manage-user: teks galatnya (sebagian berbahasa Inggris) ada di badan respons
+   non-2xx (error.context), bukan di data. Teks yang dikenal diterjemahkan; selebihnya lewat friendlyError. */
+const FN_ERR: Array<[RegExp, string]> = [
+  [/already (been )?registered|already exists|email_exists/i, "Email ini sudah terdaftar."],
+  [/only an active (unit )?admin/i, "Hanya Admin aktif satuan ini yang dapat melakukan tindakan ini."],
+  [/authentication required|invalid session/i, "Sesi berakhir. Silakan masuk kembali."],
+  [/cannot remove your own admin/i, "Akun Admin Anda sendiri tidak dapat dihapus."],
+  [/account not found in this unit/i, "Akun tidak ditemukan di satuan ini."],
+  [/admin account cannot be removed/i, "Akun Admin tidak dapat dihapus di sini."],
+  [/server auth is not configured/i, "Layanan akun di server belum dikonfigurasi."],
+  [/could not restore sign-in/i, "Akses masuk belum dapat dipulihkan."],
+  [/could not reactivate/i, "Profil belum dapat diaktifkan kembali."],
+  [/could not check account history/i, "Riwayat akun belum dapat diperiksa."],
+  [/could not block sign-in/i, "Akses masuk belum dapat diblokir."],
+  [/could not delete the account/i, "Akun belum dapat dihapus."],
+  [/rate limit|too many/i, "Terlalu banyak permintaan. Tunggu sebentar lalu coba lagi."],
+  [/invalid request|method not allowed/i, "Permintaan tidak valid."],
+];
+async function fnError(data: any, error: any): Promise<string> {
+  let text = typeof data?.error === "string" ? data.error : "";
+  const ctx = error?.context;
+  if (!text && ctx && typeof ctx.clone === "function") {
+    try { const b = await ctx.clone().json(); text = typeof b?.error === "string" ? b.error : typeof b?.message === "string" ? b.message : ""; } catch { /* badan bukan JSON */ }
+  }
+  if (text) { for (const [re, t] of FN_ERR) if (re.test(text)) return t; return friendlyError(text); }
+  return error ? friendlyError(error) : "Terjadi kesalahan yang tidak dikenal.";
+}
+
 export default function AdminAccess({ sb, meId, unitId }: { sb: any; meId: string; unitId: string }) {
   const [rows, setRows] = useState<Account[]>([]), [busy, setBusy] = useState(true), [err, setErr] = useState(""), [msg, setMsg] = useState("");
   const [q, setQ] = useState("");
@@ -57,7 +85,7 @@ export default function AdminAccess({ sb, meId, unitId }: { sb: any; meId: strin
   const load = useCallback(async () => {
     setBusy(true); setErr("");
     const { data, error } = await sb.from("profiles").select("id,full_name,rank_title,role,is_active,department_code,is_department_head,stock_classes").eq("unit_id", unitId).order("full_name");
-    if (error) setErr("Daftar akun tidak dapat dimuat: " + error.message); else setRows((data || []) as Account[]);
+    if (error) setErr("Daftar akun tidak dapat dimuat: " + friendlyError(error)); else setRows((data || []) as Account[]);
     setBusy(false);
   }, [sb, unitId]);
   useEffect(() => { void load(); }, [load]);
@@ -71,11 +99,11 @@ export default function AdminAccess({ sb, meId, unitId }: { sb: any; meId: strin
     setSaving(true); setFormErr("");
     // satu panggilan database: memeriksa pemanggil adalah Admin satuan, memvalidasi dan menulis log audit
     const { error } = await sb.rpc("admin_update_account", { p_profile_id: edit.id, p_role: draft.role, p_department_code: draft.department_code || null, p_is_department_head: draft.is_department_head, p_stock_classes: draft.stock_classes, p_is_active: draft.is_active });
-    if (error) { setSaving(false); setFormErr("Tidak tersimpan: " + error.message); return; }
+    if (error) { setSaving(false); setFormErr("Tidak tersimpan: " + friendlyError(error)); return; }
     if (!edit.is_active && draft.is_active) {
       // akun yang dihapus juga diblokir akses masuknya; buka blokir itu juga
       const r = await sb.functions.invoke("admin-manage-user", { body: { action: "restore", profile_id: edit.id } });
-      if (r.error || !r.data?.success) { setSaving(false); setFormErr("Tersimpan, tetapi akses masuk belum dapat dipulihkan: " + (r.data?.error || r.error?.message || "kesalahan tidak diketahui")); await load(); return; }
+      if (r.error || !r.data?.success) { setSaving(false); setFormErr("Tersimpan, tetapi akses masuk belum dapat dipulihkan: " + await fnError(r.data, r.error)); await load(); return; }
     }
     setSaving(false); setEdit(null); setDraft(null); setMsg("Tersimpan: " + edit.full_name); await load();
   };
@@ -86,7 +114,7 @@ export default function AdminAccess({ sb, meId, unitId }: { sb: any; meId: strin
     setSaving(true); setFormErr("");
     const { data, error } = await sb.functions.invoke("admin-manage-user", { body: { action: "delete", profile_id: edit.id } });
     setSaving(false);
-    if (error || !data?.success) { setFormErr("Tidak terhapus: " + (data?.error || error?.message || "kesalahan tidak diketahui")); return; }
+    if (error || !data?.success) { setFormErr("Tidak terhapus: " + await fnError(data, error)); return; }
     setEdit(null); setDraft(null);
     setMsg(data.result === "deleted" ? "Akun dihapus: " + edit.full_name : "Akses masuk " + edit.full_name + " dihapus. Catatannya tetap disimpan; akun menjadi nonaktif dan dapat dipulihkan.");
     await load();
@@ -99,7 +127,7 @@ export default function AdminAccess({ sb, meId, unitId }: { sb: any; meId: strin
     setSaving(true); setFormErr("");
     const { data, error } = await sb.functions.invoke("admin-invite-user", { body: { email: invite.email.trim(), full_name: invite.full_name.trim(), rank_title: invite.rank_title.trim(), role: invite.role, department_code: invite.department_code, is_department_head: false, stock_classes: invite.stock_classes, can_access_class_v: invite.stock_classes.includes("V") } });
     setSaving(false);
-    if (error || !data?.success) { setFormErr("Undangan gagal: " + (data?.error || error?.message || "kesalahan tidak diketahui")); return; }
+    if (error || !data?.success) { setFormErr("Undangan gagal: " + await fnError(data, error)); return; }
     setInvite(null); setMsg("Undangan dikirim ke " + invite.email.trim()); await load();
   };
 

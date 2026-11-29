@@ -1,6 +1,7 @@
 "use client";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { friendlyError } from "./displayId";
 
 /* App-level navigation runtime. Lives in the authenticated shell, so Admin
    Master GPS and the demo simulation keep running when the user switches
@@ -54,7 +55,7 @@ export function NavRuntimeProvider({ supabase, unitId, isAdmin, autoSim = false,
   const reload = useCallback(async () => {
     if (!unitId) return;
     const { data, error } = await supabase.from("vessel_gps_positions").select("position_at,latitude,longitude,speed_knots,course_degrees,source,accuracy_m").eq("unit_id", unitId).order("position_at", { ascending: false }).limit(1).maybeSingle();
-    if (error) { setGpsError(error.message); return; }
+    if (error) { setGpsError(friendlyError(error)); return; }
     setGpsError(""); setGps(data ? toFix(data) : null);
   }, [supabase, unitId]);
   useEffect(() => { void reload(); const t = window.setInterval(() => void reload(), 60000); return () => window.clearInterval(t); }, [reload]);
@@ -80,7 +81,7 @@ export function NavRuntimeProvider({ supabase, unitId, isAdmin, autoSim = false,
       setGps({ position_at, latitude: pos.coords.latitude, longitude: pos.coords.longitude, speed_knots: speed, course_degrees: course, source: "admin_device_gps", accuracy_m: accuracy });
       setLastSentAt(position_at); setTrackState("ACTIVE");
     } catch (e: any) {
-      setTrackState("ERROR"); setTrackError(e?.message || "Posisi perangkat gagal dikirim.");
+      setTrackState("ERROR"); setTrackError(friendlyError(e, "Posisi perangkat gagal dikirim."));
     } finally { pending.current = false; }
   }, [supabase]);
 

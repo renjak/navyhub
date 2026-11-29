@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { useNav } from "../NavRuntime";
+import { latLonDm } from "../displayId";
 
 /* Opening sequence, once per browser session after sign-in:
    a transparent globe turns to the ship's last known GPS position over the
@@ -136,14 +137,13 @@ export default function IntroSplash() {
   if (!show) return null;
   const real = !!gps && Number.isFinite(gps.latitude) && Number.isFinite(gps.longitude);
   const fallback = real && gps!.source === "demo_fallback"; // web demo: cadangan, bukan posisi kapal
-  const dm = (v: number, p: string, n: string) => { const a = Math.abs(v), d = Math.floor(a); return `${d}°${((a - d) * 60).toFixed(1)}′ ${v < 0 ? n : p}`; };
   return <div ref={overlayRef} className={"dg-intro-overlay" + (exiting ? " is-exiting" : "")} role="dialog" aria-modal="true" aria-label="Pembukaan ALNAV DMS" data-lenis-prevent>
     <canvas ref={canvasRef} className="dg-intro-globe" aria-hidden="true" />
     <div className="dg-intro-center">
       <img className="dg-intro-ship" src="/images/kri-alamang-644-side.png" alt="Siluet KRI ALAMANG-644" />
       <div className="dg-intro-text">
         <b className="dg-h">KRI ALAMANG-644</b>
-        <span>{real ? `${fallback ? "Posisi demo (cadangan), bukan posisi kapal" : "Posisi terakhir kapal"} · ${dm(gps!.latitude, "U", "S")} ${dm(gps!.longitude, "T", "B")}` : "Kepulauan Indonesia · belum ada posisi kapal"}</span>
+        <span>{real ? `${fallback ? "Posisi demo (cadangan), bukan posisi kapal" : "Posisi terakhir kapal"} · ${latLonDm(gps!.latitude, "U", "S")} ${latLonDm(gps!.longitude, "T", "B")}` : "Kepulauan Indonesia · belum ada posisi kapal"}</span>
       </div>
     </div>
     <img className="dg-intro-logo" src="/branding/alnav-dms-logo.jpg" alt="ALNAV DMS" />

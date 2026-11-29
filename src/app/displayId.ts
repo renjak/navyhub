@@ -115,5 +115,47 @@ export function dateId(v: unknown, opts: Intl.DateTimeFormatOptions = { day: "nu
 }
 export const timeId = (v: unknown) => dateId(v, { hour: "2-digit", minute: "2-digit", hour12: false });
 export const dateTimeId = (v: unknown) => dateId(v, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hour12: false });
+/** Lintang/bujur derajat-menit dengan koma desimal id-ID, lebar menit tetap: "6°06,206′ S".
+    Menit dibulatkan `dp` digit (60′ dibawa ke derajat); spasi tak terputus menjaga arah tetap bersama angkanya. */
+export function latLonDm(v: unknown, pos: string, neg: string, dp = 3): string {
+  const x = v === null || v === undefined || v === "" ? NaN : Number(v);
+  if (!Number.isFinite(x)) return "—";
+  const a = Math.abs(x), f = 10 ** dp;
+  let d = Math.floor(a), m = Math.round((a - d) * 60 * f) / f;
+  if (m >= 60) { d += 1; m = 0; }
+  const mm = m.toFixed(dp).padStart(dp > 0 ? dp + 3 : 2, "0").replace(".", ",");
+  return `${d}°${mm}′\u00a0${x < 0 ? neg : pos}`;
+}
+/* Pesan galat untuk layar. Pesan dari trigger/RPC database (P0001) dan dari kode aplikasi sudah berbahasa
+   Indonesia dan ditampilkan apa adanya; galat jaringan browser ("Failed to fetch"), PostgREST/Postgres
+   (RLS, unique, FK, CHECK) dan pustaka (pdf.js, Edge Function) yang berbahasa Inggris diganti teks Indonesia. */
+const NET_ERR = /failed to fetch|networkerror|network ?error|load failed|network request failed|fetch failed|failed to send a request|internet connection appears to be offline|err_internet_disconnected|err_network/i;
+const ID_WORDS = /\b(tidak|gagal|belum|sudah|yang|untuk|dengan|harus|silakan|coba|periksa|kesalahan|ditolak|melebihi|batas|hanya|akun|sesi|tersedia|ditemukan|diizinkan|dapat|terkunci|ceklis|kapasitas|saldo|transaksi|jumlah|barang|aset|kondisi|tanggal|wajib|dokumen|berkas|terlalu|permintaan|koneksi|data demo|isian)\b/i;
+const EN_WORDS = /\b(the|is|are|was|were|been|not|of|for|to|with|without|from|by|and|or|cannot|could|unable|failed|failure|invalid|error|unexpected|violates|denied|request|function|column|relation|value|exist|exists|does|found|missing|already|must|only|row|table|key|duplicate|unknown|returned|internal|network|permission|policy|constraint|syntax|undefined|object|property|reading)\b/i;
+export const NET_ERROR_TEXT = "Koneksi ke server gagal. Periksa jaringan lalu coba lagi.";
+export function friendlyError(e: unknown, fallback = "Terjadi kesalahan yang tidak dikenal."): string {
+  if (e === null || e === undefined || e === "") return fallback;
+  const o = (typeof e === "object" ? e : {}) as { code?: unknown; message?: unknown; name?: unknown; status?: unknown; error?: unknown };
+  const code = String(o.code ?? "").trim();
+  const m = String(typeof e === "string" ? e : o.message ?? (typeof o.error === "string" ? o.error : "")).trim();
+  const name = String(o.name ?? "");
+  if (code === "P0001" && m) return m;
+  if (NET_ERR.test(m) || name === "FunctionsFetchError") return NET_ERROR_TEXT;
+  if (name === "AbortError" || name === "TimeoutError" || code === "57014" || /\btimed? ?out\b|\btimeout\b/i.test(m)) return "Server tidak merespons tepat waktu. Coba lagi.";
+  if (m && ID_WORDS.test(m)) return m;
+  if (code === "42501" || /row-level security|permission denied|insufficient privilege|not allowed|forbidden/i.test(m)) return "Akun ini tidak memiliki izin untuk tindakan ini.";
+  if (code === "PGRST301" || code === "PGRST303" || /\bjwt\b|refresh token|not authenticated|auth session missing|invalid claim/i.test(m)) return "Sesi berakhir. Silakan masuk kembali.";
+  if (code === "23505" || /duplicate key/i.test(m)) return "Data yang sama sudah tersimpan.";
+  if (code === "23503" || /foreign key/i.test(m)) return "Data rujukan tidak ditemukan atau masih dipakai data lain.";
+  if (code === "23514" || /check constraint/i.test(m)) return "Nilai ditolak aturan database. Periksa kembali isian.";
+  if (code === "23502" || /null value in column/i.test(m)) return "Ada isian wajib yang masih kosong.";
+  if (code === "22P02" || code === "22007" || code === "22008" || code === "22003" || /invalid input syntax|out of range/i.test(m)) return "Format atau nilai isian tidak valid.";
+  if (code === "PGRST205" || code === "42P01" || code === "PGRST202" || code === "42883" || /could not find the (table|function)/i.test(m)) return "Fitur ini belum aktif di database ini.";
+  if (code === "PGRST116") return "Data tidak ditemukan.";
+  if (o.status === 429 || /rate limit|too many requests/i.test(m)) return "Terlalu banyak permintaan. Tunggu sebentar lalu coba lagi.";
+  if (name === "FunctionsHttpError" || name === "FunctionsRelayError" || /edge function/i.test(m)) return "Layanan server menolak permintaan. Coba lagi atau hubungi Admin.";
+  if (m && !EN_WORDS.test(m)) return m;
+  return fallback + (code ? ` (kode ${code})` : "");
+}
 /** Tanggal hari ini (WIB) sebagai kunci YYYY-MM-DD. */
 export const todayWib = (offsetDays = 0) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta" }).format(new Date(Date.now() + offsetDays * 864e5));

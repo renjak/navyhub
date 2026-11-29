@@ -93,7 +93,7 @@ export const PARTS: Part[] = [
   P("rl2", "Peluncur roket 2", "senjata", [6.25, 0, 4.6], "SEWACO", "Geladak utama buritan"),
   P("rhib", "Sekoci RHIB", "geladak", [2.1, 0, 4.1], "PLATFORM", "Geladak utama buritan"),
   P("crane", "Derek sekoci", "geladak", [1.5, 1.6, 5.4], "PLATFORM", "Geladak utama buritan"),
-  P("windlass", "Jangkar & windlass", "geladak", [38.9, 0, 4.3], "PLATFORM", "Geladak haluan")
+  P("windlass", "Jangkar & mesin jangkar", "geladak", [38.9, 0, 4.3], "PLATFORM", "Geladak haluan")
 ];
 export const PART: Record<string, Part> = Object.fromEntries(PARTS.map(p => [p.id, p]));
 export const assetCode = (p: Part) => "3D-" + p.id.toUpperCase();

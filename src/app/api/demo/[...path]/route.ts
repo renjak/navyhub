@@ -78,6 +78,8 @@ type Target =
   | { kind: "fn"; name: FnName };
 
 const LETTER: Record<string, string> = { GET: "G", HEAD: "H", POST: "P", PATCH: "U" };
+/** Hanya kunci milik daftar itu sendiri (bukan "__proto__", "constructor", "toString", … dari Object.prototype). */
+const own = <T,>(map: Record<string, T>, key: string): T | undefined => (Object.prototype.hasOwnProperty.call(map, key) ? map[key] : undefined);
 
 /* ---------- jawaban ---------- */
 type Json = Record<string, unknown> | unknown[] | string | number | boolean | null;
@@ -340,11 +342,11 @@ async function emulateFunction(cfg: Cfg, name: FnName, body: unknown): Promise<R
 function parseTarget(path: string[]): Target | { notFound: string } {
   if (path.length === 1 && path[0] === "health") return { kind: "health" };
   if (path.length === 3 && path[0] === "rest" && path[1] === "v1") {
-    const spec = TABLES[path[2]];
+    const spec = own(TABLES, path[2]);
     return spec ? { kind: "table", name: path[2], spec } : { notFound: "PGRST205" };
   }
   if (path.length === 4 && path[0] === "rest" && path[1] === "v1" && path[2] === "rpc") {
-    const spec = RPCS[path[3]];
+    const spec = own(RPCS, path[3]);
     return spec ? { kind: "rpc", name: path[3], spec } : { notFound: "PGRST202" };
   }
   if (path.length === 3 && path[0] === "functions" && path[1] === "v1" && (FUNCTIONS as readonly string[]).includes(path[2])) return { kind: "fn", name: path[2] as FnName };
@@ -354,7 +356,7 @@ function parseTarget(path: string[]): Target | { notFound: string } {
 async function handle(req: NextRequest, path: string[] | undefined): Promise<Response> {
   const method = req.method.toUpperCase();
   if (method === "DELETE") return fail(405, "Hapus data tidak tersedia di demo.", "ALNAV405", { allow: ALLOW });
-  if (!LETTER[method]) return fail(405, "Metode tidak tersedia di demo.", "ALNAV405", { allow: ALLOW });
+  if (!own(LETTER, method)) return fail(405, "Metode tidak tersedia di demo.", "ALNAV405", { allow: ALLOW });
 
   const t = parseTarget(path || []);
   if ("notFound" in t) return fail(404, t.notFound === "PGRST202" ? "Fungsi tidak tersedia di demo." : "Sumber data tidak tersedia di demo.", t.notFound);
@@ -435,9 +437,17 @@ async function handle(req: NextRequest, path: string[] | undefined): Promise<Res
   return forward(cfg, method, upstreamPath, q.params, headers, payload, write);
 }
 
+/** Galat tak terduga → 500 JSON singkat (tanpa stack trace di jawaban maupun log). */
+async function safeHandle(req: NextRequest, ctx: Ctx): Promise<Response> {
+  try { return await handle(req, (await ctx.params).path); }
+  catch (e) {
+    console.error(`demo proxy: kesalahan tak terduga (${e instanceof Error ? e.name : typeof e}).`);
+    return fail(500, "Terjadi kesalahan pada proxy demo.");
+  }
+}
 type Ctx = { params: Promise<{ path: string[] }> };
-export async function GET(req: NextRequest, ctx: Ctx) { return handle(req, (await ctx.params).path); }
-export async function HEAD(req: NextRequest, ctx: Ctx) { return handle(req, (await ctx.params).path); }
-export async function POST(req: NextRequest, ctx: Ctx) { return handle(req, (await ctx.params).path); }
-export async function PATCH(req: NextRequest, ctx: Ctx) { return handle(req, (await ctx.params).path); }
-export async function DELETE(req: NextRequest, ctx: Ctx) { return handle(req, (await ctx.params).path); }
+export async function GET(req: NextRequest, ctx: Ctx) { return safeHandle(req, ctx); }
+export async function HEAD(req: NextRequest, ctx: Ctx) { return safeHandle(req, ctx); }
+export async function POST(req: NextRequest, ctx: Ctx) { return safeHandle(req, ctx); }
+export async function PATCH(req: NextRequest, ctx: Ctx) { return safeHandle(req, ctx); }
+export async function DELETE(req: NextRequest, ctx: Ctx) { return safeHandle(req, ctx); }
