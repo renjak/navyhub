@@ -11,6 +11,7 @@ import MaintenanceWorkspace from "./MaintenanceWorkspace";
 import MaintenanceEditors,{newFaultDraft,newAssetDraft,updateMaintenanceStatus as updateFaultStatus} from "./MaintenanceEditors";
 import KomandanRandu,{useKomandanQueue} from "./KomandanRandu";
 import DailyWatchArchive from "./DailyWatchArchive";
+import ArchiveCenter from "./ArchiveCenter";
 import {NavRuntimeProvider,NavRunningChips,useNav} from "./NavRuntime";
 import IntroSplash from "./intro/IntroSplash";
 import DashboardHome from "./DashboardHome";
@@ -446,7 +447,7 @@ setDocName("")}} onChange={randuQueue.reload} date={darDate} onDateChange={setDa
 </>}
 </div>}
 {selected?.table && <>
-{module==="NAVYDOCS"&&<DailyWatchArchive supabase={sb} unitId={unitId} userId={user.id} role={profile.role} viewer={isViewer} title="Pusat Arsip"/>}
+{module==="NAVYDOCS"&&<ArchiveCenter supabase={sb} unitId={unitId} userId={user.id} role={profile.role} departmentCode={profile.department_code} viewer={isViewer}/>}
 {module==="NAVYSTOCK"&&<StockWorkspace rows={rows} movements={movements} busy={busy} search={search} setSearch={setSearch} canOperate={canOperate} canManage={canManage} allowedClasses={profile.stock_classes||undefined}
 canAccessClassV={canAccessClassV} departmentCode={profile.department_code} supabase={sb} canAdjustTanks={isAdmin} selectedClass={expandedStockClass} setSelectedClass={setExpandedStockClass} onReload={()=>void loadModule()} notice={notice}
 onNewMovement={itemId=>setStockEditor({mode:"movement",itemId})} onNewItem={d=>setStockEditor({mode:"item",draft:d})} onEditItem={r=>setStockEditor({mode:"edit",itemId:r.id})}
