@@ -181,8 +181,10 @@ function UploadDialog({ supabase, unitId, userId, onClose, onSaved }: {
     touched.current = true;
     const room = MAX_FILES - items.length;
     if (room <= 0) { setErr(`Maksimal ${MAX_FILES} file sekali unggah.`); return; }
-    setErr(arr.length > room ? `Maksimal ${MAX_FILES} file sekali unggah; ${arr.length - room} file tidak ditambahkan.` : "");
     const add: Pending[] = arr.slice(0, room).map(f => { const bad = preCheck(f); return { key: uuid(), file: f, title: fileStem(f.name).slice(0, 200), status: bad ? "ditolak" : "siap", error: bad || undefined }; });
+    const rejected = add.filter(i => i.status === "ditolak").length;
+    setErr([arr.length > room ? `Maksimal ${MAX_FILES} file sekali unggah; ${arr.length - room} file tidak ditambahkan.` : "",
+      rejected ? `${rejected} file ditolak; lihat keterangan pada file tersebut.` : ""].filter(Boolean).join(" "));
     setItems(cur => [...cur, ...add]);
   };
   const patch = (key: string, p: Partial<Pending>) => setItems(cur => cur.map(i => (i.key === key ? { ...i, ...p } : i)));
@@ -273,7 +275,7 @@ function UploadDialog({ supabase, unitId, userId, onClose, onSaved }: {
           <input value={i.title} maxLength={200} aria-label={`Judul untuk ${i.file.name}`} placeholder="Judul dokumen" disabled={saving || i.status === "tersimpan" || i.status === "ditolak"}
             onChange={e => { touched.current = true; patch(i.key, { title: e.target.value }); }} />
           <small className="dg-arc-up-file">{i.file.name} · {fileSizeId(i.file.size)}</small>
-          <small className={"dg-arc-up-status is-" + i.status} role={i.status === "gagal" || i.status === "ditolak" ? "alert" : undefined}>{statusText(i)}</small>
+          <small className={"dg-arc-up-status is-" + i.status}>{statusText(i)}</small>
         </div>
         {i.status !== "tersimpan" && <button type="button" className="dg-arc-x is-sm" aria-label={`Keluarkan ${i.file.name} dari daftar unggah`} disabled={saving} onClick={() => removeItem(i.key)}>×</button>}
       </li>)}
