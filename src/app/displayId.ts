@@ -159,3 +159,70 @@ export function friendlyError(e: unknown, fallback = "Terjadi kesalahan yang tid
 }
 /** Tanggal hari ini (WIB) sebagai kunci YYYY-MM-DD. */
 export const todayWib = (offsetDays = 0) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta" }).format(new Date(Date.now() + offsetDays * 864e5));
+
+/* ---------- Pusat Arsip (tabel archive_documents) ----------
+   Kode tersimpan sesuai CHECK database; hanya label tampilan yang berbahasa Indonesia. */
+export const ARCHIVE_CATEGORIES = [
+  { id: "surat_masuk", label: "Surat Masuk" },
+  { id: "surat_keluar", label: "Surat Keluar" },
+  { id: "nota_dinas", label: "Nota Dinas" },
+  { id: "surat_perintah", label: "Surat Perintah" },
+  { id: "telegram", label: "Telegram/Radiogram" },
+  { id: "laporan_kerusakan", label: "Laporan Kerusakan" },
+  { id: "surat_pengajuan", label: "Surat Pengajuan" },
+  { id: "laporan", label: "Laporan" },
+  { id: "phst_logbook", label: "PHST / Logbook" },
+  { id: "lain_lain", label: "Lain-lain" },
+] as const;
+export type ArchiveCategory = (typeof ARCHIVE_CATEGORIES)[number]["id"];
+export function archiveCategoryLabel(v: unknown): string {
+  const s = String(v ?? "").trim();
+  if (!s) return "—";
+  return ARCHIVE_CATEGORIES.find(c => c.id === s)?.label ?? s;
+}
+/** Sifat dokumen (kerahasiaan). Ditegakkan RLS: biasa = semua akun aktif satuan; terbatas = Admin, Komandan, Perwira;
+    rahasia = Admin, Komandan dan pengunggah. */
+export const ARCHIVE_CLASSIFICATIONS = [
+  { id: "biasa", label: "Biasa" },
+  { id: "terbatas", label: "Terbatas" },
+  { id: "rahasia", label: "Rahasia" },
+] as const;
+export type ArchiveClassification = (typeof ARCHIVE_CLASSIFICATIONS)[number]["id"];
+export function classificationLabel(v: unknown): string {
+  const s = String(v ?? "").trim();
+  if (!s) return "—";
+  return ARCHIVE_CLASSIFICATIONS.find(c => c.id === s)?.label ?? s;
+}
+/** Ukuran file dengan koma desimal id-ID: "820 B", "12,4 KB", "3,2 MB". */
+export function fileSizeId(bytes: unknown): string {
+  const n = bytes === null || bytes === undefined || bytes === "" ? NaN : Number(bytes);
+  if (!Number.isFinite(n) || n < 0) return "—";
+  if (n < 1024) return `${nfId(n)} B`;
+  const units = ["KB", "MB", "GB"];
+  let x = n / 1024, i = 0;
+  while (x >= 1024 && i < units.length - 1) { x /= 1024; i++; }
+  return `${nfId(x, x < 10 ? 1 : 0)} ${units[i]}`;
+}
+/** Ekstensi file (huruf kecil, tanpa titik); "" bila tidak ada. */
+export function fileExt(name: unknown): string {
+  const base = String(name ?? "").split(/[\\/]/).pop() || "";
+  const dot = base.lastIndexOf(".");
+  return dot > 0 && dot < base.length - 1 ? base.slice(dot + 1).toLowerCase() : "";
+}
+/** Nama file tanpa ekstensi (judul bawaan saat mengunggah). */
+export function fileStem(name: unknown): string {
+  const base = String(name ?? "").split(/[\\/]/).pop() || "";
+  const dot = base.lastIndexOf(".");
+  return (dot > 0 ? base.slice(0, dot) : base).trim();
+}
+/** Nama file aman untuk kunci Storage: huruf Latin tanpa diakritik, angka, titik, minus dan garis bawah;
+    karakter lain menjadi "_"; ekstensi dipertahankan; panjang maksimal `max` (bawaan 120). */
+export function safeFileName(name: unknown, max = 120): string {
+  const base = (String(name ?? "").split(/[\\/]/).pop() || "").normalize("NFKD").replace(/[̀-ͯ]/g, "");
+  const dot = base.lastIndexOf(".");
+  const clean = (s: string) => s.replace(/[^A-Za-z0-9._-]+/g, "_").replace(/[._-]{2,}/g, m => m[0]).replace(/^[._-]+|[._-]+$/g, "");
+  const ext = dot > 0 ? clean(base.slice(dot + 1)).replace(/[._-]/g, "").slice(0, 10).toLowerCase() : "";
+  const room = Math.max(1, max - (ext ? ext.length + 1 : 0));
+  const stem = clean(dot > 0 ? base.slice(0, dot) : base).slice(0, room).replace(/[._-]+$/, "") || "dokumen";
+  return ext ? `${stem}.${ext}` : stem;
+}
