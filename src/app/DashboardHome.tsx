@@ -7,6 +7,7 @@ import { depLabel, latLonDm, todayWib } from "./displayId";
 import { STOCK_GROUPS, groupOf, groupsForClasses, type StockGroup } from "./stockGroups";
 import { IS_WEB_DEMO } from "./demo/mode";
 import NavMapButton from "./NavMap";
+import { requestArchiveTab } from "./ArchiveCenter";
 import "./styles/dashboard.css";
 const VesselModel3D = dynamic(() => import("./VesselModel3D"), { ssr: false, loading: () => <div className="dg-3d-loading">Memuat model 3D…</div> });
 
@@ -101,7 +102,7 @@ export default function DashboardHome({ supabase: sb, unitId, userId, role, gree
     let live = true;
     const head = (t: string) => sb.from(t).select("*", { count: "exact", head: true }).eq("unit_id", unitId);
     (async () => {
-      const [gc, inv, per, prof, mov, chk, faults, watch, order, logs, runs] = await Promise.all([
+      const [gc, inv, per, prof, mov, chk, faults, watch, order, logs, runs, docs] = await Promise.all([
         head("vessel_gps_positions"),
         sb.from("inventory_items").select("id,category,supply_class,department_code").eq("unit_id", unitId).eq("is_active", true).limit(2000),
         sb.rpc("personnel_directory", {}, { count: "exact", head: true }),
@@ -112,13 +113,14 @@ export default function DashboardHome({ supabase: sb, unitId, userId, role, gree
         head("daily_watch_reports").neq("status", "draft").is("approved_at", null),
         sb.from("phst_daily_orders").select("duty_officer,readiness_level").eq("unit_id", unitId).eq("activity_date", today).maybeSingle(),
         head("activity_logs").eq("activity_date", today).neq("category", "PHST META"),
-        head("checklist_runs").eq("duty_date", today)
+        head("checklist_runs").eq("duty_date", today),
+        head("archive_documents") // dokumen Pusat Arsip yang terlihat oleh akun ini (RLS sifat); "—" bila tabel belum ada
       ]);
       if (!live) return;
       setGpsCount(gc.error ? null : gc.count ?? 0);
       setItems(inv.error ? null : (inv.data || []).filter((r: Row) => canAccessClassV || !isAmmo(r)));
       const c = (r: { error: any; count: number | null }) => (r.error ? null : r.count ?? 0);
-      setCounts({ personnel: c(per), accounts: c(prof), movements: c(mov), checklists: c(chk), faults: c(faults), watch: c(watch), logs: c(logs), runs: c(runs) });
+      setCounts({ personnel: c(per), accounts: c(prof), movements: c(mov), checklists: c(chk), faults: c(faults), watch: c(watch), logs: c(logs), runs: c(runs), docs: c(docs) });
       setPhst(order.error ? undefined : order.data || null);
     })();
     return () => { live = false; };
@@ -239,6 +241,7 @@ export default function DashboardHome({ supabase: sb, unitId, userId, role, gree
         <button type="button" className="dg-glass dg-card dg-kpi" onClick={() => onOpen("NAVYSTOCK")}><span>Item stok</span><b className="dg-h">{items ? fmtInt(items.length) : "—"}</b><small>{items ? `${filledGroups} kelompok terisi` : "—"}{counts.movements != null ? ` · ${fmtInt(counts.movements as number)} transaksi` : ""}</small></button>
         <button type="button" className="dg-glass dg-card dg-kpi" onClick={() => onOpen("NAVYLOG")}><span>Log aktivitas</span><b className="dg-h">{v("logs")}</b><small>Hari ini</small></button>
         <button type="button" className="dg-glass dg-card dg-kpi" onClick={() => onOpen("NAVYLOG")}><span>Ceklis</span><b className="dg-h">{v("checklists")}</b><small>templat · {v("runs")} dijalankan hari ini</small></button>
+        <button type="button" className="dg-glass dg-card dg-kpi" onClick={() => { requestArchiveTab("dokumen"); onOpen("NAVYDOCS"); }}><span>Arsip dokumen</span><b className="dg-h">{v("docs")}</b><small>surat, laporan &amp; file kapal</small></button>
       </section>
 
       <section className="dg-row">
@@ -289,7 +292,7 @@ export default function DashboardHome({ supabase: sb, unitId, userId, role, gree
         <article className="dg-glass dg-card dg-wide">
           <h2 className="dg-h dg-card-title">Perlu tindakan</h2>
           <div className="dg-grid2">
-            <button type="button" className="dg-well dg-action" onClick={() => onOpen("NAVYDOCS")}><b className="dg-h">{v("watch")}</b><span>laporan jaga menunggu verifikasi</span></button>
+            <button type="button" className="dg-well dg-action" onClick={() => { requestArchiveTab("jaga"); onOpen("NAVYDOCS"); }}><b className="dg-h">{v("watch")}</b><span>laporan jaga menunggu verifikasi</span></button>
             <button type="button" className="dg-well dg-action" onClick={() => onOpen("NAVYMAINT")}><b className="dg-h">{v("faults")}</b><span>kerusakan terbuka</span></button>
             <button type="button" className="dg-well dg-action" onClick={() => onOpen("NAVYLOG")}><b className="dg-h">{v("runs")}</b><span>ceklis dijalankan hari ini</span></button>
             <button type="button" className="dg-well dg-action" onClick={() => onOpen("NAVYLOG")}><b className="dg-h">{phst === undefined ? "—" : phst ? "Ada" : "—"}</b><span>PHST hari ini{phst?.duty_officer ? ` · Pa Jaga ${phst.duty_officer}` : ""}</span></button>
