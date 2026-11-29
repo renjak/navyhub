@@ -1,0 +1,419 @@
+/* ALNAV DMS — dataset demo bersama (KABUZEN). SELURUH isi fiktif dan khusus demo:
+   nama, NRP ("DEMO-…"), barang, kerusakan, PHST dan catatan jaga tidak berasal dari data asli.
+   Dipakai oleh dua sisi dengan isi yang sama:
+   1. supabase/demo/gen-seed.ts → seed.sql untuk database demo (proyek rjuldxmnfljslehxzsom), dan
+   2. mesin cadangan di browser bila proxy demo tidak tersedia.
+   Modul ini murni TypeScript (tanpa DOM/Node API) dan deterministik: id UUID tetap, tanggal
+   relatif terhadap hari ini (WIB). Setiap baris memakai nama kolom persis seperti skema produksi
+   dan lolos CHECK/trigger produksi (kategori aset SEWACO/PLATFORM, kode keperluan mutasi,
+   kondisi stok per kategori, approval_text hanya 'APPROVED'). Data posisi kapal TIDAK ada di sini:
+   posisi nyata tetap dari /api/demo-position dan simulasi tidak pernah disimpan sebagai telemetri. */
+import { STOCK_GROUPS, groupOf, type StockGroupId } from "../stockGroups";
+
+export type DemoRow = Record<string, any>;
+
+export const DEMO_UNIT_ID = "6440d3a0-0000-4000-8000-000000000644";
+export const DEMO_USER_ID = "6440d3a0-0000-4000-8000-0000000000a1";
+
+/** Urutan tabel yang aman untuk INSERT (foreign key). Semua kunci hasil buildDemoDataset. */
+export const DEMO_TABLES = [
+  "units", "departments", "profiles", "personnel", "inventory_items", "stock_movements",
+  "maintenance_assets", "maintenance_records", "phst_daily_orders", "phst_checklist_items",
+  "phst_commander_reviews", "activity_logs", "sea_watch_rotations", "daily_watch_assignments",
+  "daily_watch_reports", "checklists", "checklist_items", "checklist_runs", "checklist_responses",
+  "phst_templates", "phst_schedule_items", "phst_execution_records", "phst_verifications", "audit_logs",
+] as const;
+export type DemoTable = (typeof DEMO_TABLES)[number];
+
+/* ---------- id & waktu ---------- */
+const hex = (n: number, w: number) => n.toString(16).padStart(w, "0");
+/** UUID deterministik: 6440d3a0-<tabel>-4000-8000-<nomor>. Tabel 0 = unit & akun. */
+const uid = (table: number, n: number) => `6440d3a0-${hex(table, 4)}-4000-8000-${hex(n, 12)}`;
+const T = { personnel: 1, inventory: 2, movement: 3, asset: 4, maint: 5, order: 6, check: 7, log: 8, rotation: 9, report: 10, assignment: 11, review: 12 };
+
+const DAY = 864e5, WIB = 7 * 3600e3;
+/** Tengah malam WIB (dalam ms UTC) untuk hari yang memuat ms. */
+export const wibDayStart = (ms: number) => Math.floor((ms + WIB) / DAY) * DAY - WIB;
+/** Kunci tanggal YYYY-MM-DD (WIB). */
+export const wibDateKey = (ms: number) => new Date(ms + WIB).toISOString().slice(0, 10);
+/** Nomor hari sejak 2000-01-01 untuk kunci YYYY-MM-DD (dipakai juga oleh demo_ensure_today di SQL). */
+const dayNumber = (key: string) => Math.round((Date.parse(key + "T00:00:00Z") - Date.parse("2000-01-01T00:00:00Z")) / DAY);
+
+/* ---------- akun (Administrasi) ---------- */
+const ALL_CLASSES = ["I", "III", "IV", "V", "VIII", "IX"];
+type Account = { n: number; full_name: string; rank_title: string; role: "admin" | "commander" | "officer" | "operator" | "viewer"; department_code: string | null; is_department_head: boolean; stock_classes: string[] };
+const ACCOUNTS: Account[] = [
+  { n: 0xa1, full_name: "KABUZEN", rank_title: "", role: "admin", department_code: null, is_department_head: false, stock_classes: ALL_CLASSES },
+  { n: 0xa2, full_name: "Arif Wicaksono", rank_title: "Mayor Laut (P)", role: "commander", department_code: null, is_department_head: false, stock_classes: ALL_CLASSES },
+  { n: 0xa3, full_name: "Dimas Saputra", rank_title: "Lettu Laut (P)", role: "officer", department_code: "OPS", is_department_head: true, stock_classes: ["I", "III", "IV", "V"] },
+  { n: 0xa4, full_name: "Rizky Hidayat", rank_title: "Letda Laut (T)", role: "officer", department_code: "SIN", is_department_head: true, stock_classes: ["I", "III", "IX"] },
+  { n: 0xa5, full_name: "Yoga Prasetyo", rank_title: "Letda Laut (E)", role: "officer", department_code: "EKA", is_department_head: true, stock_classes: ["I", "IV", "IX"] },
+  { n: 0xa6, full_name: "Bagus Santoso", rank_title: "Serka Ttu", role: "operator", department_code: "LOG", is_department_head: false, stock_classes: ["I", "III", "IV", "VIII"] },
+  { n: 0xa7, full_name: "Fajar Nugroho", rank_title: "Kopda Ekl", role: "operator", department_code: "EKA", is_department_head: false, stock_classes: ["I", "IX"] },
+];
+const ACC = {
+  kabuzen: uid(0, 0xa1), arif: uid(0, 0xa2), dimas: uid(0, 0xa3), rizky: uid(0, 0xa4), yoga: uid(0, 0xa5), bagus: uid(0, 0xa6), fajar: uid(0, 0xa7),
+};
+/** "Pangkat Nama" seperti snapshot trigger Randu (btrim(rank || ' ' || name)). */
+const rankName = (rank: string | null | undefined, name: string) => `${rank || ""} ${name}`.trim();
+
+/* ---------- personel (39 awak fiktif) ---------- */
+const ROLES: [string, string, string][] = [
+  ["Mayor Laut (P)", "Komandan", "OPS"], ["Kapten Laut (P)", "Perwira Pelaksana", "OPS"], ["Lettu Laut (P)", "Kadep Operasi", "OPS"], ["Letda Laut (T)", "Kadep Mesin", "SIN"],
+  ["Letda Laut (E)", "Kadep Elektronika", "EKA"], ["Letda Laut (S)", "Kadep Logistik", "LOG"], ["Peltu Mes", "Bintara Mesin", "SIN"], ["Pelda Nav", "Bintara Navigasi", "OPS"],
+  ["Serma Ekl", "Bintara Elektronika", "EKA"], ["Serka Ttu", "Bintara Logistik", "LOG"], ["Serka Mes", "Juru Mesin", "SIN"], ["Sertu Ekl", "Juru Radar", "EKA"],
+  ["Sertu Bah", "Juru Mudi", "OPS"], ["Serda Mes", "Juru Mesin", "SIN"], ["Serda Kom", "Juru Komunikasi", "EKA"], ["Serda Ang", "Juru Tembak", "OPS"],
+  ["Kopka Mes", "Juru Motor", "SIN"], ["Kopka Bah", "Juru Bahari", "OPS"], ["Kopda Ekl", "Juru Listrik", "EKA"], ["Kopda Ttu", "Juru Masak", "LOG"],
+  ["Koptu Bah", "Juru Mudi", "OPS"], ["Koptu Mes", "Juru Mesin", "SIN"], ["Kopda Kes", "Juru Kesehatan", "LOG"], ["Klk Bah", "Juru Bahari", "OPS"],
+  ["Klk Mes", "Juru Motor", "SIN"], ["Kls Ekl", "Juru Listrik", "EKA"], ["Kld Bah", "Juru Bahari", "OPS"], ["Kld Mes", "Juru Mesin", "SIN"],
+  ["Klk Ang", "Juru Tembak", "OPS"], ["Kls Kom", "Juru Komunikasi", "EKA"], ["Kld Ttu", "Juru Masak", "LOG"], ["Kls Bah", "Juru Mudi", "OPS"],
+  ["Klk Mes", "Juru Motor", "SIN"], ["Kld Ekl", "Juru Radar", "EKA"], ["Kls Ttu", "Juru Logistik", "LOG"], ["Kld Bah", "Juru Bahari", "OPS"],
+  ["Klk Ang", "Juru Senjata", "OPS"], ["Kls Mes", "Juru Mesin", "SIN"], ["Kld Kom", "Juru Komunikasi", "EKA"]];
+/* Nama awak yang juga punya akun demo dibuat sama agar pencatat dan jaga konsisten. */
+const FIXED_NAMES: Record<number, string> = { 0: "Arif Wicaksono", 1: "Hendra Kurniawan", 2: "Dimas Saputra", 3: "Rizky Hidayat", 4: "Yoga Prasetyo", 5: "Taufik Ramadhan", 9: "Bagus Santoso", 18: "Fajar Nugroho" };
+const FIRST = ["Andi", "Budi", "Cahyo", "Dedi", "Eko", "Fikri", "Galih", "Irfan", "Joko", "Kurnia", "Lukman", "Made", "Nanda", "Oki", "Putu", "Rahmat", "Sigit", "Wahyu", "Yusuf",
+  "Zainal", "Agus", "Bayu", "Dwi", "Ferry", "Gilang", "Hari", "Ilham", "Krisna", "Rudi", "Slamet", "Teguh"];
+const LAST = ["Pratama", "Wibowo", "Setiawan", "Siregar", "Lubis", "Nugraha", "Hakim", "Permana", "Gunawan", "Susanto", "Purnomo", "Firmansyah", "Simanjuntak", "Tanjung", "Harahap", "Maulana", "Sitompul"];
+const personName = (i: number) => FIXED_NAMES[i] ?? `${FIRST[i % FIRST.length]} ${LAST[(i * 7 + 3) % LAST.length]}`;
+const nrpOf = (i: number) => `DEMO-${10400 + i * 13}`;
+const eduMilitary = (rank: string) => /Laut \(/.test(rank) ? "AAL / Sepa PK (demo)" : /^(Pel|Ser)/.test(rank) ? "Dikmaba (demo)" : "Dikmata (demo)";
+
+/* ---------- PHST: templat harian (dipakai juga oleh demo_ensure_today) ---------- */
+/** Bagian C (Umum) = ceklis Perwira Jaga, 12 butir. [jam, kegiatan] */
+export const DEMO_SECTION_C: ReadonlyArray<readonly [string, string]> = [
+  ["05:30", "Selesai waktu istirahat malam"], ["06:00", "Olahraga pagi"], ["07:00", "Apel pagi"], ["07:30", "Pemeriksaan alat teknis dan senjata"],
+  ["08:00", "Upacara penaikan bendera"], ["10:00", "Waktu istirahat minum"], ["12:00", "Istirahat siang"], ["13:30", "Apel siang"],
+  ["16:00", "Perawatan dan kebersihan kapal"], ["18:00", "Upacara penurunan bendera"], ["19:00", "Apel divisi jaga"], ["22:00", "Pembatasan lampu penerangan"],
+];
+const ORDER_META = {
+  situation: "Kapal sandar di dermaga pangkalan (demo)", readiness_level: "Tingkat III (demo)", main_task: "Binpang / Tapkonis (demo)",
+  source_file: "PHST-DEMO.docx",
+};
+/** Personel indeks → Perwira Jaga bergilir (semuanya punya akun demo). */
+const ROSTER_OFFICERS: Array<{ personnel: number; account: string }> = [
+  { personnel: 2, account: ACC.dimas }, { personnel: 3, account: ACC.rizky }, { personnel: 4, account: ACC.yoga },
+];
+const ROSTER_NCO = [10, 12, 13];        // Bintara Jaga (indeks personel)
+const ROSTER_MESSENGER = [26, 27, 35];  // Caraka (indeks personel)
+const DIVISIONS = ["A", "B", "C"];
+const ATTIRE = ["PDH + Pet", "PDL + Baret", "PDU + Pet"];
+const D_KHUSUS: Array<Record<string, string[]>> = [
+  { OPS: ["Olahraga pagi di geladak", "Latihan peran kebakaran"], SIN: ["Perawatan mesin bantu", "Pengecekan level oli mesin utama"], EKA: ["Uji fungsi radio VHF"], LOG: ["Penerimaan air tawar di dermaga"] },
+  { OPS: ["Latihan peran orang jatuh ke laut"], SIN: ["Pembersihan filter bahan bakar"], EKA: ["Pemeriksaan lampu navigasi"], LOG: ["Inventarisasi bahan kering"] },
+  { OPS: ["Pemeliharaan senjata ringan"], SIN: ["Uji jalan generator 2"], EKA: ["Kalibrasi tampilan radar navigasi"], LOG: ["Penerimaan bahan basah mingguan"] },
+];
+const F_LAIN = ["Waspada terhadap tamu yang keluar masuk kapal", "Tingkatkan kewaspadaan bahaya kebakaran"];
+
+/* ---------- stok ---------- */
+type ItemDef = {
+  code: string; name: string; group: StockGroupId; category?: string; cls?: string; dept: string; uom: string;
+  ready: number; unready?: number; capacity?: number; min: number; extra?: DemoRow;
+};
+/* Saldo AWAL (sebelum mutasi 14 hari); saldo akhir dihitung dari mutasi di bawah. */
+const ITEMS: ItemDef[] = [
+  { code: "BBM-01", name: "HSD (solar) — tangki utama", group: "bahan_bakar", category: "BBM", dept: "LOG", uom: "Liter", ready: 9800, capacity: 20000, min: 5000 },
+  { code: "BBM-SKOCI", name: "Bahan Bakar Skoci", group: "bahan_bakar", category: "Bahan Bakar Skoci", dept: "LOG", uom: "Liter", ready: 120, min: 50 },
+  { code: "BBM-03", name: "Oli mesin SAE 40", group: "bahan_bakar", dept: "SIN", uom: "Liter", ready: 460, min: 100 },
+  { code: "BBM-04", name: "Oli hidrolik mesin kemudi", group: "bahan_bakar", dept: "SIN", uom: "Liter", ready: 60, min: 20 },
+  { code: "AT-01", name: "Air tawar — tangki utama", group: "air_tawar", category: "Air Tawar", dept: "LOG", uom: "Liter", ready: 2220, capacity: 8000, min: 2000 },
+  { code: "AT-02", name: "Air minum galon cadangan", group: "air_tawar", dept: "LOG", uom: "Galon", ready: 24, min: 10 },
+  { code: "BB-01", name: "Daging sapi beku", group: "bahan_basah", dept: "LOG", uom: "Kg", ready: 15, min: 20 },
+  { code: "BB-02", name: "Ayam potong beku", group: "bahan_basah", dept: "LOG", uom: "Kg", ready: 30, min: 15 },
+  { code: "BB-03", name: "Ikan segar", group: "bahan_basah", dept: "LOG", uom: "Kg", ready: 20, min: 10 },
+  { code: "BB-04", name: "Sayur mayur", group: "bahan_basah", dept: "LOG", uom: "Kg", ready: 12, min: 15 },
+  { code: "BB-05", name: "Telur ayam", group: "bahan_basah", dept: "LOG", uom: "Butir", ready: 90, min: 120 },
+  { code: "BB-06", name: "Buah-buahan", group: "bahan_basah", dept: "LOG", uom: "Kg", ready: 18, min: 10 },
+  { code: "BK-01", name: "Beras", group: "bahan_kering", dept: "LOG", uom: "Kg", ready: 420, min: 200 },
+  { code: "BK-02", name: "Gula pasir", group: "bahan_kering", dept: "LOG", uom: "Kg", ready: 80, min: 25 },
+  { code: "BK-03", name: "Minyak goreng", group: "bahan_kering", dept: "LOG", uom: "Liter", ready: 36, min: 12 },
+  { code: "BK-04", name: "Mi instan", group: "bahan_kering", dept: "LOG", uom: "Dus", ready: 40, min: 10 },
+  { code: "BK-05", name: "Air mineral kemasan", group: "bahan_kering", dept: "LOG", uom: "Dus", ready: 96, min: 30 },
+  { code: "BK-06", name: "Lauk kaleng", group: "bahan_kering", dept: "LOG", uom: "Kaleng", ready: 210, min: 60 },
+  { code: "BK-07", name: "Kopi bubuk", group: "bahan_kering", dept: "LOG", uom: "Kg", ready: 12, min: 4 },
+  { code: "AMU-01", name: "Munisi 30 MM latihan (demo)", group: "amunisi", dept: "OPS", uom: "Butir", ready: 660, unready: 20, min: 200,
+    extra: { caliber: "30", caliber_unit: "mm", ammo_type: "Latihan (demo)", lot_no: "DEMO-LOT-3001", manufacture_year: 2022 } },
+  { code: "AMU-02", name: "Munisi 12,7 mm latihan (demo)", group: "amunisi", dept: "OPS", uom: "Butir", ready: 2600, min: 800,
+    extra: { caliber: "12,7", caliber_unit: "mm", ammo_type: "Latihan (demo)", lot_no: "DEMO-LOT-1271", manufacture_year: 2021 } },
+  { code: "AMU-03", name: "Suar isyarat (demo)", group: "amunisi", dept: "OPS", uom: "Buah", ready: 24, min: 12,
+    extra: { ammo_type: "Isyarat (demo)", lot_no: "DEMO-LOT-SR01", manufacture_year: 2023 } },
+  { code: "MED-01", name: "Kotak P3K", group: "medis", dept: "LOG", uom: "Unit", ready: 4, min: 2 },
+  { code: "MED-02", name: "Obat luka & perban", group: "medis", dept: "LOG", uom: "Paket", ready: 34, min: 10 },
+  { code: "MED-03", name: "Tandu lipat", group: "medis", dept: "LOG", uom: "Unit", ready: 2, min: 1 },
+  { code: "MED-04", name: "Cairan infus", group: "medis", dept: "LOG", uom: "Botol", ready: 12, min: 6 },
+  { code: "SC-01", name: "Filter oli mesin utama", group: "suku_cadang", dept: "SIN", uom: "Unit", ready: 2, unready: 1, min: 4 },
+  { code: "SC-02", name: "Impeller pompa pendingin", group: "suku_cadang", dept: "SIN", uom: "Unit", ready: 3, min: 2 },
+  { code: "SC-03", name: "Lampu navigasi LED", group: "suku_cadang", dept: "EKA", uom: "Unit", ready: 8, unready: 1, min: 4 },
+  { code: "SC-04", name: "Sekering (fuse) 10 A", group: "suku_cadang", dept: "EKA", uom: "Buah", ready: 56, min: 20 },
+  /* Barang lama kelas IV: tetap kelas IV, tampil di kelompok Suku Cadang. */
+  { code: "IV-01", name: "APAR CO2 5 kg", group: "suku_cadang", category: "Peralatan Pengendalian Kerusakan", cls: "IV", dept: "OPS", uom: "Unit", ready: 14, min: 10 },
+];
+
+type MovDef = { d: number; t: string; item: string; type: "inbound" | "outbound"; qty: number; cond?: "ready" | "unready"; purpose: string | null; by: string; ref: string; notes: string };
+/* ±2 pekan mutasi oleh beberapa operator (kronologis). Tangki utama: kondisi not_applicable. */
+const MOVES: MovDef[] = [
+  { d: -13, t: "08:30", item: "BBM-01", type: "inbound", qty: 6000, purpose: "PENERIMAAN", by: ACC.bagus, ref: "DEMO/BBM/001", notes: "Pengisian HSD dari mobil tangki di dermaga (demo)" },
+  { d: -13, t: "10:00", item: "AT-01", type: "inbound", qty: 3000, purpose: "PENERIMAAN", by: ACC.bagus, ref: "DEMO/AT/001", notes: "Pengisian air tawar dari darat (demo)" },
+  { d: -12, t: "09:00", item: "BK-01", type: "inbound", qty: 300, purpose: "PENERIMAAN", by: ACC.bagus, ref: "DEMO/LOG/014", notes: "Penerimaan beras dari gudang pangkalan (demo)" },
+  { d: -11, t: "07:45", item: "BBM-01", type: "outbound", qty: 1800, purpose: "OPS", by: ACC.bagus, ref: "DEMO/BBM/002", notes: "Pemakaian mesin utama saat patroli (demo)" },
+  { d: -10, t: "10:30", item: "AMU-01", type: "outbound", qty: 60, purpose: "LAT", by: ACC.dimas, ref: "DEMO/AMU/007", notes: "Latihan penembakan Meriam 30 MM (demo)" },
+  { d: -10, t: "18:00", item: "AT-01", type: "outbound", qty: 1200, purpose: null, by: ACC.bagus, ref: "DEMO/AT/002", notes: "Pemakaian harian kapal (demo)" },
+  { d: -9, t: "09:15", item: "SC-01", type: "inbound", qty: 6, purpose: "PENERIMAAN", by: ACC.rizky, ref: "DEMO/SC/003", notes: "Penerimaan filter oli dari gudang pangkalan (demo)" },
+  { d: -8, t: "08:00", item: "BB-01", type: "inbound", qty: 40, purpose: "PENERIMAAN", by: ACC.bagus, ref: "DEMO/LOG/015", notes: "Penerimaan bahan basah mingguan (demo)" },
+  { d: -8, t: "14:20", item: "SC-03", type: "outbound", qty: 2, purpose: null, by: ACC.yoga, ref: "DEMO/SC/004", notes: "Penggantian lampu navigasi di tiang utama (demo)" },
+  { d: -7, t: "13:00", item: "BBM-03", type: "outbound", qty: 40, purpose: "OPS", by: ACC.rizky, ref: "DEMO/BBM/003", notes: "Penggantian oli mesin utama 2 (demo)" },
+  { d: -6, t: "08:10", item: "BB-05", type: "inbound", qty: 300, purpose: "PENERIMAAN", by: ACC.bagus, ref: "DEMO/LOG/016", notes: "Penerimaan telur ayam (demo)" },
+  { d: -6, t: "11:00", item: "MED-02", type: "outbound", qty: 4, purpose: null, by: ACC.bagus, ref: "DEMO/MED/002", notes: "Pemakaian di ruang kesehatan (demo)" },
+  { d: -5, t: "07:30", item: "BBM-01", type: "outbound", qty: 2200, purpose: "OPS", by: ACC.bagus, ref: "DEMO/BBM/004", notes: "Pemakaian mesin utama dan generator (demo)" },
+  { d: -4, t: "09:40", item: "BBM-SKOCI", type: "inbound", qty: 100, purpose: "PENERIMAAN", by: ACC.bagus, ref: "DEMO/BBM/005", notes: "Pengisian bahan bakar skoci (demo)" },
+  { d: -4, t: "15:10", item: "SC-04", type: "outbound", qty: 6, purpose: null, by: ACC.fajar, ref: "DEMO/SC/005", notes: "Penggantian sekering panel listrik (demo)" },
+  { d: -3, t: "10:00", item: "AMU-02", type: "outbound", qty: 200, purpose: "LAT", by: ACC.dimas, ref: "DEMO/AMU/008", notes: "Latihan penembakan senapan mesin (demo)" },
+  { d: -3, t: "16:00", item: "AT-01", type: "inbound", qty: 2500, purpose: "PENERIMAAN", by: ACC.bagus, ref: "DEMO/AT/003", notes: "Pengisian air tawar dari darat (demo)" },
+  { d: -2, t: "11:30", item: "BK-01", type: "outbound", qty: 60, purpose: null, by: ACC.bagus, ref: "DEMO/LOG/017", notes: "Pemakaian dapur (demo)" },
+  { d: -2, t: "14:00", item: "BBM-SKOCI", type: "outbound", qty: 40, purpose: "LAT", by: ACC.bagus, ref: "DEMO/BBM/006", notes: "Latihan peran sekoci (demo)" },
+  { d: -1, t: "08:30", item: "BB-04", type: "inbound", qty: 40, purpose: "PENERIMAAN", by: ACC.bagus, ref: "DEMO/LOG/018", notes: "Penerimaan sayur mayur (demo)" },
+  { d: -1, t: "09:00", item: "BBM-01", type: "inbound", qty: 1050, purpose: "PENYESUAIAN", by: ACC.kabuzen, ref: "DEMO/BBM/007", notes: "Penyesuaian saldo hasil sounding tangki (demo)" },
+  { d: 0, t: "07:15", item: "AT-01", type: "outbound", qty: 900, purpose: null, by: ACC.bagus, ref: "DEMO/AT/004", notes: "Pemakaian harian kapal (demo)" },
+  { d: 0, t: "07:40", item: "BB-01", type: "outbound", qty: 8, purpose: null, by: ACC.bagus, ref: "DEMO/LOG/019", notes: "Pemakaian dapur (demo)" },
+];
+
+/* ---------- aset Kondisi Teknis: bagian model 3D (kode 3D-<ID BAGIAN>) + aset lain ---------- */
+/* id bagian harus sama dengan PARTS di src/app/vessel3d/data.ts (diperiksa oleh gen-seed.ts). */
+export const DEMO_3D_PARTS: ReadonlyArray<readonly [string, string, "SEWACO" | "PLATFORM", string, string]> = [
+  ["gps", "Antena GPS", "SEWACO", "Tiang utama", "EKA"],
+  ["radar", "Radar navigasi", "SEWACO", "Atap anjungan", "EKA"],
+  ["radar2", "Radar kedua", "SEWACO", "Atap anjungan", "EKA"],
+  ["eo", "Sensor penjejak", "SEWACO", "Tiang utama, platform 1", "EKA"],
+  ["lamp", "Lampu sorot", "SEWACO", "Atap anjungan", "EKA"],
+  ["satcom", "SATCOM", "SEWACO", "Geladak atas belakang", "EKA"],
+  ["radio", "Perangkat radio", "SEWACO", "Ruang radio", "EKA"],
+  ["m1", "Mesin utama 1 (kiri)", "PLATFORM", "Ruang mesin", "SIN"],
+  ["m2", "Mesin utama 2 (tengah)", "PLATFORM", "Ruang mesin", "SIN"],
+  ["m3", "Mesin utama 3 (kanan)", "PLATFORM", "Ruang mesin", "SIN"],
+  ["p1", "Baling-baling kiri", "PLATFORM", "Buritan, bawah air", "SIN"],
+  ["p2", "Baling-baling tengah", "PLATFORM", "Buritan, bawah air", "SIN"],
+  ["p3", "Baling-baling kanan", "PLATFORM", "Buritan, bawah air", "SIN"],
+  ["kemudi", "Mesin kemudi", "PLATFORM", "Ceruk buritan", "SIN"],
+  ["gun", "Meriam 30 MM", "SEWACO", "Geladak haluan", "OPS"],
+  ["mgP", "Senapan mesin kiri", "SEWACO", "Geladak atas belakang", "OPS"],
+  ["mgS", "Senapan mesin kanan", "SEWACO", "Geladak atas belakang", "OPS"],
+  ["rl1", "Peluncur roket 1", "SEWACO", "Geladak utama belakang", "OPS"],
+  ["rl2", "Peluncur roket 2", "SEWACO", "Geladak utama belakang", "OPS"],
+  ["rhib", "RHIB", "PLATFORM", "Geladak utama belakang", "OPS"],
+  ["crane", "Derek sekoci", "PLATFORM", "Geladak utama belakang", "OPS"],
+  ["windlass", "Jangkar & mesin jangkar", "PLATFORM", "Geladak haluan", "OPS"],
+];
+const OTHER_ASSETS: Array<[string, string, "SEWACO" | "PLATFORM", string, string]> = [
+  ["GEN-1", "Generator 1", "PLATFORM", "Ruang mesin", "SIN"],
+  ["GEN-2", "Generator 2", "PLATFORM", "Ruang mesin", "SIN"],
+  ["PMP-PMK", "Pompa pemadam kebakaran", "PLATFORM", "Ruang mesin", "SIN"],
+  ["AC-ANJ", "Pendingin ruangan anjungan", "PLATFORM", "Anjungan", "EKA"],
+];
+/** Kondisi tidak "Baik" harus sejalan dengan laporan kerusakan yang masih terbuka. */
+const CONDITION: Record<string, string> = { "3D-RADAR": "Rusak Ringan", "3D-M2": "Rusak Berat", "3D-GUN": "Perlu Perhatian", "3D-SATCOM": "Perlu Perhatian" };
+type FaultDef = { code: string; d: number; t: string; prio: "rendah" | "sedang" | "tinggi"; text: string; status: "reported" | "in_progress" | "completed" | "deferred"; by: string; action?: string; doneD?: number; assigned?: string };
+const PRIO_TXT = { rendah: "Prioritas rendah", sedang: "Prioritas sedang", tinggi: "Prioritas tinggi" };
+const FAULTS: FaultDef[] = [
+  { code: "3D-RADAR", d: 0, t: "06:40", prio: "sedang", text: "Tampilan berkedip pada skala 12 NM (demo)", status: "reported", by: ACC.yoga },
+  { code: "3D-M2", d: -1, t: "15:20", prio: "tinggi", text: "Getaran tidak normal pada putaran tinggi (demo)", status: "in_progress", by: ACC.rizky, assigned: ACC.rizky, action: "Pemeriksaan dudukan mesin dan kopling (demo)" },
+  { code: "3D-GUN", d: -2, t: "10:05", prio: "rendah", text: "Karat ringan pada dudukan meriam (demo)", status: "reported", by: ACC.dimas },
+  { code: "3D-SATCOM", d: -5, t: "13:45", prio: "rendah", text: "Sinyal melemah saat cuaca buruk (demo)", status: "deferred", by: ACC.yoga, action: "Menunggu suku cadang dari pangkalan (demo)" },
+  { code: "GEN-2", d: -4, t: "09:30", prio: "rendah", text: "Kebocoran kecil pada sambungan pendingin (demo)", status: "completed", by: ACC.rizky, action: "Klem selang pendingin diganti; kondisi dinyatakan Baik (demo)", doneD: -3 },
+  { code: "AC-ANJ", d: -6, t: "11:10", prio: "rendah", text: "Hembusan pendingin lemah (demo)", status: "completed", by: ACC.fajar, action: "Filter dibersihkan (demo)", doneD: -5 },
+  { code: "3D-LAMP", d: -9, t: "20:15", prio: "sedang", text: "Lampu sorot tidak menyala (demo)", status: "completed", by: ACC.yoga, action: "Bohlam diganti (demo)", doneD: -8 },
+];
+
+/* ---------- PHST: hasil ceklis per hari ---------- */
+/** Butir yang Tidak Terlaksana (hari relatif → [nomor urut, catatan]). Hari −6 memuat satu baris lama "issue". */
+const NOT_DONE: Record<number, Array<[number, string, string]>> = {
+  [-6]: [[9, "issue", "Data lama (Temuan): tali tiang bendera aus, sudah diganti (demo)"]],
+  [-5]: [[11, "not_done", "Apel divisi jaga digabung dengan apel malam (demo)"]],
+  [-3]: [[4, "not_done", "Ditunda karena hujan deras; dilaksanakan pukul 09.30 (demo)"]],
+  [-1]: [[10, "not_done", "Hujan deras; diganti apel singkat di geladak (demo)"]],
+};
+/** Randu Komandan untuk hari −6…−2 (hari −1 sengaja belum, agar notifikasi tampil). */
+const REVIEWS: Array<{ d: number; by: string; note: string | null }> = [
+  { d: -6, by: ACC.arif, note: null },
+  { d: -5, by: ACC.arif, note: "Apel divisi jaga tetap dilaksanakan terpisah dari apel malam. (demo)" },
+  { d: -4, by: ACC.kabuzen, note: null },
+  { d: -3, by: ACC.arif, note: "Pemeriksaan alat teknis wajib dijadwal ulang bila cuaca buruk, catat jam pelaksanaannya. (demo)" },
+  { d: -2, by: ACC.arif, note: null },
+];
+
+/** Templat yang juga ditulis ke tabel private.demo_* oleh gen-seed.ts untuk demo_ensure_today(). */
+export function demoTemplates() {
+  const roster = ROSTER_OFFICERS.map((o, i) => {
+    const [rank] = ROLES[o.personnel], nco = ROSTER_NCO[i], msg = ROSTER_MESSENGER[i];
+    return {
+      idx: i, personnel_id: uid(T.personnel, o.personnel + 1), officer_profile_id: o.account,
+      duty_officer: rankName(rank, personName(o.personnel)), duty_officer_nrp: nrpOf(o.personnel), duty_division: `Divisi ${DIVISIONS[i]}`,
+      duty_nco: rankName(ROLES[nco][0], personName(nco)), duty_messenger: rankName(ROLES[msg][0], personName(msg)), duty_attire: ATTIRE[i],
+      ...ORDER_META,
+    };
+  });
+  const dayLogs = (variant: number) => {
+    const dk = D_KHUSUS[((variant % D_KHUSUS.length) + D_KHUSUS.length) % D_KHUSUS.length];
+    return [
+      { category: "A. SITUASI", activity_time: null as string | null, title: "Posisi", description: ORDER_META.situation },
+      { category: "A. SITUASI", activity_time: null, title: "Tingkat kesiagaan", description: ORDER_META.readiness_level },
+      { category: "B. TUGAS POKOK", activity_time: null, title: "Tugas Pokok", description: ORDER_META.main_task },
+      ...DEMO_SECTION_C.map(([t, a]) => ({ category: "C. UMUM", activity_time: `${t}:00` as string | null, title: a, description: "" })),
+      ...(["OPS", "SIN", "EKA", "LOG"] as const).map(dep => ({ category: "D. KHUSUS", activity_time: null as string | null, title: dep, description: "Kegiatan:\n" + dk[dep].map(x => `• ${x}`).join("\n") })),
+      ...F_LAIN.map(x => ({ category: "F. LAIN-LAIN", activity_time: null as string | null, title: x, description: "" })),
+    ];
+  };
+  return { roster, sectionC: DEMO_SECTION_C.map(([t, a], i) => ({ seq: i + 1, scheduled_time: `${t}:00`, activity_text: a })), dayLogs };
+}
+
+/** Membangun seluruh dataset demo relatif terhadap nowMs (hari ini = tanggal WIB dari nowMs). */
+export function buildDemoDataset(nowMs: number): Record<string, DemoRow[]> {
+  const today0 = wibDayStart(nowMs);
+  const day = (off: number) => wibDateKey(today0 + off * DAY);
+  /** Waktu WIB pada hari relatif; tidak pernah melewati nowMs. */
+  const at = (off: number, hhmm: string, plusMin = 0) => {
+    const [h, m] = hhmm.split(":").map(Number);
+    return new Date(Math.min(today0 + off * DAY + ((h * 60 + m + plusMin) * 60000), nowMs)).toISOString();
+  };
+  const tpl = demoTemplates();
+  const rosterFor = (key: string) => tpl.roster[((dayNumber(key) % tpl.roster.length) + tpl.roster.length) % tpl.roster.length];
+
+  /* unit, departemen, akun */
+  const units: DemoRow[] = [{ id: DEMO_UNIT_ID, code: "DEMO-644", name: "KRI ALAMANG-644 (demo)", unit_type: "ship", is_active: true, created_at: at(-120, "08:00") }];
+  const departments: DemoRow[] = [["OPS", "Operasi", "Departemen Operasi (demo)"], ["SIN", "Mesin", "Departemen Mesin (demo)"], ["EKA", "Elektronika", "Departemen Elektronika (demo)"], ["LOG", "Logistik", "Departemen Logistik (demo)"]]
+    .map(([code, name, description]) => ({ unit_id: DEMO_UNIT_ID, code, name, description, is_active: true, created_at: at(-120, "08:00") }));
+  const profiles: DemoRow[] = ACCOUNTS.map((a, i) => ({
+    id: uid(0, a.n), full_name: a.full_name, rank_title: a.rank_title, unit_id: DEMO_UNIT_ID, role: a.role, is_active: true,
+    created_at: at(i === 0 ? -90 : -60, "08:00", i), updated_at: at(-30, "09:00", i), department_code: a.department_code,
+    is_department_head: a.is_department_head, can_access_class_v: a.stock_classes.includes("V"), stock_classes: [...a.stock_classes],
+  }));
+
+  /* personel */
+  const monthStart = day(0).slice(0, 8) + "01";
+  const personnel: DemoRow[] = ROLES.map(([rank, pos, dep], i) => ({
+    id: uid(T.personnel, i + 1), unit_id: DEMO_UNIT_ID, roster_period: monthStart, sequence_no: i + 1, full_name: personName(i),
+    birth_place: null, birth_date: null, rank_title: rank, nrp: nrpOf(i), tmt_entry: String(2005 + (i * 3) % 17), tmt_last_promotion: String(2021 + i % 5),
+    position: pos, education_general: i < 6 ? "S1 (demo)" : "SMA/SMK (demo)", education_military: eduMilitary(rank), education_professional: null,
+    remarks: null, source_label: "Daftar Nominatif (demo)", created_at: at(-120, "08:00", i), updated_at: at(-3, "10:00", i), department_code: dep,
+  }));
+
+  /* stok: saldo awal → mutasi kronologis → saldo akhir (sama seperti trigger apply_stock_movement_balance) */
+  const items: DemoRow[] = ITEMS.map((d, i) => {
+    const g = STOCK_GROUPS.find(x => x.id === d.group)!;
+    const row: DemoRow = {
+      id: uid(T.inventory, i + 1), unit_id: DEMO_UNIT_ID, item_code: d.code, item_name: d.name, category: d.category ?? g.defaultCategory,
+      unit_of_measure: d.uom, minimum_stock: d.min, is_active: true, created_at: at(-80, "08:00", i), updated_at: at(-14, "08:00", i),
+      brand: null, caliber: null, caliber_unit: null, ammo_type: null, lot_no: null, manufacture_year: null, country_of_origin: null, unit_price: null,
+      capacity_liters: d.capacity ?? null, initial_quantity: d.ready + (d.unready ?? 0), stock_ready: d.ready, stock_unready: d.unready ?? 0,
+      secondary_caliber: null, supply_class: d.cls ?? g.supplyClass, department_code: d.dept, ...(d.extra || {}),
+    };
+    if (groupOf(row) !== d.group) throw new Error(`dataset demo: ${d.code} tidak masuk kelompok ${d.group}`);
+    return row;
+  });
+  const itemByCode = (code: string) => { const r = items.find(x => x.item_code === code); if (!r) throw new Error("dataset demo: barang " + code); return r; };
+  const isTank = (r: DemoRow) => r.category === "BBM" || r.category === "Air Tawar";
+  const stock_movements: DemoRow[] = MOVES.map((m, i) => {
+    const it = itemByCode(m.item), tank = isTank(it), cond = tank ? "not_applicable" : (m.cond ?? "ready");
+    const field = cond === "unready" ? "stock_unready" : "stock_ready", next = Number(it[field]) + (m.type === "inbound" ? m.qty : -m.qty);
+    if (next < 0 || (tank && it.capacity_liters != null && next > Number(it.capacity_liters))) throw new Error("dataset demo: saldo tidak valid pada " + m.ref);
+    it[field] = next; it.updated_at = at(m.d, m.t);
+    return {
+      id: uid(T.movement, i + 1), unit_id: DEMO_UNIT_ID, item_id: it.id, movement_type: m.type, quantity: m.qty, movement_date: day(m.d),
+      reference_no: m.ref, notes: m.notes, recorded_by: m.by, created_at: at(m.d, m.t), condition_status: cond, movement_purpose: m.purpose,
+      approved_by: null, approved_at: null,
+    };
+  });
+
+  /* aset & laporan kerusakan */
+  const assetDefs = [...DEMO_3D_PARTS.map(([id, n, cat, loc, dep]) => ["3D-" + id.toUpperCase(), n, cat, loc, dep] as const), ...OTHER_ASSETS];
+  const maintenance_assets: DemoRow[] = assetDefs.map(([code, name, cat, loc, dep], i) => ({
+    id: uid(T.asset, i + 1), unit_id: DEMO_UNIT_ID, asset_code: code, asset_name: name, category: cat, location_label: loc,
+    condition_label: CONDITION[code] ?? "Baik", is_active: true, created_at: at(-200, "08:00", i), updated_at: at(-10, "08:00", i), department_code: dep,
+  }));
+  const assetByCode = (code: string) => { const r = maintenance_assets.find(a => a.asset_code === code); if (!r) throw new Error("dataset demo: aset " + code); return r; };
+  const maintenance_records: DemoRow[] = FAULTS.map((f, i) => {
+    const a = assetByCode(f.code), tag = f.code.startsWith("3D-") ? `[${f.code}] ` : "";
+    if (f.code in CONDITION) a.updated_at = at(f.d, f.t, 1);
+    return {
+      id: uid(T.maint, i + 1), unit_id: DEMO_UNIT_ID, asset_id: a.id, report_date: day(f.d), issue_description: `${tag}${a.asset_name} — ${PRIO_TXT[f.prio]}: ${f.text}`,
+      action_taken: f.action ?? null, status: f.status, reported_by: f.by, assigned_to: f.assigned ?? null,
+      completed_at: f.status === "completed" && f.doneD != null ? at(f.doneD, "14:00") : null, created_at: at(f.d, f.t),
+      updated_at: at(f.doneD ?? f.d, f.doneD != null ? "14:00" : f.t), department_code: a.department_code,
+    };
+  });
+
+  /* PHST 7 hari: order + 12 butir Bagian C + Randu + log A/B/C/D/F */
+  const phst_daily_orders: DemoRow[] = [], phst_checklist_items: DemoRow[] = [], phst_commander_reviews: DemoRow[] = [], activity_logs: DemoRow[] = [];
+  const daily_watch_assignments: DemoRow[] = [], daily_watch_reports: DemoRow[] = [];
+  let logSeq = 0;
+  for (let d = -6; d <= 0; d++) {
+    const key = day(d), r = rosterFor(key), order: DemoRow = {
+      id: uid(T.order, d + 7), unit_id: DEMO_UNIT_ID, activity_date: key, duty_officer: r.duty_officer, duty_officer_nrp: r.duty_officer_nrp,
+      duty_division: r.duty_division, duty_nco: r.duty_nco, duty_messenger: r.duty_messenger, duty_attire: r.duty_attire, situation: r.situation,
+      readiness_level: r.readiness_level, main_task: r.main_task, source_file: r.source_file, source_verified: true, created_by: DEMO_USER_ID,
+      created_at: at(d - 1, "16:00"), updated_at: at(d - 1, "16:00"),
+    };
+    phst_daily_orders.push(order);
+    const misses = NOT_DONE[d] || [];
+    tpl.sectionC.forEach((c, i) => {
+      const marked = d < 0 || i < 4, miss = misses.find(x => x[0] === c.seq);
+      phst_checklist_items.push({
+        id: uid(T.check, (d + 7) * 100 + c.seq), unit_id: DEMO_UNIT_ID, daily_order_id: order.id, sequence_no: c.seq, scheduled_time: c.scheduled_time,
+        activity_text: c.activity_text, result: !marked ? "pending" : miss ? miss[1] : "completed", checked_by: marked ? r.officer_profile_id : null,
+        checked_at: marked ? at(d, c.scheduled_time.slice(0, 5), 5 + (i % 4) * 4) : null, execution_notes: miss ? miss[2] : "", created_at: order.created_at,
+      });
+    });
+    const rv = REVIEWS.find(x => x.d === d);
+    if (rv) {
+      const who = profiles.find(p => p.id === rv.by)!;
+      phst_commander_reviews.push({
+        id: uid(T.review, d + 7), unit_id: DEMO_UNIT_ID, daily_order_id: order.id, duty_date: key, reviewed_by: rv.by,
+        reviewed_by_name: rankName(who.rank_title, who.full_name), reviewed_at: at(d + 1, "08:15", d + 7), commander_note: rv.note, created_at: at(d + 1, "08:15", d + 7),
+      });
+    }
+    tpl.dayLogs(dayNumber(key)).forEach(l => activity_logs.push({
+      id: uid(T.log, ++logSeq), unit_id: DEMO_UNIT_ID, activity_date: key, activity_time: l.activity_time, title: l.title, description: l.description,
+      category: l.category, status: "draft", created_by: DEMO_USER_ID, verified_by: null, verified_at: null, created_at: at(d - 1, "16:01", logSeq % 50),
+      updated_at: at(d - 1, "16:01", logSeq % 50), department_code: l.category === "D. KHUSUS" ? l.title : null,
+    }));
+    /* serah terima Perwira Jaga (nama/pangkat/NRP diisi seperti trigger fill_watch_officer_identity) */
+    const prev = rosterFor(day(d - 1)), oldP = personnel.find(p => p.id === prev.personnel_id)!, newP = personnel.find(p => p.id === r.personnel_id)!;
+    const asg: DemoRow = {
+      id: uid(T.assignment, d + 7), unit_id: DEMO_UNIT_ID, duty_date: key, duty_role: "Perwira Jaga", selected_by: r.officer_profile_id, created_at: at(d, "07:05"),
+      watch_type: "Jaga Darat", old_watch_personnel_id: oldP.id, new_watch_personnel_id: newP.id, old_watch_name: oldP.full_name, old_watch_rank: oldP.rank_title,
+      old_watch_nrp: oldP.nrp, new_watch_name: newP.full_name, new_watch_rank: newP.rank_title, new_watch_nrp: newP.nrp,
+      handover_notes: "Serah terima jaga berjalan lancar; inventaris pos jaga lengkap (demo)",
+    };
+    daily_watch_assignments.push(asg);
+    if (d < 0) {
+      const approved = d < -1;
+      daily_watch_reports.push({
+        id: uid(T.report, d + 7), unit_id: DEMO_UNIT_ID, duty_date: key, assignment_id: asg.id,
+        report_data: {
+          watch_assignment: { duty_role: asg.duty_role, watch_type: asg.watch_type, old_watch_name: asg.old_watch_name, old_watch_rank: asg.old_watch_rank, old_watch_nrp: asg.old_watch_nrp,
+            new_watch_name: asg.new_watch_name, new_watch_rank: asg.new_watch_rank, new_watch_nrp: asg.new_watch_nrp, handover_notes: asg.handover_notes },
+          activity_logs: activity_logs.filter(l => l.activity_date === key && l.category !== "C. UMUM").map(l => ({ activity_time: l.activity_time, title: l.title, description: l.description, category: l.category })),
+          checklists: [],
+        },
+        additional_notes: approved ? "" : "Mohon pemeriksaan Komandan (demo)", created_by: r.officer_profile_id, status: approved ? "approved" : "submitted",
+        approval_text: approved ? "APPROVED" : null, approved_by: approved ? ACC.arif : null, approved_at: approved ? at(d + 1, "09:00") : null,
+        created_at: at(d + 1, "08:00"), updated_at: at(d + 1, approved ? "09:00" : "08:00"), department_code: null,
+      });
+    }
+  }
+
+  /* papan Jaga Laut: kemarin dan hari ini */
+  const sea_watch_rotations: DemoRow[] = [];
+  [-1, 0].forEach((d, k) => {
+    const key = day(d), shift = dayNumber(key) % 3;
+    ["PH-MH", "PT-DH", "SH-LM"].forEach((w, i) => sea_watch_rotations.push({
+      id: uid(T.rotation, k * 3 + i + 1), unit_id: DEMO_UNIT_ID, duty_date: key, watch_code: w, division: DIVISIONS[(i + shift) % 3],
+      set_by: rosterFor(key).officer_profile_id, created_at: at(d, "06:30"), updated_at: at(d, "06:30"),
+    }));
+  });
+
+  return {
+    units, departments, profiles, personnel, inventory_items: items, stock_movements, maintenance_assets, maintenance_records,
+    phst_daily_orders, phst_checklist_items, phst_commander_reviews, activity_logs, sea_watch_rotations, daily_watch_assignments, daily_watch_reports,
+    checklists: [], checklist_items: [], checklist_runs: [], checklist_responses: [], phst_templates: [], phst_schedule_items: [],
+    phst_execution_records: [], phst_verifications: [], audit_logs: [],
+  };
+}
