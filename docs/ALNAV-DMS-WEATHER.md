@@ -123,7 +123,8 @@ and the Hidrografi bar falls back to the labelled simulation (only while the nav
 - Server instance memory: a good forecast is reused for 15 min (maritime 30 min); if BMKG then fails, the last good forecast
   is served for up to 6 h with `stale: true`.
 - Each BMKG request: 5 s timeout (`AbortSignal.timeout`), whole forecast lookup ≤ 8 s, at most 4 adm4 attempts; maritime is
-  fetched in parallel and its failure never fails the weather response. `maxDuration` 15 s.
+  fetched in parallel and its failure never fails the weather response. `maxDuration` 25 s (2.1.8: response ≤ ~10 s
+  worst case — position read ≤ 2 s + forecast ≤ 8 s; a slow METAR fetch may finish in the background, ≤ 12 s).
 - Responses larger than 1 MB, non-2xx statuses and invalid JSON are treated as "no data". No cookies or credentials are sent.
 - Route is `force-dynamic` (never pre-rendered at build time, so builds never call BMKG).
 
@@ -202,10 +203,12 @@ the position changes below).
   (Tambelan, Liukang Tangaya, Maluku Barat Daya, Mapia) are kept because the check is per kecamatan.
 - Visibility fallback METAR: the up to 4 Indonesian stations (ICAO WA/WI/WR) nearest to the ship (≤ 200 km) from a
   fixed station list
-  (`src/app/data/metar-stations.json`, 138 METAR sites in and around Indonesian waters from the NOAA AWC stationinfo
+  (`src/app/data/metar-stations.json`, Indonesian METAR stations that actually report, from the NOAA AWC stationinfo
   API, public domain; `tools/metar-stations/build.mjs`) are requested with `ids=` (short URLs that aviationweather.gov
-  answers quickly; a `bbox` query took 6–9 s when not cached upstream on 30 Nov 2026). No station within 200 km → no
-  METAR call. Foreign stations (e.g. WSSS Changi near Batam) are never used, matching the card's "BMKG" attribution.
+  answers quickly; a `bbox` query took 6–9 s when not cached upstream on 30 Nov 2026). The list holds only stations
+  that actually reported within 24 h (27 Indonesian stations on 30 Nov 2026, incl. WAHI Yogyakarta; the NOAA catalogue
+  lists 85, most of them silent). If the listed stations give no usable observation (or none is within 200 km), a
+  `bbox` query around the ship (±2.1°, Indonesian stations only) is the fallback, within the same wait. Foreign stations (e.g. WSSS Changi near Batam) are never used, matching the card's "BMKG" attribution.
   The response waits for METAR at most the remaining budget (counted from the request, including the position read;
   ≤ 6 s); a slower fetch (≤ 12 s) finishes in
   the background (`after()` in the route, `maxDuration` 25 s), fills the cache, and the Dashboard's 90 s retry then

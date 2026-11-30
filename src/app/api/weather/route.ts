@@ -49,20 +49,22 @@ const CACHE_PRIVATE = "private, max-age=60";
     "unknown" = belum pernah ada posisi tersimpan (pangkalan); "out" = posisi ada tetapi di luar kotak perairan
     Indonesia; "unverified" = server tidak dapat memastikan posisi kapal (galat/lebih dari 2 s, atau kunci tidak ada di
     produksi) — tidak pernah dijawab dengan cuaca pangkalan. */
-type Resolved = { kind: "ok"; p: GeoPoint; mismatch: boolean } | { kind: "unknown" } | { kind: "out" } | { kind: "unverified" };
+/** mismatch = jawaban tidak boleh disimpan di CDN di bawah URL ini: posisinya ditentukan server, sedangkan URL membawa
+    koordinat klien yang tidak cocok (atau tidak dipakai sama sekali, mis. posisi di luar kotak / belum ada posisi). */
+type Resolved = { kind: "ok"; p: GeoPoint; mismatch: boolean } | { kind: "unknown"; mismatch: boolean } | { kind: "out"; mismatch: boolean } | { kind: "unverified" };
 async function resolvePosition(q: URLSearchParams): Promise<Resolved> {
   const clientHas = (q.get("lat") ?? "") !== "" || (q.get("lon") ?? "") !== "";
   const client = clientHas ? parsePosition(q.get("lat"), q.get("lon")) : null;
   const fx = await latestShipFix();
   if (fx.state === "ok") {
     const p = parsePosition(fx.fix.latitude, fx.fix.longitude);
-    if (!p) return { kind: "out" };
+    if (!p) return { kind: "out", mismatch: clientHas };
     return { kind: "ok", p, mismatch: clientHas && (!client || kmBetween(client, p) > CLIENT_MISMATCH_KM) };
   }
-  if (fx.state === "none") return { kind: "unknown" };
+  if (fx.state === "none") return { kind: "unknown", mismatch: clientHas };
   if (fx.state === "unconfigured" && process.env.VERCEL_ENV !== "production") {
-    if (!clientHas) return { kind: "unknown" };
-    return client ? { kind: "ok", p: client, mismatch: false } : { kind: "out" };
+    if (!clientHas) return { kind: "unknown", mismatch: false };
+    return client ? { kind: "ok", p: client, mismatch: false } : { kind: "out", mismatch: false };
   }
   if (fx.state === "unconfigured" && !warnedNoKey) { warnedNoKey = true; console.warn("[weather] SUPABASE_SERVICE_ROLE_KEY belum diatur: posisi kapal tidak dapat dibaca server."); }
   return { kind: "unverified" };
@@ -98,8 +100,8 @@ export async function GET(req: Request) {
   return NextResponse.json(body, {
     status: 200,
     headers: {
-      "cache-control": !body.ok ? (body.reason === "out_of_range" ? (pos.kind === "ok" && pos.mismatch ? CACHE_PRIVATE : CACHE_OUT) : CACHE_FAIL)
-        : pos.kind === "ok" && pos.mismatch ? CACHE_PRIVATE
+      "cache-control": !body.ok ? (body.reason === "out_of_range" ? (pos.kind !== "unverified" && pos.mismatch ? CACHE_PRIVATE : CACHE_OUT) : CACHE_FAIL)
+        : pos.kind !== "unverified" && pos.mismatch ? CACHE_PRIVATE
         : body.vs_text === null && body.vs_m === null ? CACHE_OK_NO_VS : CACHE_OK,
     },
   });

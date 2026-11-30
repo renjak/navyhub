@@ -567,7 +567,9 @@ export const METAR_TIMEOUT_MS = 6000;
 /** Batas satu pengambilan METAR; bagian yang melewati waktu tunggu selesai di latar belakang (route: `after`, dengan
     maxDuration 25 s) dan mengisi cache untuk permintaan berikutnya (Dasbor mencoba lagi setelah 90 s). */
 export const METAR_FETCH_TIMEOUT_MS = 12_000;
-/** Anggaran total satu respons (posisi + prakiraan + METAR) agar tetap di bawah batas klien Dasbor (15 s). */
+/** Anggaran tunggu METAR, dihitung sejak permintaan masuk (startedAt: termasuk pembacaan posisi ≤ 2 s dan prakiraan
+    BMKG). Prakiraan sendiri punya anggaran FETCH_BUDGET_MS (8 s) dari awal pemuatannya, jadi kasus terburuk respons
+    ± 2 + 8 = 10 s — tetap di bawah batas klien Dasbor (15 s). */
 export const TOTAL_BUDGET_MS = 9500;
 
 /** Meter → teks gaya BMKG: ≥ 9999 m "> 10 km", ≥ 5 km dibulatkan km, di bawahnya satu desimal ("4,5 km"). */
@@ -940,8 +942,13 @@ async function loadWeatherOnce(o: LoadOpts): Promise<WeatherResponse> {
     const out = buildWeatherPayload(f.fc, o.nowMs, { adm4: f.adm4, fetchedAt: f.at, stale: f.stale, marine, position: o.position ?? null });
     if (!out) return failed();
     if (out.vs_text === null && out.vs_m === null) {
-      const left = TOTAL_BUDGET_MS - (clock() - started);
-      const mt = await loadMetar(o, Math.max(0, Math.min(METAR_TIMEOUT_MS, left))).catch(() => null);
+      const wait = () => Math.max(0, Math.min(METAR_TIMEOUT_MS, TOTAL_BUDGET_MS - (clock() - started)));
+      let mt = await loadMetar(o, wait()).catch(() => null);
+      /* Stasiun terdekat di daftar tidak memberi pengamatan yang dapat dipakai (stasiun diam/tutup) → kueri kotak di
+         sekitar kapal sebagai cadangan (stasiun Indonesia saja, ≤ 200 km), dalam sisa waktu tunggu yang sama. */
+      const idsUrl = o.position && o.metarStations ? metarUrl(o.position, o.metarStations) : null;
+      const idsPending = !!idsUrl && o.cache.metarInflight.has(idsUrl); // masih berjalan di latar belakang: tunggu itu saja
+      if (!mt && o.position && o.metarStations && !idsPending) mt = await loadMetar({ ...o, metarStations: null }, wait()).catch(() => null);
       if (mt) { out.vs_text = mt.vsText; out.vs_m = mt.vsM; out.vs_source = "metar:" + mt.station; }
     }
     return out;

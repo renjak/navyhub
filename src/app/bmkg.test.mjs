@@ -816,7 +816,7 @@ test("layanan: METAR lebih lambat dari waktu tunggu → respons tanpa jarak pand
   assert.equal(metarCalls, 1, "permintaan berikut dari cache");
 });
 
-test("layanan: tidak ada stasiun METAR ≤ 200 km → tanpa panggilan METAR, jarak pandang \"—\" (tidak dikarang)", async () => {
+test("layanan: tidak ada stasiun daftar ≤ 200 km → hanya kueri kotak cadangan; kosong → jarak pandang \"—\" (tidak dikarang)", async () => {
   const now = T("2026-11-30T08:10:00Z");
   const idx = { codes: "9999991001", lat: [-1050000], lon: [10500000] };
   const noVs = withoutVs(asAdm4("99.99.99.1001", -10.5, 105.0));
@@ -824,7 +824,22 @@ test("layanan: tidak ada stasiun METAR ≤ 200 km → tanpa panggilan METAR, jar
   const r = await loadWeather({ fetchJson: f, nowMs: now, cache: newWeatherCache(), position: { lat: -10.5, lon: 105.0 }, desaIndex: idx, metarStations: { stations: [["WIII", -6.125, 106.659]] } });
   assert.equal(r.ok, true);
   assert.equal(r.vs_text, null);
-  assert.equal(f.calls.filter(c => c.url.includes("aviationweather")).length, 0);
+  const av = f.calls.filter(c => c.url.includes("aviationweather"));
+  assert.equal(av.length, 1);
+  assert.ok(av[0].url.includes("bbox="), "cadangan kotak, bukan ids=");
+});
+
+test("layanan: stasiun terdekat di daftar diam (tanpa pengamatan) → cadangan kotak menemukan stasiun lain ≤ 200 km", async () => {
+  const now = T("2026-11-30T08:10:00Z");
+  const idx = { codes: "3404071001", lat: [-824000], lon: [11000000] };
+  const noVs = withoutVs(asAdm4("34.04.07.1001", -8.24, 110.0));
+  const wahs = [{ icaoId: "WAHS", lat: -6.977, lon: 110.375, obsTime: T("2026-11-30T08:00:00Z") / 1000, rawOb: "WAHS 300800Z 27005KT 9999 FEW020 31/24 Q1008" }];
+  const f = fakeFetch(url => (url.includes("prakiraan-cuaca") ? noVs : url.includes("ids=") ? [] : url.includes("bbox=") ? wahs : null));
+  const st = { stations: [["WAHQ", -7.516, 110.757], ["WARQ", -7.516, 110.757]] };
+  const r = await loadWeather({ fetchJson: f, nowMs: now, cache: newWeatherCache(), position: { lat: -8.24, lon: 110.0 }, desaIndex: idx, metarStations: st });
+  assert.equal(r.vs_text, "> 10 km");
+  assert.equal(r.vs_source, "metar:WAHS");
+  assert.deepEqual(f.calls.filter(c => c.url.includes("aviationweather")).map(c => (c.url.includes("ids=") ? "ids" : "bbox")), ["ids", "bbox"]);
 });
 
 test("layanan: gangguan sementara (batas waktu/5xx → null) tidak pernah mencatat kode buruk; jawaban dari cache juga tidak", async () => {
