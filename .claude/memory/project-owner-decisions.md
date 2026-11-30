@@ -51,8 +51,9 @@ type: project
 - Dashboard text (owner, 30 Nov 2026, 2.1.8): the main Dashboard must look like real-time data — NO captions,
   explanations, source notes, simulation labels or source pills, and no "Simulasi berjalan" chip while the Dashboard is
   open (owner clarified: drop the NMEA/navigation-data labels, NOT security such as RLS). Kept: web demo "DEMO" tag,
-  one-word "BMKG" attribution, the Info Navigasi control row (Master GPS / Simulasi navigasi + button), the header sim chip
-  on OTHER modules. Ship-app simulation is user-started, per-device, memory-only. Demo dataset texts still contain "(demo)".
+  one-word "BMKG" attribution, the Info Navigasi control row (Master GPS button; "Simulasi navigasi" ON/OFF switch, also in
+  the web demo), the header sim chip on OTHER modules. Dashboard clock (WIB · UTC + date) sits under the OPERASI/BINPANG
+  card; the header clock shows only on other modules. Ship-app simulation is user-started, per-device, memory-only. Demo dataset texts still contain "(demo)".
 - Use the EXISTING demo Supabase project for all demo tables (owner: no new database).
 - Base44 cancelled; keep GitHub + Next.js + Supabase + Vercel.
 

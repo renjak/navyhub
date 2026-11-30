@@ -22,7 +22,7 @@
   .dg-dash-top{grid-template-columns:minmax(0,3fr) minmax(0,2fr)}
   .dg-dash-ship{min-height:440px}
   /* Status Kesiapan Kapal dan papan OPERASI/BINPANG setinggi isinya, rata atas di samping model 3D (tanpa tinggi paksa). */
-  .dg-dash-side{grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto;align-content:start}
+  .dg-dash-side{grid-template-columns:minmax(0,1fr);grid-auto-rows:auto;align-content:start}
 }
 
 /* Status Kesiapan Kapal */
@@ -179,3 +179,19 @@
   .dg-glass.dg-randu-tile{width:100%}
   .dg-randu-tile .dg-btn-accent{margin-left:auto}
 }
+
+/* 2.1.8: jam WIB · UTC di bawah papan OPERASI/BINPANG */
+.dg-glass.dg-dash-clock{display:flex;flex-direction:column;gap:2px;padding:14px 18px}
+.dg-dash-clock b{font-size:20px;line-height:1.25;font-weight:700;font-variant-numeric:tabular-nums;color:var(--dg-ink);overflow-wrap:anywhere}
+.dg-dash-clock small{font-size:13px;line-height:1.4;color:var(--dg-dim)}
+
+/* 2.1.8: tombol on/off simulasi navigasi */
+.dg-switch{flex:none;display:inline-flex;align-items:center;gap:10px;min-height:44px;min-width:96px;padding:6px 12px;border-radius:12px;border:1px solid var(--dg-line-2);background:rgba(255,255,255,.04);color:var(--dg-ink);font:inherit;cursor:pointer}
+.dg-switch:focus-visible{outline:2px solid var(--dg-accent);outline-offset:2px}
+.dg-switch b{font-size:13px;font-weight:700;letter-spacing:.06em;min-width:2.4em;text-align:left}
+.dg-switch-track{position:relative;width:40px;height:22px;border-radius:999px;background:rgba(255,255,255,.14);border:1px solid var(--dg-line-2);transition:background .2s var(--dg-ease)}
+.dg-switch-track i{position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:#cfd8e3;transition:transform .2s var(--dg-ease)}
+.dg-switch.is-on .dg-switch-track{background:var(--dg-ok);border-color:transparent}
+.dg-switch.is-on .dg-switch-track i{transform:translateX(18px);background:#fff}
+@media (prefers-reduced-motion:reduce){.dg-switch-track,.dg-switch-track i{transition:none}}
+

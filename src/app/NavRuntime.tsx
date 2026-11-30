@@ -282,8 +282,11 @@ export function NavControls() {
       <button type="button" className={"dg-btn" + (tracking ? " dg-btn-stop" : "")} onClick={tracking ? stopMaster : startMaster} aria-label={tracking ? "Hentikan Master GPS" : "Aktifkan Master GPS"}>{tracking ? "Hentikan" : "Aktifkan"}</button>
     </div>}
     <div className="dg-navctl-row">
-      <div><b>Simulasi navigasi</b></div>
-      <button type="button" className={"dg-btn" + (sim ? " dg-btn-stop" : "")} onClick={sim ? stopSim : startSim} aria-label={sim ? "Hentikan simulasi navigasi" : "Jalankan simulasi navigasi"}>{sim ? "Hentikan" : "Jalankan"}</button>
+      <div><b id="dg-sim-switch-l">Simulasi navigasi</b></div>
+      {/* 2.1.8 (pemilik): tombol on/off simulasi (juga di web demo). */}
+      <button type="button" role="switch" aria-checked={!!sim} aria-labelledby="dg-sim-switch-l" className={"dg-switch" + (sim ? " is-on" : "")} onClick={sim ? stopSim : startSim}>
+        <span className="dg-switch-track" aria-hidden="true"><i /></span><b>{sim ? "ON" : "OFF"}</b>
+      </button>
     </div>
     {trackError && tracking && <p className="dg-note dg-err">{trackError}</p>}
   </div>;

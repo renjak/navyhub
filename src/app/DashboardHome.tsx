@@ -3,7 +3,6 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react"
 import dynamic from "next/dynamic";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { NavControls, fixState, useHaluan, useNav } from "./NavRuntime";
-import { IS_WEB_DEMO } from "./demo/mode";
 import { dateId, friendlyError, latLonDms, nfId, timeId, todayWib } from "./displayId";
 import NavMapButton from "./NavMap";
 import { requestArchiveTab } from "./ArchiveCenter";
@@ -155,6 +154,17 @@ const SEA_COL = SEA_STATES.map(s => {
   const ok = [52, 211, 153], warn = [245, 181, 68], bad = [255, 90, 95], u = s.code / 9;
   return "rgb(" + (u <= 0.5 ? mixRgb(ok, warn, u / 0.5) : mixRgb(warn, bad, (u - 0.5) / 0.5)).join(",") + ")";
 });
+
+/** Jam Dasbor (2.1.8): "HH.MM WIB · HH.MM UTC" + tanggal WIB, diperbarui tiap 10 detik (format sama dengan jam header). */
+function DashClock() {
+  const [now, setNow] = useState<Date | null>(null);
+  useEffect(() => { setNow(new Date()); const t = window.setInterval(() => setNow(new Date()), 10_000); return () => window.clearInterval(t); }, []);
+  const f = (o: Intl.DateTimeFormatOptions) => (now ? new Intl.DateTimeFormat("id-ID", o).format(now) : "—");
+  return <section className="dg-glass dg-card dg-dash-clock" aria-label="Waktu">
+    <b className="dg-h">{f({ timeZone: "Asia/Jakarta", hour: "2-digit", minute: "2-digit", hour12: false })} WIB · {f({ timeZone: "UTC", hour: "2-digit", minute: "2-digit", hour12: false })} UTC</b>
+    <small>{f({ timeZone: "Asia/Jakarta", weekday: "short", day: "numeric", month: "short", year: "numeric" })}</small>
+  </section>;
+}
 
 /** Kompas kecil: jarum menunjuk haluan; tanpa haluan tidak ada jarum. */
 function Compass({ deg, label }: { deg: number | null; label: string }) {
@@ -471,6 +481,9 @@ export default function DashboardHome({ supabase: sb, unitId, userId, role, gree
             </ul>
             {canEditBoard && <button type="button" className="dg-btn dg-dash-edit" onClick={() => setEdit("mode")} aria-label="Ubah Operasi atau Binpang">Ubah</button>}
           </section>
+
+          {/* 2.1.8 (pemilik): jam WIB · UTC dan tanggal dipindah dari header ke bawah papan OPERASI/BINPANG. */}
+          <DashClock />
         </div>
       </section>
 
@@ -502,7 +515,7 @@ export default function DashboardHome({ supabase: sb, unitId, userId, role, gree
             </div>
           </div>
           <div className="dg-dash-navfoot">
-            {!IS_WEB_DEMO && <NavControls />}
+            <NavControls />
             <NavMapButton className="dg-btn dg-dash-mapbtn" label="Buka peta" />
           </div>
         </article>
