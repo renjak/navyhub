@@ -34,6 +34,12 @@
 --      baru; status, pelaku, waktu dan snapshot tetap). Ringkasan + Catatan Komandan SIN hari ini diganti karena teks
 --      lama menyatakan Mesin utama 2 tidak dapat dioperasikan. Baris pengunjung dan laporan hari-hari sebelumnya tidak
 --      disentuh. Teks identik dengan src/app/demo/dataset.ts (READINESS_DEFS, DEMO_READINESS_SIN_*).
+--   3. Perintah Malam contoh selaras dengan SIAP: butir 3 lama "Mesin utama 2 dalam perbaikan dan tidak dihidupkan tanpa
+--      izin Kadep Mesin." diganti "Mesin utama dan generator siap; menghidupkan atau menguji mesin hanya dengan izin Kadep
+--      Mesin dan dilaporkan kepada Perwira Jaga." di demo_ensure_v215(), dan Perintah Malam contoh (is_seed) HARI INI yang
+--      isinya masih persis teks lama ditulis ulang di blok $night$ (trigger pengguna night_orders dimatikan SEMENTARA lalu
+--      dinyalakan kembali — tanpa audit/updated_at baru; status terbit, penerbit, waktu dan tanda baca tetap). Perintah
+--      buatan pengunjung dan hari-hari sebelumnya tidak disentuh. Teks identik dengan DEMO_NIGHT_ORDER_BODY (dataset.ts).
 --   Pemeriksaan akhir (raise exception bila gagal): tabel/kolom, trigger, RLS, hak tabel dan fungsi, baris papan unit
 --   demo, demo_ensure_v215() tanpa 'tidak_siap' dan dengan papan, trigger readiness_reports aktif kembali; WARNING bila
 --   laporan Diketahui Komandan hari ini (buatan/ubahan pengunjung) masih ada yang tidak 'siap'.
@@ -339,7 +345,7 @@ begin
     values (v_unit, v_today,
       E'1. Kapal sandar di dermaga; tali tambat dan ganjal diperiksa setiap 2 jam oleh Bintara Jaga.\n'
       || E'2. Perwira Jaga memantau cuaca; bila angin di atas 20 knot, tambah tali tambat dan laporkan kepada Komandan.\n'
-      || E'3. Mesin utama 2 dalam perbaikan dan tidak dihidupkan tanpa izin Kadep Mesin.\n'
+      || E'3. Mesin utama dan generator siap; menghidupkan atau menguji mesin hanya dengan izin Kadep Mesin dan dilaporkan kepada Perwira Jaga.\n'
       || E'4. Bangunkan Komandan bila ada tamu dinas, perintah baru dari pangkalan, atau keadaan darurat.\n'
       || '(Perintah Malam contoh — demo)',
       'terbit', v_kmd, private.demo_v215_name(v_kmd), private.demo_v215_at(v_today, '17:40'), private.demo_v215_at(v_today, '18:00'),
@@ -519,6 +525,51 @@ begin
 end
 $ready$;
 
+-- =================================================================================== 6. Perintah Malam contoh hari ini → selaras SIAP
+/* Perintah Malam contoh (is_seed) HARI INI yang isinya masih persis teks contoh lama → butir 3 baru (sama dengan
+   demo_ensure_v215() di atas dan DEMO_NIGHT_ORDER_BODY di dataset.ts). Hanya kolom body; status terbit, penerbit, waktu,
+   updated_at dan tanda baca tetap. Trigger pengguna night_orders (guard terbit = final, audit) dimatikan SEMENTARA di blok
+   yang sama (satu transaksi; tanpa audit), lalu dinyalakan kembali dengan nama yang sama. Idempoten: tidak melakukan apa
+   pun bila tidak ada baris lama yang cocok. */
+do $night$
+declare
+  v_today constant date := private.demo_today();
+  v_old constant text := E'1. Kapal sandar di dermaga; tali tambat dan ganjal diperiksa setiap 2 jam oleh Bintara Jaga.\n'
+      || E'2. Perwira Jaga memantau cuaca; bila angin di atas 20 knot, tambah tali tambat dan laporkan kepada Komandan.\n'
+      || E'3. Mesin utama 2 dalam perbaikan dan tidak dihidupkan tanpa izin Kadep Mesin.\n'
+      || E'4. Bangunkan Komandan bila ada tamu dinas, perintah baru dari pangkalan, atau keadaan darurat.\n'
+      || '(Perintah Malam contoh — demo)';
+  v_new constant text := E'1. Kapal sandar di dermaga; tali tambat dan ganjal diperiksa setiap 2 jam oleh Bintara Jaga.\n'
+      || E'2. Perwira Jaga memantau cuaca; bila angin di atas 20 knot, tambah tali tambat dan laporkan kepada Komandan.\n'
+      || E'3. Mesin utama dan generator siap; menghidupkan atau menguji mesin hanya dengan izin Kadep Mesin dan dilaporkan kepada Perwira Jaga.\n'
+      || E'4. Bangunkan Komandan bila ada tamu dinas, perintah baru dari pangkalan, atau keadaan darurat.\n'
+      || '(Perintah Malam contoh — demo)';
+  v_trg text[];
+  t text;
+  v_n bigint;
+begin
+  if not exists (select 1 from public.night_orders o where o.is_seed and o.order_date = v_today and o.body = v_old) then
+    raise notice 'Perintah Malam contoh hari ini sudah sesuai Versi 2.1.7 (tidak ada yang diubah).';
+    return;
+  end if;
+
+  select coalesce(array_agg(tg.tgname::text order by tg.tgname), '{}') into v_trg
+  from pg_trigger tg where tg.tgrelid = 'public.night_orders'::regclass and not tg.tgisinternal and tg.tgenabled <> 'D';
+  foreach t in array v_trg loop
+    execute format('alter table public.night_orders disable trigger %I', t);
+  end loop;
+
+  update public.night_orders o set body = v_new
+  where o.is_seed and o.order_date = v_today and o.body = v_old;
+  get diagnostics v_n = row_count;
+
+  foreach t in array v_trg loop
+    execute format('alter table public.night_orders enable trigger %I', t);
+  end loop;
+  raise notice 'Perintah Malam contoh hari ini ditulis ulang (butir 3 selaras SIAP): % baris.', v_n;
+end
+$night$;
+
 -- =================================================================================== isi contoh (idempoten)
 select public.demo_ensure_v215();
 
@@ -578,6 +629,15 @@ begin
   end if;
   if exists (select 1 from pg_trigger where tgrelid = 'public.readiness_reports'::regclass and not tgisinternal and tgenabled = 'D') then
     v_bad := v_bad || ' ada trigger readiness_reports yang masih mati;';
+  end if;
+  if exists (select 1 from pg_trigger where tgrelid = 'public.night_orders'::regclass and not tgisinternal and tgenabled = 'D') then
+    v_bad := v_bad || ' ada trigger night_orders yang masih mati;';
+  end if;
+  if exists (select 1 from pg_proc where oid = 'public.demo_ensure_v215()'::regprocedure and prosrc ~ 'Mesin utama 2 dalam perbaikan') then
+    v_bad := v_bad || ' demo_ensure_v215() masih memuat butir 3 Perintah Malam lama;';
+  end if;
+  if exists (select 1 from public.night_orders where is_seed and order_date = v_today and body ~ 'Mesin utama 2 dalam perbaikan') then
+    v_bad := v_bad || ' Perintah Malam contoh hari ini masih memuat butir 3 lama;';
   end if;
   if exists (select 1 from public.readiness_reports where is_seed and report_date = v_today
              and summary in ('Mesin utama 2 belum dapat dioperasikan (perbaikan dudukan dan kopling). Kapal hanya berlayar dengan dua mesin. (demo)')

@@ -31,6 +31,10 @@ export const FORECAST_STALE_MS = 6 * 3600_000;
 export const MARINE_FRESH_MS = 30 * 60_000;
 export const FETCH_TIMEOUT_MS = 5000;
 export const FETCH_BUDGET_MS = 8000;
+/** Setelah satu putaran pengambilan BMKG gagal, instance ini tidak menghubungi BMKG lagi selama ini (memo kegagalan;
+    berlaku sejak awal putaran yang gagal). Permintaan di antaranya langsung dijawab dari cache/stale atau {ok:false}
+    dengan checked_at = waktu percobaan itu. Cukup singkat agar "Coba lagi" di Dasbor segera berarti percobaan baru. */
+export const FAIL_MEMO_MS = 20_000;
 export const MAX_ADM4_ATTEMPTS = 4;
 
 /* ------------------------------------------------------------------ tipe */
@@ -537,8 +541,18 @@ export type WeatherCache = {
   forecast: { at: number; adm4: string; fc: BmkgForecast } | null;
   marine: { at: number; area: string; json: unknown } | null;
   preferredAdm4: string | null;
+  /** Awal putaran prakiraan terakhir yang gagal (memo kegagalan, FAIL_MEMO_MS). */
+  forecastFailAt: number | null;
+  /** Awal pengambilan maritim terakhir yang gagal, per area. */
+  marineFailAt: { area: string; at: number } | null;
+  /** Satu pemuatan yang sedang berjalan; permintaan serentak menunggu hasil yang sama (tanpa pengambilan ganda). */
+  inflight: Promise<WeatherResponse> | null;
 };
-export const newWeatherCache = (): WeatherCache => ({ forecast: null, marine: null, preferredAdm4: null });
+export const newWeatherCache = (): WeatherCache =>
+  ({ forecast: null, marine: null, preferredAdm4: null, forecastFailAt: null, marineFailAt: null, inflight: null });
+/** Memo kegagalan masih berlaku? Selisih negatif kecil (jam tidak sinkron) dianggap masih berlaku — lebih hemat ke BMKG. */
+const failMemoActive = (at: number | null | undefined, nowMs: number) =>
+  at != null && Math.abs(nowMs - at) < FAIL_MEMO_MS;
 
 type LoadOpts = {
   fetchJson: FetchJson;
@@ -559,7 +573,8 @@ async function loadForecast(o: LoadOpts): Promise<{ adm4: string; fc: BmkgForeca
   const clock = o.clock ?? Date.now;
   const start = clock();
   const budget = o.budgetMs ?? FETCH_BUDGET_MS;
-  const tried = adm4Candidates(o.adm4Env, o.cache.preferredAdm4).slice(0, MAX_ADM4_ATTEMPTS);
+  const memo = failMemoActive(o.cache.forecastFailAt, o.nowMs);
+  const tried = memo ? [] : adm4Candidates(o.adm4Env, o.cache.preferredAdm4).slice(0, MAX_ADM4_ATTEMPTS);
   for (const adm4 of tried) {
     const left = budget - (clock() - start);
     if (left < 500) break;
@@ -571,8 +586,10 @@ async function loadForecast(o: LoadOpts): Promise<{ adm4: string; fc: BmkgForeca
     if (!pickClosest(fc.entries, o.nowMs)) continue;
     o.cache.forecast = { at: o.nowMs, adm4, fc };
     o.cache.preferredAdm4 = adm4;
+    o.cache.forecastFailAt = null;
     return { adm4, fc, at: o.nowMs, stale: false };
   }
+  if (!memo) o.cache.forecastFailAt = o.nowMs;
   if (c && o.nowMs - c.at >= 0 && o.nowMs - c.at < FORECAST_STALE_MS && pickClosest(c.fc.entries, o.nowMs)) {
     return { adm4: c.adm4, fc: c.fc, at: c.at, stale: true };
   }
@@ -588,22 +605,38 @@ async function loadMarine(o: LoadOpts): Promise<MarineView | null> {
     const v = parseBmkgMaritime(c.json, o.nowMs);
     if (v) return v;
   }
+  const mf = o.cache.marineFailAt;
+  const memo = !!mf && mf.area === area && failMemoActive(mf.at, o.nowMs);
   let json: unknown = null;
-  try { json = await o.fetchJson(url, FETCH_TIMEOUT_MS); } catch { json = null; }
-  const v = parseBmkgMaritime(json, o.nowMs);
-  if (v) { o.cache.marine = { at: o.nowMs, area, json }; return v; }
+  if (!memo) { try { json = await o.fetchJson(url, FETCH_TIMEOUT_MS); } catch { json = null; } }
+  const v = memo ? null : parseBmkgMaritime(json, o.nowMs);
+  if (v) { o.cache.marine = { at: o.nowMs, area, json }; o.cache.marineFailAt = null; return v; }
+  if (!memo) o.cache.marineFailAt = { area, at: o.nowMs };
   return c && c.area === area && o.nowMs - c.at < FORECAST_STALE_MS ? parseBmkgMaritime(c.json, o.nowMs) : null;
 }
 
-/** Ambil cuaca terkini BMKG (prakiraan adm4 + opsional maritim). Tidak pernah melempar. */
-export async function loadWeather(o: LoadOpts): Promise<WeatherResponse> {
+/** Ambil cuaca terkini BMKG (prakiraan adm4 + opsional maritim). Tidak pernah melempar. Permintaan serentak pada
+    instance yang sama berbagi satu pemuatan (o.cache.inflight); setelah kegagalan, BMKG tidak dihubungi lagi selama
+    FAIL_MEMO_MS — sehingga permintaan berulang (mis. URL dengan query acak yang melewati cache CDN) tidak
+    melipatgandakan permintaan ke BMKG atau waktu fungsi. */
+export function loadWeather(o: LoadOpts): Promise<WeatherResponse> {
+  const running = o.cache.inflight;
+  if (running) return running;
+  const p: Promise<WeatherResponse> = loadWeatherOnce(o).finally(() => { if (o.cache.inflight === p) o.cache.inflight = null; });
+  o.cache.inflight = p;
+  return p;
+}
+
+async function loadWeatherOnce(o: LoadOpts): Promise<WeatherResponse> {
+  /* checked_at pada kegagalan = awal percobaan BMKG yang benar-benar terakhir dilakukan (memo), bukan waktu permintaan. */
+  const failed = () => weatherFail(failMemoActive(o.cache.forecastFailAt, o.nowMs) ? o.cache.forecastFailAt! : o.nowMs);
   try {
     const [f, marine] = await Promise.all([
       loadForecast(o).catch(() => null),
       loadMarine(o).catch(() => null),
     ]);
-    if (!f) return weatherFail(o.nowMs);
-    return buildWeatherPayload(f.fc, o.nowMs, { adm4: f.adm4, fetchedAt: f.at, stale: f.stale, marine }) ?? weatherFail(o.nowMs);
+    if (!f) return failed();
+    return buildWeatherPayload(f.fc, o.nowMs, { adm4: f.adm4, fetchedAt: f.at, stale: f.stale, marine }) ?? failed();
   } catch {
     return weatherFail(o.nowMs);
   }

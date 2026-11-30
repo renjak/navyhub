@@ -45,8 +45,10 @@ type Props = {
   initialPart?: string;
   /** Called after this component writes to the database. */
   onDataChange?: () => void;
-  /** Versi 2.1.7 (Dasbor saja): model 3D murni — tanpa bilah tampilan (mode/pusatkan/layar penuh), tanpa panel info dan
-      tanpa spanduk. Seret untuk memutar tetap berfungsi; titik sistem tetap dapat diketuk. Penempatan lain tidak berubah. */
+  /** Versi 2.1.7 (Dasbor saja): model 3D murni — tanpa bilah tampilan (mode/pusatkan/layar penuh), tanpa panel info,
+      tanpa spanduk, tanpa titik/penanda (status, utara), tanpa cincin arah dan tanpa sorotan kerusakan; model tidak
+      diputar mengikuti COG/simulasi dan data kondisi kapal tidak dimuat. Seret untuk memutar tetap berfungsi.
+      Penempatan lain (Kondisi Teknis, Logbook, Stok) tidak berubah. */
   bare?: boolean;
   className?: string;
   /** Deprecated and ignored: the UI is always Bahasa Indonesia. Kept so existing callers still type-check. */
@@ -207,13 +209,14 @@ export default function VesselModel3D({ supabase, unitId, userId, role, canAcces
   }, [supabase, unitId]);
 
   useEffect(() => {
+    if (bare) return; // model saja: tidak ada yang menampilkan data kondisi kapal
     let alive = true;
     const run = () => { if (alive && !document.hidden) loadCore().catch(e => setLoadErr({ all: friendlyError(e) })); };
     run();
     const id = window.setInterval(run, 60_000), onVis = () => { if (!document.hidden) run(); };
     document.addEventListener("visibilitychange", onVis);
     return () => { alive = false; window.clearInterval(id); document.removeEventListener("visibilitychange", onVis); };
-  }, [loadCore]);
+  }, [loadCore, bare]);
   useEffect(() => { const id = window.setInterval(() => setNow(Date.now()), 30_000); return () => window.clearInterval(id); }, []);
 
   /* ---------- derived ---------- */
@@ -272,13 +275,14 @@ export default function VesselModel3D({ supabase, unitId, userId, role, canAcces
   const rp = track.length >= 2 ? trackAt(track, rf) : null;
 
   const nav = useMemo(() => {
+    if (bare) return { cog: null as number | null, sog: 0, heading: null as number | null };
     if (mode === "telemetri") {
       if (sim) return { cog: sim.cog, sog: sim.sog, heading: navRt?.sim?.heading_demo ?? null };
       if (gpsLive && gps && gps.course_degrees !== null && (gps.speed_knots ?? 0) >= 0.5) return { cog: gps.course_degrees, sog: gps.speed_knots ?? 0, heading: null };
     }
     if (mode === "putar-ulang" && rp && rp.cog !== null) return { cog: rp.cog, sog: rp.sog ?? 0, heading: null };
     return { cog: null as number | null, sog: 0, heading: null as number | null };
-  }, [mode, sim, gpsLive, gps, rp]);
+  }, [bare, mode, sim, gpsLive, gps, rp]);
 
   /* ---------- engine ---------- */
   const onMarkerRef = useRef<(k: string) => void>(() => {});
@@ -325,6 +329,7 @@ export default function VesselModel3D({ supabase, unitId, userId, role, canAcces
 
   const markers = useMemo<EngineMarker[]>(() => {
     const L: EngineMarker[] = [];
+    if (bare) return L;
     if (mode === "status") for (const s of SYS) {
       const tone = sysTone(s.id);
       if (!tone) continue;
@@ -339,14 +344,14 @@ export default function VesselModel3D({ supabase, unitId, userId, role, canAcces
     else if (mode === "latihan") for (const r of ROOMS) { if (r.deck !== drillDeck) continue; const s = drill[r.id]; L.push({ key: "drill:" + r.id, r: r.id, label: (roomLocked(r.id) ? "Kompartemen terbatas" : r.n) + (s ? " · " + DRILLN[s] : ""), col: s ? rgb(DRILLC[s]) : COL.none, lb: !!s, pulse: !!s }); }
     else if ((mode === "telemetri" || mode === "putar-ulang") && nav.cog !== null) L.push({ key: "n", w: [0, 0.1, -38], label: "U (utara)", col: "var(--v3d-red)", lb: true });
     return L;
-  }, [mode, part, deck, room, drillDeck, drill, openByPart, tankInfo, pjName, gps, gpsKind, loadErr, loaded, partDots, nav.cog === null, canAccessClassV, narrow]);
+  }, [bare, mode, part, deck, room, drillDeck, drill, openByPart, tankInfo, pjName, gps, gpsKind, loadErr, loaded, partDots, nav.cog === null, canAccessClassV, narrow]);
 
   useEffect(() => { engineRef.current?.set({ markers }); }, [markers, glFail]);
   useEffect(() => {
     const tanks: Record<string, number> = {};
     for (const tk of TANKS) { const f = tankInfo[tk.id]?.frac; if (f !== null && f !== undefined) tanks[tk.id] = f; }
-    engineRef.current?.set({ roomTints, tanks, faultParts: mode === "kerusakan" || mode === "status" ? Object.keys(openByPart) : [], part: mode === "kerusakan" ? part : null, ringOn: mode === "telemetri" || mode === "putar-ulang", nav });
-  }, [roomTints, tankInfo, openByPart, part, mode, nav, glFail]);
+    engineRef.current?.set({ roomTints, tanks, faultParts: !bare && (mode === "kerusakan" || mode === "status") ? Object.keys(openByPart) : [], part: !bare && mode === "kerusakan" ? part : null, ringOn: !bare && (mode === "telemetri" || mode === "putar-ulang"), nav });
+  }, [bare, roomTints, tankInfo, openByPart, part, mode, nav, glFail]);
 
   /* ---------- marker clicks ---------- */
   const goSys = (id: SysId) => {
@@ -652,7 +657,6 @@ export default function VesselModel3D({ supabase, unitId, userId, role, canAcces
       </span>
     </div>}
 
-    {bare && mode === "status" && (loadErr.all || loadErr.faults || loadErr.supply || loadErr.gps) && <p className="v3d-bare-msg" role="status">Data kondisi kapal belum dapat dimuat; titik status tidak ditampilkan.</p>}
     {bare ? null : mode === "sambut" ? <div className="v3d-welcome">
       <div className="v3d-wcard v3d-glass">
         <img className="v3d-logo" src="/branding/alnav-dms-logo.jpg" alt="Logo resmi ALNAV DMS" />

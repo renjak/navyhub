@@ -137,16 +137,20 @@ export function generateSimNmea(state: SimNmeaState): string[] {
   return out;
 }
 
-/* Keadaan laut (Versi 2.1.7, C7): skala WMO 0–9 (tabel kode 3700) dengan nama Indonesia dari pemilik dan rentang
-   tinggi gelombang indikatif (meter; null = tanpa batas atas). Dipakai kartu Hidrografi Dasbor: nilai dari BMKG Maritim
-   bila ada (dipetakan dari tinggi gelombang), atau dari simulasi navigasi lewat simSeaState. */
+/* Keadaan laut (Versi 2.1.7, C7): skala WMO 0–9 (tabel kode 3700) dengan nama Indonesia yang mengikuti istilah WMO
+   (0 calm-glassy, 1 calm-rippled, 2 smooth, 3 slight, 4 moderate, 5 rough, 6 very rough, 7 high, 8 very high,
+   9 phenomenal) dan rentang tinggi gelombang WMO (meter; null = tanpa batas atas). Kode 3 = "ombak ringan" (slight,
+   0,5–1,25 m) seperti gambar acuan pemilik, sehingga sejalan dengan kategori BMKG "Rendah" untuk rentang yang sama
+   (sebelumnya nama bergeser satu tingkat: 3 "sedang", padahal BMKG memakai "Sedang" untuk 1,25–2,5 m = kode 4).
+   Dipakai kartu Hidrografi Dasbor: nilai dari BMKG Maritim bila ada (dipetakan dari tinggi gelombang/kategori), atau
+   dari simulasi navigasi lewat simSeaState. */
 export type SeaState = { code: number; name: string; waveM: readonly [number, number | null] };
 export const SEA_STATES: readonly SeaState[] = [
   { code: 0, name: "tenang", waveM: [0, 0] },
   { code: 1, name: "beriak", waveM: [0, 0.1] },
-  { code: 2, name: "ombak ringan", waveM: [0.1, 0.5] },
-  { code: 3, name: "sedang", waveM: [0.5, 1.25] },
-  { code: 4, name: "agak kasar", waveM: [1.25, 2.5] },
+  { code: 2, name: "halus", waveM: [0.1, 0.5] },
+  { code: 3, name: "ombak ringan", waveM: [0.5, 1.25] },
+  { code: 4, name: "sedang", waveM: [1.25, 2.5] },
   { code: 5, name: "kasar", waveM: [2.5, 4] },
   { code: 6, name: "sangat kasar", waveM: [4, 6] },
   { code: 7, name: "tinggi", waveM: [6, 9] },

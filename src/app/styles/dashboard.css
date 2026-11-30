@@ -3,7 +3,8 @@
    tingkat kesiapan yang sudah ada di styles/ops.css; batang keadaan laut = gradasi token ok → warn → bad). Lebar diukur
    pada area Dasbor (container query "dash"), sehingga iPad dengan menu samping mendapat tata letak yang sesuai lebar
    sebenarnya. Koreksi pemilik 2.1.7: model 3D murni (tanpa panel/bilah), Status Kesiapan Kapal + papan dua baris
-   OPERASI/BINPANG, Cuaca BMKG, keadaan laut berwarna, Perintah Khusus Komandan.
+   OPERASI/BINPANG, Cuaca BMKG, keadaan laut berwarna, Perintah Khusus Komandan. Kartu di samping model 3D setinggi
+   isinya (tidak direntangkan mengikuti tinggi model).
    ≥ 1000 px area (layar ≥ ~1300 px dengan menu samping): baris 1 60/40, baris 2 tiga kolom, Informasi Umum empat kolom.
    860–999 px (iPad 1180 px mendatar): baris 1 60/40, baris 2 dua kolom + Hidrografi selebar kartu, Informasi Umum 2×2.
    560–859 px (iPad tegak): model 3D di atas, Status Kesiapan Kapal lalu papan OPERASI/BINPANG, baris 2 dua kolom +
@@ -20,14 +21,14 @@
 @container dash (min-width:860px){
   .dg-dash-top{grid-template-columns:minmax(0,3fr) minmax(0,2fr)}
   .dg-dash-ship{min-height:440px}
-  /* Status Kesiapan Kapal mengisi tinggi sisa di samping model 3D; papan OPERASI/BINPANG setinggi isinya. */
-  .dg-dash-side{grid-template-columns:minmax(0,1fr);grid-template-rows:1fr auto}
+  /* Status Kesiapan Kapal dan papan OPERASI/BINPANG setinggi isinya, rata atas di samping model 3D (tanpa tinggi paksa). */
+  .dg-dash-side{grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto;align-content:start}
 }
 
 /* Status Kesiapan Kapal */
 .dg-dash-status{container-type:inline-size}
 .dg-dash-meta{font-size:12.5px;line-height:1.4;color:var(--dg-dim);font-variant-numeric:tabular-nums;align-self:center}
-.dg-dash-verdict{flex:1 1 auto;display:flex;align-items:center;gap:16px;box-sizing:border-box;min-width:0;padding:16px 18px;border-radius:14px;border:1px solid var(--dg-line);background:var(--dg-well);color:var(--dg-ink)}
+.dg-dash-verdict{flex:0 0 auto;display:flex;align-items:center;gap:16px;box-sizing:border-box;min-width:0;padding:16px 18px;border-radius:14px;border:1px solid var(--dg-line);background:var(--dg-well);color:var(--dg-ink)}
 .dg-dash-verdict-text{display:flex;flex-direction:column;gap:6px;min-width:0}
 .dg-dash-verdict-text>b{font-size:clamp(28px,11cqi,42px);line-height:1.05;font-weight:700;letter-spacing:.02em;overflow-wrap:anywhere}
 .dg-dash-verdict-text>span{font-size:13.5px;line-height:1.45;color:var(--dg-ink-2)}
@@ -48,6 +49,8 @@
 .dg-dash-cmd-line.is-lit{color:#fff;background:var(--dg-accent-soft);border-color:var(--dg-accent-line);text-shadow:0 0 14px rgba(231,19,28,.6)}
 .dg-dash-cmd-line.is-lit>i{background:var(--dg-accent);box-shadow:0 0 0 3px rgba(231,19,28,.22),0 0 12px rgba(231,19,28,.9)}
 .dg-dash-edit{flex:none;min-height:44px;min-width:64px}
+/* Keterangan papan yang terlihat (belum diatur / tidak dapat dimuat / belum aktif), selebar kartu di bawah dua baris. */
+.dg-dash-cmd-note{flex:1 1 100%;min-width:0;overflow-wrap:anywhere}
 @media(forced-colors:active){.dg-dash-cmd-line.is-lit{border-color:Highlight}.dg-dash-cmd-line.is-lit>i{background:Highlight}}
 
 /* ---------- baris 2: Info Navigasi | Cuaca | Hidrografi ---------- */
@@ -141,6 +144,7 @@
 .dg-dash-item-foot{display:block;margin-top:auto;padding-top:4px;font-size:12px;line-height:1.4;color:var(--dg-dim);overflow-wrap:anywhere}
 .dg-dash-item>.dg-dash-link{margin-top:auto}
 .dg-dash-item>.dg-dash-link+.dg-dash-item-foot{margin-top:0}
+.dg-dash-item>.dg-dash-link.dg-dash-more+.dg-dash-item-foot{margin-top:auto}
 .dg-dash-none{margin:0;font-size:22px;font-weight:600;line-height:1;color:var(--dg-ink)}
 .dg-dash-news{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
 .dg-dash-news li{display:flex;flex-direction:column;gap:3px;padding:10px 0;border-top:1px solid var(--dg-line);min-width:0}
@@ -152,6 +156,9 @@
 .dg-dash-sched time{font-weight:600;font-variant-numeric:tabular-nums;color:var(--dg-info)}
 .dg-dash-sched span{overflow-wrap:anywhere}
 .dg-dash-body{margin:0;font-size:13.5px;line-height:1.55;color:var(--dg-ink-2);white-space:pre-line;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:7;line-clamp:7;overflow:hidden}
+/* "Tampilkan semua": isi lengkap tanpa potongan; tombol tepat di bawah teks (bukan didorong ke dasar kartu). */
+.dg-dash-body.is-open{display:block;-webkit-line-clamp:unset;line-clamp:none;overflow:visible}
+.dg-dash-item>.dg-dash-link.dg-dash-more{margin-top:-6px}
 /* Tautan teks (Lihat arsip, Semua pengumuman, kegiatan lain): target sentuh 44 px */
 .dg-dash-link{align-self:flex-start;display:inline-flex;align-items:center;min-height:44px;padding:0 4px;border:0;background:transparent;color:var(--dg-info);font:inherit;font-size:13.5px;font-weight:600;cursor:pointer;text-decoration:underline;text-decoration-color:rgba(127,178,229,.4);text-underline-offset:3px}
 .dg-dash-link:hover{color:#A9CCF0}

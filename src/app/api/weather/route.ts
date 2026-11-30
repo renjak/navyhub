@@ -11,9 +11,11 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 15;
 
-/* CDN: segar 15 menit, boleh disajikan basi 30 menit sambil diperbarui. Gagal: hanya 1 menit agar cepat pulih. */
+/* CDN: segar 15 menit, boleh disajikan basi 30 menit sambil diperbarui. Gagal: tidak disimpan di browser maupun CDN
+   (no-store), agar "Coba lagi" benar-benar sampai ke server; perlindungan ke BMKG dipegang memo kegagalan per instance
+   (FAIL_MEMO_MS) dan satu pemuatan bersama untuk permintaan serentak di src/app/bmkg.ts. */
 const CACHE_OK = "public, max-age=300, s-maxage=900, stale-while-revalidate=1800";
-const CACHE_FAIL = "public, max-age=30, s-maxage=60, stale-while-revalidate=60";
+const CACHE_FAIL = "no-store";
 
 /* Cache per instance fungsi (data BMKG publik, bukan data pengguna). */
 const cache: WeatherCache = newWeatherCache();

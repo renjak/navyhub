@@ -9,8 +9,9 @@ import assert from "node:assert/strict";
 import { nmeaChecksum, parseNmeaSentence, MAX_NMEA_LENGTH } from "./nmea.ts";
 import {
   generateSimNmea, simEnvironment, relativeWind, simSensorsFromNmea, simChecksum, sentenceType,
-  SIM_RANGES, SIM_NMEA_TYPES,
+  SIM_RANGES, SIM_NMEA_TYPES, SEA_STATES, seaStateFromWaveHeight, simSeaState,
 } from "./nmeaSim.ts";
+import { waveCodeFromCategory, waveCodeFromHeight } from "./bmkg.ts";
 
 const T0 = Date.parse("2026-11-30T03:00:00Z"); // 10.00 WIB
 const base = { nowMs: T0, lat: -6.042, lon: 106.887, cogDeg: 55, sogKn: 12, headingDeg: 58.4 };
@@ -161,4 +162,18 @@ test("simSensorsFromNmea: waktu = waktu simulasi, kalimat rusak diabaikan", () =
   const broken = out.map(s => s.slice(0, -2) + (s.endsWith("00") ? "01" : "00"));
   const none = simSensorsFromNmea(broken, T0, s => parseNmeaSentence(s));
   assert.equal(none.heading, null); assert.equal(none.depth, null); assert.equal(none.weather.at, null);
+});
+
+test("keadaan laut: nama & rentang mengikuti WMO 3700; kategori BMKG memetakan ke nama yang sejalan", () => {
+  assert.deepEqual(SEA_STATES.map(x => x.code), [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+  assert.deepEqual(SEA_STATES.map(x => x.name), ["tenang", "beriak", "halus", "ombak ringan", "sedang", "kasar", "sangat kasar", "tinggi", "sangat tinggi", "ekstrem"]);
+  assert.deepEqual(SEA_STATES.map(x => x.waveM[1]), [0, 0.1, 0.5, 1.25, 2.5, 4, 6, 9, 14, null]);
+  // WMO 3 "slight" 0,5–1,25 m = BMKG "Rendah"; WMO 4 "moderate" 1,25–2,5 m = BMKG "Sedang"
+  assert.equal(SEA_STATES[waveCodeFromCategory("Rendah")].name, "ombak ringan");
+  assert.equal(SEA_STATES[waveCodeFromCategory("Sedang")].name, "sedang");
+  assert.equal(seaStateFromWaveHeight(1.25).code, 3);
+  assert.equal(seaStateFromWaveHeight(1.3).name, "sedang");
+  for (const h of [0, 0.05, 0.3, 0.8, 2, 3, 5, 7, 12, 20]) assert.equal(seaStateFromWaveHeight(h).code, waveCodeFromHeight(h), "h=" + h);
+  assert.equal(simSeaState(8).name, "ombak ringan");                  // Beaufort 3 → WMO 3
+  assert.equal(simSeaState(null), null);
 });

@@ -1,11 +1,10 @@
 "use client";
-import { useCallback, useEffect, useId, useMemo, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { NavControls, fixState, timeWibSec, useHaluan, useNav } from "./NavRuntime";
 import { SimNmeaChip } from "./SensorReadout";
 import { dateId, friendlyError, latLonDms, nfId, timeId, todayWib } from "./displayId";
-import { IS_WEB_DEMO } from "./demo/mode";
 import NavMapButton from "./NavMap";
 import { requestArchiveTab } from "./ArchiveCenter";
 import CrewNotices from "./CrewNotices";
@@ -15,7 +14,8 @@ import "./styles/dashboard.css";
 const VesselModel3D = dynamic(() => import("./VesselModel3D"), { ssr: false, loading: () => <div className="dg-3d-loading">Memuat model 3D…</div> });
 
 /* Dasbor (Versi 2.1.7, tata letak menurut gambar acuan pemilik; warna & glassmorphism tetap).
-   Baris 1: model 3D kapal murni (tanpa bingkai, panel Telemetri atau bilah tampilan) | Status Kesiapan Kapal + papan
+   Baris 1: model 3D kapal murni (tanpa bingkai, panel Telemetri, bilah tampilan, cincin arah atau titik status; sama di
+   demo dan setelah login) | Status Kesiapan Kapal + papan
    dua baris "OPERASI : <nama>" / "BINPANG" (satu menyala; diatur manual Komandan/Admin, tidak dari kondisi kapal).
    Baris 2: Info Navigasi | Cuaca (prakiraan BMKG lewat /api/weather) | Hidrografi (pasang surut, arus, keadaan laut).
    Baris 3: Informasi Umum (Berita, PHST, Perintah Malam, Perintah Khusus Komandan). Baris 4: notifikasi.
@@ -107,7 +107,8 @@ function tideSummary(rows: Row[], today: string, nowHm: string): { tide: TideRef
 type SeaBmkg = { state: SeaState | null; cat: string | null; lo: number | null; hi: number | null; area: string | null };
 type WxData = { desc: string | null; icon: string | null; isDay: boolean | null; t: number | null; hu: number | null; ws: number | null; wdDeg: number | null; wd: string | null; wdId: string | null;
   vs: string | null; place: string | null; at: string | null; tz: string | null; stale: boolean; sea: SeaBmkg | null };
-type Wx = { s: "loading" } | { s: "err" } | { s: "ok"; v: WxData };
+/** err.at = waktu server terakhir benar-benar menghubungi BMKG (checked_at), bila dikirim. */
+type Wx = { s: "loading" } | { s: "err"; at: string | null } | { s: "ok"; v: WxData };
 /** Kategori gelombang BMKG Maritim → kode WMO (Tenang 0,1–0,5 m … Sangat Ekstrem > 9 m). */
 const BMKG_WAVE: Record<string, number> = { "tenang": 2, "rendah": 3, "sedang": 4, "tinggi": 5, "sangat tinggi": 6, "ekstrem": 7, "sangat ekstrem": 8 };
 function parseSea(m: unknown): SeaBmkg | null {
@@ -199,6 +200,29 @@ function LevelIcon({ level }: { level: ReadinessLevel }) {
     {level === "siap_terbatas" && <path d="M24 13v14M24 33.5v1.5" />}
     {level === "tidak_siap" && <path d="M16.5 16.5l15 15M31.5 16.5l-15 15" />}
   </svg>;
+}
+
+/** Isi perintah panjang (Perintah Malam, Perintah Khusus): ringkas 7 baris; bila terpotong muncul tombol
+    "Tampilkan semua" / "Tutup" (aria-expanded) agar seluruh isi dapat dibaca setiap akun, tanpa dialog. */
+function ClampText({ text, label }: { text: string; label: string }) {
+  const ref = useRef<HTMLParagraphElement>(null);
+  const [open, setOpen] = useState(false), [over, setOver] = useState(false);
+  const id = useId();
+  useEffect(() => { setOpen(false); }, [text]);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const check = () => { if (!el.classList.contains("is-open")) setOver(el.scrollHeight - el.clientHeight > 1); };
+    check();
+    const ro = new ResizeObserver(check);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [text]);
+  return <>
+    <p ref={ref} id={id} className={"dg-dash-body" + (open ? " is-open" : "")}>{text}</p>
+    {(over || open) && <button type="button" className="dg-dash-link dg-dash-more" aria-expanded={open} aria-controls={id} onClick={() => setOpen(v => !v)}>
+      {open ? "Tutup" : "Tampilkan semua"}<span className="dg-sr"> {label}</span></button>}
+  </>;
 }
 
 /* ---------- Papan Komando (public.command_board): dialog ubah ---------- */
@@ -379,25 +403,26 @@ export default function DashboardHome({ supabase: sb, unitId, userId, role, gree
     return { key: k, label: k === "live" ? "Terkini" : k === "proxy" ? "Proksi perangkat Admin" : k === "stale" ? "Data lama" : "Belum ada data" };
   })();
   const depth = view.depth;
-  const toNav = () => {
-    const el = document.getElementById("dg-dash-nav");
-    if (!el) return;
-    el.scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
-  };
 
   /* ---------- Cuaca: prakiraan BMKG terkini (/api/weather; tanpa rahasia, cache server ±15 menit) ---------- */
   const [wx, setWx] = useState<Wx>({ s: "loading" });
   const [wxTick, setWxTick] = useState(0);
+  /* "Coba lagi" harus benar-benar sampai ke server: permintaan itu melewati cache browser (cache: "no-store"). */
+  const wxNoStore = useRef(false);
   useEffect(() => {
     let live = true;
     const ac = new AbortController();
     const to = window.setTimeout(() => ac.abort(), 12_000);
+    const noStore = wxNoStore.current;
+    wxNoStore.current = false;
     (async () => {
       try {
-        const r = await fetch("/api/weather", { signal: ac.signal, headers: { accept: "application/json" } });
-        const d = parseWeather(await r.json().catch(() => null));
-        if (live) setWx(d ? { s: "ok", v: d } : { s: "err" });
-      } catch { if (live) setWx({ s: "err" }); }
+        const r = await fetch("/api/weather", { signal: ac.signal, cache: noStore ? "no-store" : "default", headers: { accept: "application/json" } });
+        const j: unknown = await r.json().catch(() => null);
+        const d = parseWeather(j);
+        const at = j && typeof j === "object" && typeof (j as Row).checked_at === "string" && Number.isFinite(Date.parse((j as Row).checked_at)) ? (j as Row).checked_at as string : null;
+        if (live) setWx(d ? { s: "ok", v: d } : { s: "err", at });
+      } catch { if (live) setWx({ s: "err", at: null }); }
       finally { window.clearTimeout(to); }
     })();
     return () => { live = false; ac.abort(); window.clearTimeout(to); };
@@ -434,12 +459,6 @@ export default function DashboardHome({ supabase: sb, unitId, userId, role, gree
   const night = nights[0];
   const msg = (q: Q<unknown>, off: string, err: string) => (q.s === "loading" ? "Memuat…" : q.s === "off" ? off : q.s === "err" ? err : "");
 
-  /* Model 3D murni (prop bare): tanpa panel Telemetri dan bilah tampilan. Tampilan awal sama seperti sebelumnya
-     (telemetri saat demo/simulasi/posisi terkini, selain itu status); kunci tetap agar simulasi otomatis tidak memasang ulang model. */
-  const realKey = fixState(navRt.gps);
-  const initial3d = IS_WEB_DEMO || sim || realKey === "live" || realKey === "proxy" ? "telemetri" as const : "status" as const;
-  const key3d = IS_WEB_DEMO ? "3d-demo" : sim ? "3d-sim" : "3d-real";
-
   return (
     <div className="dg-dash">
       <section className="dg-titlebar">
@@ -449,10 +468,11 @@ export default function DashboardHome({ supabase: sb, unitId, userId, role, gree
       {/* Baris 1: model 3D kapal murni | Status Kesiapan Kapal + Operasi/Binpang */}
       <section className="dg-dash-top">
         <div className="dg-dash-ship">
+          {/* Model 3D saja (keputusan pemilik): bare = tanpa panel/bilah, cincin arah, penanda utara atau titik status;
+              tampilan tetap sama di web demo dan setelah login. Seret untuk memutar tetap berfungsi. */}
           <VesselModel3D supabase={sb} unitId={unitId} userId={userId} role={role} canAccessClassV={canAccessClassV}
-            key={key3d} modes={["status", "telemetri"]} initialMode={initial3d} bare
+            modes={["status"]} initialMode="status" bare
             nav={{ gps: navRt.gps, sim: navRt.sim, sensors: navRt.sensors, simSensors: navRt.simSensors }}
-            onExternalMode={(m, partId) => m === "telemetri" ? toNav() : onOpen(m === "tangki" ? "NAVYSTOCK" : m === "jaga" || m === "putar-ulang" || m === "latihan" ? "NAVYLOG" : "NAVYMAINT", partId)}
             className="dg-3d" />
         </div>
         <div className="dg-dash-side">
@@ -475,8 +495,8 @@ export default function DashboardHome({ supabase: sb, unitId, userId, role, gree
               <li className={"dg-dash-cmd-line" + (opMode === "operasi" ? " is-lit" : "")}><i aria-hidden="true" /><span>OPERASI : <span className="dg-dash-cmd-name">{opName}</span></span>{opMode === "operasi" && <span className="dg-sr"> (aktif)</span>}</li>
               <li className={"dg-dash-cmd-line" + (opMode === "binpang" ? " is-lit" : "")}><i aria-hidden="true" /><span>BINPANG</span>{opMode === "binpang" && <span className="dg-sr"> (aktif)</span>}</li>
             </ul>
-            {boardNote && <span className="dg-sr" role="status">{boardNote}</span>}
             {canEditBoard && <button type="button" className="dg-btn dg-dash-edit" onClick={() => setEdit("mode")} aria-label="Ubah Operasi atau Binpang">Ubah</button>}
+            {boardNote && <p className="dg-note dg-dash-cmd-note" role="status">{boardNote}</p>}
           </section>
         </div>
       </section>
@@ -542,8 +562,8 @@ export default function DashboardHome({ supabase: sb, unitId, userId, role, gree
             <div>
               <span>Kondisi cuaca</span>
               <b>{wx.s === "loading" ? "Memuat data BMKG…" : "Data BMKG tidak dapat dimuat"}</b>
-              {wx.s === "err" && <small>Prakiraan cuaca BMKG belum dapat diambil saat ini.</small>}
-              {wx.s === "err" && <button type="button" className="dg-dash-link" onClick={() => { setWx({ s: "loading" }); setWxTick(n => n + 1); }}>Coba lagi</button>}
+              {wx.s === "err" && <small>Prakiraan cuaca BMKG belum dapat diambil saat ini{wx.at ? " (dicoba " + timeWibSec(wx.at) + ")" : ""}.</small>}
+              {wx.s === "err" && <button type="button" className="dg-dash-link" onClick={() => { wxNoStore.current = true; setWx({ s: "loading" }); setWxTick(n => n + 1); }}>Coba lagi</button>}
             </div>
           </div>}
         </article>
@@ -612,7 +632,7 @@ export default function DashboardHome({ supabase: sb, unitId, userId, role, gree
               <h3 id="dg-dash-night-h" className="dg-h">Perintah Malam</h3>
               {night && <small className="dg-dash-item-meta">{dateId(night.order_date || today, { weekday: "long", day: "numeric", month: "short", year: "numeric" })}{night.issued_at ? " · terbit " + timeId(night.issued_at) + " WIB" : ""}</small>}
             </div>
-            {night ? <p className="dg-dash-body">{String(night.body || "").trim() || "—"}</p>
+            {night ? <ClampText text={String(night.body || "").trim() || "—"} label="Perintah Malam" />
               : <><p className="dg-dash-none">—</p><p className="dg-note">{msg(data.night, "Perintah Malam belum aktif di database ini.", "Perintah Malam tidak dapat dimuat.") || "Belum ada Perintah Malam terbit untuk hari ini."}</p></>}
             {night && <small className="dg-dash-item-foot">{txt(night.issued_by_name) ?? "—"}{nights.length > 1 ? ` · +${nights.length - 1} adendum` : ""}</small>}
           </article>
@@ -622,7 +642,7 @@ export default function DashboardHome({ supabase: sb, unitId, userId, role, gree
               <h3 id="dg-dash-khusus-h" className="dg-h">Perintah Khusus</h3>
               {canEditBoard && <button type="button" className="dg-btn dg-dash-edit" onClick={() => setEdit("order")} aria-label="Ubah Perintah Khusus Komandan">Ubah</button>}
             </div>
-            {board.s === "ok" ? (specialOrder ? <p className="dg-dash-body">{specialOrder}</p> : <p className="dg-note">Belum ada perintah khusus.</p>)
+            {board.s === "ok" ? (specialOrder ? <ClampText text={specialOrder} label="Perintah Khusus" /> : <p className="dg-note">Belum ada perintah khusus.</p>)
               : <><p className="dg-dash-none">{board.s === "loading" ? "…" : "—"}</p><p className="dg-note">{board.s === "loading" ? "Memuat…" : board.s === "off" ? "Perintah Khusus belum aktif di database ini." : "Perintah Khusus tidak dapat dimuat."}</p></>}
             {specialOrder && <small className="dg-dash-item-foot">Komandan KRI{specialAt ? " · diubah " + dateId(specialAt) + " " + timeId(specialAt) + " WIB" : ""}</small>}
           </article>

@@ -721,10 +721,12 @@ const READINESS_DEFS: ReadyDef[] = [
   { d: 0, dept: "LOG", division: "Minlog", status: "diajukan", p: "siap", m: "siap", l: "siap", by: ACC.bagus, t: "07:00", sub: [ACC.kabuzen, "07:30"],
     summary: "Laporan Divisi Minlog: bahan makanan cukup; beberapa barang menunggu pengadaan. (demo)" },
 ];
+/* Versi 2.1.7: butir 3 selaras dengan Status Kesiapan Kapal demo SIAP (sebelumnya "Mesin utama 2 dalam perbaikan …").
+   Sama persis dengan demo_ensure_v215() dan blok $night$ di supabase/demo/v217.sql. */
 export const DEMO_NIGHT_ORDER_BODY = [
   "1. Kapal sandar di dermaga; tali tambat dan ganjal diperiksa setiap 2 jam oleh Bintara Jaga.",
   "2. Perwira Jaga memantau cuaca; bila angin di atas 20 knot, tambah tali tambat dan laporkan kepada Komandan.",
-  "3. Mesin utama 2 dalam perbaikan dan tidak dihidupkan tanpa izin Kadep Mesin.",
+  "3. Mesin utama dan generator siap; menghidupkan atau menguji mesin hanya dengan izin Kadep Mesin dan dilaporkan kepada Perwira Jaga.",
   "4. Bangunkan Komandan bila ada tamu dinas, perintah baru dari pangkalan, atau keadaan darurat.",
   "(Perintah Malam contoh — demo)",
 ].join("\n");

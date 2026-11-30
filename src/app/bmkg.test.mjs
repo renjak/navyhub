@@ -10,7 +10,7 @@ import {
   parseBmkgForecast, pickClosest, buildWeatherPayload, loadWeather, newWeatherCache, weatherFail, adm4Candidates,
   forecastUrl, maritimeUrl, parseBmkgMaritime, parseWaveRange, waveCodeFromHeight, waveCodeFromCategory, kmhToKnots,
   compassId, weatherIcon, tzOffsetHours, parseUtcStamp, parseLocalStamp, formatLocal, cleanNum, cleanText,
-  HOMEPORT_ADM4_CANDIDATES, BMKG_ATTRIBUTION, WEATHER_FAIL_MESSAGE, FORECAST_FRESH_MS, FORECAST_STALE_MS,
+  HOMEPORT_ADM4_CANDIDATES, BMKG_ATTRIBUTION, WEATHER_FAIL_MESSAGE, FORECAST_FRESH_MS, FORECAST_STALE_MS, FAIL_MEMO_MS,
 } from "./bmkg.ts";
 
 const fx = name => JSON.parse(readFileSync(new URL("./__fixtures__/" + name, import.meta.url), "utf8"));
@@ -399,6 +399,78 @@ test("layanan: maritim opsional (env BMKG_MARITIME_AREA); gagal maritim tidak me
   const r3 = await loadWeather({ fetchJson: h, nowMs: now, cache: newWeatherCache(), marineAreaEnv: "../bad" });
   assert.equal(r3.marine, null);
   assert.equal(h.calls.length, 1);             // area tidak sah → tidak ada permintaan maritim
+});
+
+test("layanan: memo kegagalan — selama FAIL_MEMO_MS BMKG tidak dihubungi lagi; checked_at = percobaan terakhir", async () => {
+  const cache = newWeatherCache();
+  const t0 = T("2026-11-30T08:10:00Z");
+  let virt = 0;
+  const down = fakeFetch(() => undefined);
+  const timed = async (u, t) => { virt += t; return down(u, t); };   // setiap percobaan menghabiskan batas waktunya
+  const r1 = await loadWeather({ fetchJson: timed, nowMs: t0, cache, clock: () => virt });
+  assert.equal(r1.ok, false);
+  const n1 = down.calls.length;
+  assert.ok(n1 >= 1 && n1 <= 2, "putaran pertama dibatasi anggaran 8 s");
+  for (const dt of [1, 5_000, FAIL_MEMO_MS - 1]) {
+    const r = await loadWeather({ fetchJson: timed, nowMs: t0 + dt, cache, clock: () => virt });
+    assert.equal(r.ok, false);
+    assert.equal(r.checked_at, new Date(t0).toISOString());          // waktu percobaan BMKG yang sebenarnya
+  }
+  assert.equal(down.calls.length, n1);                               // tidak ada permintaan BMKG baru selama memo
+  const back = fakeFetch(() => OK);
+  const r2 = await loadWeather({ fetchJson: back, nowMs: t0 + FAIL_MEMO_MS, cache });
+  assert.equal(r2.ok, true);                                         // memo habis → percobaan baru berhasil
+  assert.equal(back.calls.length, 1);
+  assert.equal(cache.forecastFailAt, null);
+  assert.ok(FAIL_MEMO_MS >= 10_000 && FAIL_MEMO_MS <= 60_000);
+});
+
+test("layanan: memo kegagalan tetap menyajikan data terakhir (stale) tanpa menghubungi BMKG", async () => {
+  const cache = newWeatherCache();
+  const t0 = T("2026-11-30T06:00:00Z");
+  assert.equal((await loadWeather({ fetchJson: fakeFetch(() => OK), nowMs: t0, cache })).ok, true);
+  const down = fakeFetch(() => undefined);
+  const a = await loadWeather({ fetchJson: down, nowMs: t0 + FORECAST_FRESH_MS + 1, cache });
+  assert.equal(a.stale, true);
+  const n = down.calls.length;
+  const b = await loadWeather({ fetchJson: down, nowMs: t0 + FORECAST_FRESH_MS + 5_000, cache });
+  assert.equal(b.ok, true);
+  assert.equal(b.stale, true);
+  assert.equal(down.calls.length, n);
+});
+
+test("layanan: memo kegagalan maritim per area", async () => {
+  const cache = newWeatherCache();
+  const now = T("2026-11-30T08:10:00Z");
+  const f = fakeFetch(url => url.includes("peta-maritim") ? undefined : OK);
+  const r = await loadWeather({ fetchJson: f, nowMs: now, cache, marineAreaEnv: "X.00_Perairan Uji" });
+  assert.equal(r.ok, true);
+  assert.equal(r.marine, null);
+  const marineCalls = () => f.calls.filter(c => c.url.includes("peta-maritim")).length;
+  assert.equal(marineCalls(), 1);
+  await loadWeather({ fetchJson: f, nowMs: now + 1_000, cache, marineAreaEnv: "X.00_Perairan Uji" });
+  assert.equal(marineCalls(), 1);                                    // memo: tidak diulang
+  await loadWeather({ fetchJson: f, nowMs: now + 2_000, cache, marineAreaEnv: "X.01_Perairan Lain" });
+  assert.equal(marineCalls(), 2);                                    // area lain: dicoba
+});
+
+test("layanan: permintaan serentak berbagi satu pemuatan (tanpa pengambilan ganda ke BMKG)", async () => {
+  const cache = newWeatherCache();
+  const now = T("2026-11-30T08:10:00Z");
+  let release;
+  const gate = new Promise(r => { release = r; });
+  const calls = [];
+  const slow = async (url, t) => { calls.push(url); await gate; return null; };
+  const ps = Array.from({ length: 5 }, () => loadWeather({ fetchJson: slow, nowMs: now, cache }));
+  assert.ok(cache.inflight, "satu pemuatan sedang berjalan");
+  assert.equal(new Set(ps).size, 1, "semua pemanggil menerima promise yang sama");
+  release();
+  const rs = await Promise.all(ps);
+  assert.ok(rs.every(r => r.ok === false));
+  assert.ok(calls.length >= 1 && calls.length <= 4, "hanya satu putaran kandidat untuk lima permintaan: " + calls.length);
+  assert.equal(cache.inflight, null);                                // dilepas setelah selesai
+  const ok = fakeFetch(() => OK);
+  assert.equal((await loadWeather({ fetchJson: ok, nowMs: now + FAIL_MEMO_MS, cache })).ok, true);
 });
 
 /* ---------------------------------------------------------------- fetch nyata ke server HTTP lokal (bukan BMKG) */

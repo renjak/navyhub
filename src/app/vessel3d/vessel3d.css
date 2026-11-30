@@ -132,5 +132,4 @@ button.v3d-row:hover{background:rgba(255,255,255,.06)}
  .v3d-embed.v3d-single .v3d-modes{display:none}
  .v3d-embed.v3d-single .v3d-panel{bottom:8px}
 }
-/* Versi 2.1.7: model 3D murni di Dasbor (prop bare) — tanpa bilah tampilan dan panel; hanya catatan galat kecil. */
-.v3d-bare-msg{position:absolute;left:12px;bottom:12px;max-width:calc(100% - 24px);margin:0;padding:7px 12px;border-radius:12px;font-size:12.5px;line-height:1.4;color:var(--v3d-ink);border:1px solid rgba(255,90,95,.45);background:rgba(9,17,29,.82);z-index:3;pointer-events:none}
+/* Versi 2.1.7: model 3D murni di Dasbor (prop bare) tidak merender bilah tampilan, panel, spanduk atau titik; tidak perlu gaya khusus. */
