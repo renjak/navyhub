@@ -59,9 +59,10 @@ type: project
 
 **Why:** owner answers to the Nov 2026 master prompt and follow-ups.
 **How to apply:** treat as requirements; do not revert without the owner.
-- GPS (owner, 30 Nov 2026, 2.1.8): "GPS-nya pakai device saya ini, jadi GPS tetap asli; kalau offline pakai lokasi terakhir".
-  Web demo position = this device's geolocation (watchPosition), local only (never sent), last fix kept in localStorage
-  for offline/no-permission; the simulation never moves the shown position (it still drives speed/heading/depth/wind and
-  the sailing 3D model). Ship app unchanged (ship GPS / Admin Master GPS via database).
+- GPS (owner, 30 Nov 2026, 2.1.8): "Admin = posisi kapal". In the ship app (login; browser: navyhub.app/?login=1)
+  the Admin's Master GPS starts by itself and posts admin_device_gps every 30 s; that stored fix is the ship position for
+  every account and the web demo (/api/demo-position). Offline/closed → everyone sees the last stored fix. The web demo
+  never reads the visitor's location. The simulation never moves the shown position (still drives speed/heading/depth/
+  wind and the sailing 3D model). Master GPS is an ON/OFF switch; manual OFF is remembered for the tab session.
 - Weather visibility must never be empty (owner, 2.1.8): BMKG closest entry → BMKG entry ≤ 3 h → METAR WIHH/WIII.
 

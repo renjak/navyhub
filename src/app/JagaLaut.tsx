@@ -27,7 +27,7 @@ const WATCHES: Watch[] = [
 const BLOCKS = [0, 4, 8, 12, 16, 20].map(h => ({ start: h, end: h + 4, watch: WATCHES.find(w => w.ranges.some(([s]) => s === h))! }));
 const hh = (h: number) => String(h % 24).padStart(2, "0") + ".00";
 const wibNow = () => { const p = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Jakarta", hour: "2-digit", minute: "2-digit", hour12: false }).formatToParts(new Date()); const h = Number(p.find(x => x.type === "hour")?.value) % 24, m = Number(p.find(x => x.type === "minute")?.value); return h * 60 + m; };
-const srcLabel = (s?: string | null) => s === "onboard_gps" ? "GPS kapal" : s === "admin_device_gps" ? "Perangkat Admin (proksi)" : s === "device_gps" ? "GPS perangkat ini" : s === "SIMULATION" ? "Simulasi (bukan posisi nyata)" : s === "demo_fallback" ? "Posisi demo" : s ? s : "—";
+const srcLabel = (s?: string | null) => s === "onboard_gps" ? "GPS kapal" : s === "admin_device_gps" ? "GPS Admin" : s === "SIMULATION" ? "Simulasi (bukan posisi nyata)" : s === "demo_fallback" ? "Posisi demo" : s ? s : "—";
 const kn = (v: number) => v.toLocaleString("id-ID", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + " kn";
 
 type Code = "PH-MH" | "PT-DH" | "SH-LM";

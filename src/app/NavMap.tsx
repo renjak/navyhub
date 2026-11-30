@@ -1,10 +1,10 @@
 "use client";
 import Portal from "./Portal";
 import { useEffect, useState } from "react";
-import { DEVICE_GPS_SOURCE, fixState, useNav } from "./NavRuntime";
+import { fixState, useNav } from "./NavRuntime";
 
-/* Map button + modal (OpenStreetMap embed). 2.1.8 (owner): always the real position — the recorded fix, or in the web
-   demo this device's GPS (or its last location while offline) — never the simulated track.
+/* Map button + modal (OpenStreetMap embed). 2.1.8 (owner): always the recorded position — onboard GPS or the Admin's
+   device GPS ("Admin = ship position"), the last one while offline — never the simulated track.
    UI is always Bahasa Indonesia (P2); `lang` is accepted and ignored so older callers still type-check. */
 export default function NavMapButton({ label = "Buka peta", className = "dg-btn" }: { label?: string; className?: string; lang?: "en" | "id" }) {
   const { gps, reload } = useNav();
@@ -29,7 +29,7 @@ export default function NavMapButton({ label = "Buka peta", className = "dg-btn"
         </div>
         <iframe className="dg-map" title="Peta OpenStreetMap dengan posisi kapal" src={src} loading="lazy" referrerPolicy="no-referrer-when-downgrade" />
         <div className="dg-map-foot">
-          <span>{gps ? `${gps.source === "demo_fallback" ? "Posisi demo (cadangan) · bukan GPS kapal" : gps.source === DEVICE_GPS_SOURCE ? (st === "proxy" ? "GPS perangkat ini · terkini" : "Lokasi terakhir perangkat ini") : st === "live" ? "GPS kapal · terkini" : st === "proxy" ? "Perangkat Admin (proksi) · terkini, bukan GPS kapal" : "Posisi terakhir · data lama"} · ${when(gps.position_at)}` : "Belum ada data posisi kapal"}</span>
+          <span>{gps ? `${gps.source === "demo_fallback" ? "Posisi demo (cadangan) · bukan GPS kapal" : st === "live" ? "GPS kapal · terkini" : st === "proxy" ? "Posisi kapal · GPS Admin · terkini" : "Posisi terakhir"} · ${when(gps.position_at)}` : "Belum ada data posisi kapal"}</span>
           <span className="dg-map-actions">
             <button type="button" className="dg-btn" onClick={reload}>Muat ulang</button>
             <a className="dg-btn" href={shown ? `https://www.openstreetmap.org/?mlat=${shown.latitude}&mlon=${shown.longitude}#map=9/${shown.latitude}/${shown.longitude}` : "https://www.openstreetmap.org/#map=5/-2.5/118"} target="_blank" rel="noreferrer">Buka di OpenStreetMap ↗</a>

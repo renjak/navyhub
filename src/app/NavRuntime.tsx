@@ -69,59 +69,15 @@ export function fixState(f: Fix | null): "live" | "proxy" | "stale" | "none" {
   if (!f) return "none";
   const age = (Date.now() - new Date(f.position_at).getTime()) / 60000;
   if (f.source === "onboard_gps" && age <= 15) return "live";
-  if ((f.source === "admin_device_gps" || f.source === DEVICE_GPS_SOURCE) && age <= 2) return "proxy";
+  if (f.source === "admin_device_gps" && age <= 2) return "proxy";
   return "stale";
 }
 
-/* ---------- GPS perangkat ini (2.1.8, pemilik: "GPS-nya pakai device saya ini, jadi GPS tetap asli; kalau saya sedang
-   offline berarti pakai lokasi terakhir") — hanya web demo. Lokasi dibaca dari layanan lokasi perangkat (watchPosition,
-   akurasi tinggi), TIDAK dikirim ke server mana pun; lokasi terakhir disimpan hanya di perangkat ini (localStorage)
-   sehingga saat offline / GPS tidak merespons / halaman dimuat ulang tetap tampil lokasi terakhir. ---------- */
-export const DEVICE_GPS_SOURCE = "device_gps";
-const DEVICE_FIX_KEY = "alnav-dms-device-fix";
-const DEVICE_MIN_MS = 5000, DEVICE_MIN_M = 10;
-function readStoredDeviceFix(): Fix | null {
-  try {
-    const raw = typeof localStorage !== "undefined" ? localStorage.getItem(DEVICE_FIX_KEY) : null;
-    const f = raw ? JSON.parse(raw) : null;
-    if (!f || !Number.isFinite(f.latitude) || !Number.isFinite(f.longitude) || Math.abs(f.latitude) > 90 || Math.abs(f.longitude) > 180 || !Number.isFinite(Date.parse(f.position_at))) return null;
-    return { position_at: f.position_at, latitude: f.latitude, longitude: f.longitude, speed_knots: n(f.speed_knots), course_degrees: n(f.course_degrees), source: DEVICE_GPS_SOURCE, accuracy_m: n(f.accuracy_m) };
-  } catch { return null; }
-}
-const metersBetween = (a: Fix, b: Fix) => {
-  const r = Math.PI / 180, x = (b.longitude - a.longitude) * r * Math.cos(((a.latitude + b.latitude) / 2) * r), y = (b.latitude - a.latitude) * r;
-  return Math.hypot(x, y) * 6371000;
-};
-
-export function NavRuntimeProvider({ supabase, unitId, isAdmin, autoSim = false, deviceGps = false, children }: { supabase: SupabaseClient; unitId: string; isAdmin: boolean; autoSim?: boolean;
-  /** Web demo: posisi dari GPS perangkat ini (lokal, tidak dikirim), lokasi terakhir dipakai saat offline. */
-  deviceGps?: boolean; children: React.ReactNode }) {
-  const [dbGps, setGps] = useState<Fix | null>(null), [gpsError, setGpsError] = useState("");
-  const [deviceFix, setDeviceFix] = useState<Fix | null>(null);
-  const lastDevice = useRef<Fix | null>(null);
-  useEffect(() => {
-    if (!deviceGps) return;
-    const stored = readStoredDeviceFix();
-    if (stored) { lastDevice.current = stored; setDeviceFix(stored); }
-    if (typeof navigator === "undefined" || !navigator.geolocation) return;
-    const id = navigator.geolocation.watchPosition(pos => {
-      const c = pos.coords;
-      if (!Number.isFinite(c.latitude) || !Number.isFinite(c.longitude)) return;
-      const fix: Fix = {
-        position_at: new Date(pos.timestamp || Date.now()).toISOString(), latitude: c.latitude, longitude: c.longitude,
-        speed_knots: c.speed == null || !Number.isFinite(c.speed) ? null : Math.max(0, c.speed * 1.943844),
-        course_degrees: c.heading == null || !Number.isFinite(c.heading) ? null : ((c.heading % 360) + 360) % 360,
-        source: DEVICE_GPS_SOURCE, accuracy_m: Number.isFinite(c.accuracy) ? c.accuracy : null,
-      };
-      const prev = lastDevice.current;
-      if (prev && Date.parse(fix.position_at) - Date.parse(prev.position_at) < DEVICE_MIN_MS && metersBetween(prev, fix) < DEVICE_MIN_M) return;
-      lastDevice.current = fix; setDeviceFix(fix);
-      try { localStorage.setItem(DEVICE_FIX_KEY, JSON.stringify(fix)); } catch { /* penyimpanan tidak tersedia: tetap di memori */ }
-    }, () => { /* izin ditolak / offline / belum ada fix: tetap lokasi terakhir */ }, { enableHighAccuracy: true, maximumAge: 15000, timeout: 30000 });
-    return () => navigator.geolocation.clearWatch(id);
-  }, [deviceGps]);
-  /* Posisi yang dipakai semua tampilan: GPS perangkat ini (atau lokasi terakhirnya) bila ada, selain itu posisi tercatat. */
-  const gps = deviceGps && deviceFix ? deviceFix : dbGps;
+export function NavRuntimeProvider({ supabase, unitId, isAdmin, autoSim = false, autoMaster = false, children }: { supabase: SupabaseClient; unitId: string; isAdmin: boolean; autoSim?: boolean;
+  /** Aplikasi kapal (2.1.8, pemilik: "Admin patokan GPS-nya, seolah-olah Admin adalah posisi kapalnya"): Master GPS
+      perangkat Admin berjalan otomatis saat aplikasi dibuka (kecuali Admin menghentikannya di sesi ini). */
+  autoMaster?: boolean; children: React.ReactNode }) {
+  const [gps, setGps] = useState<Fix | null>(null), [gpsError, setGpsError] = useState("");
   const [tracking, setTracking] = useState(false), [trackState, setTrackState] = useState<TrackState>("STOPPED");
   const [lastSentAt, setLastSentAt] = useState<string | null>(null), [trackError, setTrackError] = useState("");
   const [sim, setSim] = useState<Fix | null>(null);
@@ -226,6 +182,18 @@ export function NavRuntimeProvider({ supabase, unitId, isAdmin, autoSim = false,
     setTracking(false); setTrackState("STOPPED");
   }, []);
   useEffect(() => () => { enabled.current = false; if (timer.current !== null) window.clearInterval(timer.current); }, []);
+  /* Admin = posisi kapal (2.1.8): Master GPS mulai sendiri di aplikasi kapal; bila Admin menghentikannya, pilihan itu
+     diingat untuk sesi tab ini (sessionStorage) sehingga tidak langsung menyala lagi. Lokasi dikirim tiap 30 detik ke
+     /api/gps dan tersimpan; saat perangkat Admin offline semua pengguna melihat posisi terakhir yang tersimpan. */
+  const masterOffKey = "alnav-dms-master-off";
+  const startMasterByUser = useCallback(() => { try { sessionStorage.removeItem(masterOffKey); } catch { /* ignore */ } startMaster(); }, [startMaster]);
+  const stopMasterByUser = useCallback(() => { try { sessionStorage.setItem(masterOffKey, "1"); } catch { /* ignore */ } stopMaster(); }, [stopMaster]);
+  useEffect(() => {
+    if (!autoMaster || !isAdmin) return;
+    let off = false;
+    try { off = sessionStorage.getItem(masterOffKey) === "1"; } catch { /* ignore */ }
+    if (!off) startMaster();
+  }, [autoMaster, isAdmin, startMaster]);
 
   /* simulation — memory only */
   const startSim = useCallback(() => {
@@ -268,8 +236,8 @@ export function NavRuntimeProvider({ supabase, unitId, isAdmin, autoSim = false,
     return () => window.clearInterval(t);
   }, [simOn]);
 
-  const value = useMemo<Ctx>(() => ({ gps, gpsError, reload: () => void reload(), canMaster: isAdmin, tracking, trackState, lastSentAt, trackError, startMaster, stopMaster, sim, startSim, stopSim, sensors, sensorsState, reloadSensors: () => void loadSensors(), simSensors: simOut?.view ?? null }),
-    [gps, gpsError, reload, isAdmin, tracking, trackState, lastSentAt, trackError, startMaster, stopMaster, sim, startSim, stopSim, sensors, sensorsState, loadSensors, simOut]);
+  const value = useMemo<Ctx>(() => ({ gps, gpsError, reload: () => void reload(), canMaster: isAdmin, tracking, trackState, lastSentAt, trackError, startMaster: startMasterByUser, stopMaster: stopMasterByUser, sim, startSim, stopSim, sensors, sensorsState, reloadSensors: () => void loadSensors(), simSensors: simOut?.view ?? null }),
+    [gps, gpsError, reload, isAdmin, tracking, trackState, lastSentAt, trackError, startMasterByUser, stopMasterByUser, sim, startSim, stopSim, sensors, sensorsState, loadSensors, simOut]);
   return <NavCtx.Provider value={value}>{children}</NavCtx.Provider>;
 }
 
@@ -310,9 +278,11 @@ export function useHaluan(): HaluanView {
 export function NavRunningChips({ hideSim = false }: { hideSim?: boolean } = {}) {
   const { tracking, trackState, stopMaster, sim, stopSim } = useNav();
   const showSim = !!sim && !IS_WEB_DEMO && !hideSim;
-  if (!tracking && !showSim) return null;
+  /* 2.1.8: di Dasbor utama (hideSim) chip Master GPS juga disembunyikan — saklarnya ada di kartu Info Navigasi. */
+  const showMaster = tracking && !hideSim;
+  if (!showMaster && !showSim) return null;
   return <div className="dg-running" role="status">
-    {tracking && <span className={"dg-run-chip" + (trackState === "ERROR" || trackState === "UNAVAILABLE" ? " is-err" : "")}><i />Master GPS {trackState === "ACTIVE" ? "aktif" : trackState === "ACQUIRING" ? "mencari posisi" : "gangguan"}<button type="button" onClick={stopMaster} aria-label="Hentikan Master GPS">Hentikan</button></span>}
+    {showMaster && <span className={"dg-run-chip" + (trackState === "ERROR" || trackState === "UNAVAILABLE" ? " is-err" : "")}><i />Master GPS {trackState === "ACTIVE" ? "aktif" : trackState === "ACQUIRING" ? "mencari posisi" : "gangguan"}<button type="button" onClick={stopMaster} aria-label="Hentikan Master GPS">Hentikan</button></span>}
     {/* 2.1.8 (pemilik): tanpa chip simulasi di web demo dan di Dasbor utama (hideSim); di modul lain aplikasi kapal chip
         tetap tampil selama simulasi berjalan, sekaligus tombol hentinya. */}
     {showSim && <span className="dg-run-chip is-demo"><i />Simulasi berjalan<button type="button" onClick={stopSim} aria-label="Hentikan simulasi">Hentikan</button></span>}
@@ -325,8 +295,11 @@ export function NavControls() {
   const { canMaster, tracking, trackError, startMaster, stopMaster, sim, startSim, stopSim } = useNav();
   return <div className="dg-navctl is-compact">
     {canMaster && <div className="dg-navctl-row">
-      <div><b>Master GPS</b></div>
-      <button type="button" className={"dg-btn" + (tracking ? " dg-btn-stop" : "")} onClick={tracking ? stopMaster : startMaster} aria-label={tracking ? "Hentikan Master GPS" : "Aktifkan Master GPS"}>{tracking ? "Hentikan" : "Aktifkan"}</button>
+      <div><b id="dg-master-switch-l">Master GPS</b></div>
+      {/* 2.1.8: saklar on/off; menyala otomatis untuk Admin (posisi Admin = posisi kapal). */}
+      <button type="button" role="switch" aria-checked={tracking} aria-labelledby="dg-master-switch-l" className={"dg-switch" + (tracking ? " is-on" : "")} onClick={tracking ? stopMaster : startMaster}>
+        <span className="dg-switch-track" aria-hidden="true"><i /></span><b>{tracking ? "ON" : "OFF"}</b>
+      </button>
     </div>}
     <div className="dg-navctl-row">
       <div><b id="dg-sim-switch-l">Simulasi navigasi</b></div>

@@ -83,7 +83,7 @@ const COL: Record<Tone, string> = { live: "var(--v3d-ok)", demo: "var(--v3d-demo
     merah = ada masalah. Data gagal/belum dimuat → titik disembunyikan (tidak pernah hijau tanpa data, tanpa warna ketiga). */
 type Dot = "ok" | "bad";
 const DOT: Record<Dot, string> = { ok: "var(--v3d-ok)", bad: "var(--v3d-bad)" };
-const SRC: Record<string, string> = { onboard_gps: "GPS kapal", admin_device_gps: "Posisi perangkat Admin (proksi)", device_gps: "GPS perangkat ini", demo_fallback: "Posisi demo (cadangan), bukan GPS kapal" };
+const SRC: Record<string, string> = { onboard_gps: "GPS kapal", admin_device_gps: "GPS Admin", demo_fallback: "Posisi demo (cadangan), bukan GPS kapal" };
 /** Jenis posisi (ambang sama dengan NavRuntime.fixState): hanya GPS kapal ≤15 menit yang "Terkini"; proksi Admin ≤2 menit;
     posisi demo cadangan selalu berlabel demo, tidak pernah "Terkini". */
 type GpsKind = "live" | "proxy" | "demo" | "stale" | "none";
