@@ -4,6 +4,8 @@
 -- levels, edits it and submits it to the Komandan, who approves it (then it locks); simple reference
 -- lists for liferafts and tide/current tables. No built-in tide data: every row is entered by an
 -- account from a named source (never fabricated).
+-- Owner decision 30 Nov 2026: a submitted plan may be withdrawn ("Tarik kembali") to draft by the accounts
+-- that may submit it, while the Komandan has not approved it yet.
 --
 -- Additive only: four new tables (resupply_plans, resupply_plan_items, liferafts, tide_entries), one
 -- policy helper and four trigger functions in schema private, triggers, RLS policies and grants on the
@@ -30,6 +32,21 @@
 --   submit : update {status: 'diajukan'} - plan managers; the plan needs at least one line.
 --   approve ("Disetujui Komandan"): update {status: 'disetujui', commander_note?} on a 'diajukan'
 --            plan - commander or admin; no other column may change. Then plan and lines are final.
+--   withdraw ("Tarik kembali"): update {status: 'draf'} on a 'diajukan' plan, e.g.
+--            .update({ status: 'draf' }).eq('id', id).eq('unit_id', unitId).eq('status', 'diajukan').select('id')
+--            - exactly the plan managers of its department (private.can_manage_resupply, the accounts
+--            that may submit it). The plan returns to 'draf': submitted_by, submitted_by_name and
+--            submitted_at are cleared and its lines are editable again (they follow the plan status).
+--            Content (plan_date, title, notes, commander_note) cannot change in the same update (42501
+--            'Saat menarik kembali rencana, ...'); values sent for system columns (submitted_*,
+--            approved_*, created_*, unit_id, department_code) are ignored as everywhere else. Returns the
+--            row (1 row) when allowed. Not allowed -> 0 rows, no error: accounts that are not plan
+--            managers of that department, viewers, inactive accounts, other units, and any plan that is
+--            no longer 'diajukan' (approved: final). Exception: the Komandan (commander who is not a plan
+--            manager: not admin, not head of that department, not LOG) can see submitted plans in the
+--            update policy because he approves them, so his attempt reaches the trigger and is refused
+--            with 42501 'Rencana bekal ulang yang sudah diajukan tidak dapat dikembalikan ke draf.'
+--            The audit trigger records the withdraw (UPDATE row).
 --   delete : 'draf' only (its lines are deleted with it) - the creator or a plan manager.
 -- resupply_plan_items  (lines)
 --   columns: id, plan_id, unit_id (from the plan), item_id (inventory_items.id|null), item_name
@@ -74,7 +91,10 @@
 --     42501 Hanya Komandan atau Admin yang dapat menyetujui rencana bekal ulang.
 --     42501 Rencana yang sudah diajukan tidak dapat diubah; Komandan hanya dapat menambahkan catatan.
 --     42501 Rencana bekal ulang yang sudah diajukan tidak dapat diubah.
---     42501 Rencana bekal ulang yang sudah diajukan tidak dapat dikembalikan ke draf.
+--     42501 Rencana bekal ulang yang sudah diajukan tidak dapat dikembalikan ke draf.   (withdraw by an account
+--           that may not withdraw but can see the row in the update policy: the Komandan who is not a
+--           plan manager of that department)
+--     42501 Saat menarik kembali rencana, isi rencana tidak dapat diubah sekaligus.
 --     42501 Rencana bekal ulang yang sudah diajukan tidak dapat dihapus.
 --     42501 Rencana bekal ulang yang sudah disetujui Komandan bersifat final dan tidak dapat diubah atau dihapus.
 --     23514 Rencana bekal ulang baru harus disimpan sebagai draf.
@@ -191,8 +211,8 @@ create index resupply_plan_items_plan_idx on public.resupply_plan_items (plan_id
 create index resupply_plan_items_unit_idx on public.resupply_plan_items (unit_id);
 create index resupply_plan_items_item_idx on public.resupply_plan_items (item_id);
 
--- Plan managers of department p_dept: admin; or an active non-viewer account that is the department
--- head of p_dept or belongs to LOG.
+-- Plan managers of department p_dept (create, edit, submit and withdraw its plans): admin; or an active
+-- non-viewer account that is the department head of p_dept or belongs to LOG.
 create or replace function private.can_manage_resupply(p_dept text)
 returns boolean
 language sql
@@ -211,7 +231,8 @@ as $$
   ), false)
 $$;
 
--- BEFORE INSERT/UPDATE/DELETE on resupply_plans: flow, lock, identity, names, timestamps.
+-- BEFORE INSERT/UPDATE/DELETE on resupply_plans: flow (draf -> diajukan -> disetujui, diajukan -> draf =
+-- withdraw), lock, identity, names, timestamps.
 create or replace function private.guard_resupply_plan()
 returns trigger
 language plpgsql
@@ -332,7 +353,20 @@ begin
   elsif old.status = 'diajukan' and new.status = 'diajukan' then
     raise exception 'Rencana bekal ulang yang sudah diajukan tidak dapat diubah.' using errcode = '42501';
   elsif old.status = 'diajukan' and new.status = 'draf' then
-    raise exception 'Rencana bekal ulang yang sudah diajukan tidak dapat dikembalikan ke draf.' using errcode = '42501';
+    -- Withdraw ("Tarik kembali"): the plan managers of its department (the accounts that may submit it),
+    -- only while not approved (a 'disetujui' plan was refused above). The update policy already hides
+    -- submitted plans from everyone else except the Komandan (who approves them).
+    if not private.can_manage_resupply(old.department_code) then
+      raise exception 'Rencana bekal ulang yang sudah diajukan tidak dapat dikembalikan ke draf.' using errcode = '42501';
+    end if;
+    if (new.plan_date, new.title, new.notes, nullif(btrim(new.commander_note), ''))
+       is distinct from
+       (old.plan_date, old.title, old.notes, old.commander_note) then
+      raise exception 'Saat menarik kembali rencana, isi rencana tidak dapat diubah sekaligus.' using errcode = '42501';
+    end if;
+    new.submitted_by := null; new.submitted_by_name := null; new.submitted_at := null;
+    new.approved_by := null; new.approved_by_name := null; new.approved_at := null;
+    new.commander_note := null;
   else
     raise exception 'Status rencana bekal ulang tidak valid.' using errcode = '23514';
   end if;
@@ -473,14 +507,15 @@ create policy "plan managers create resupply drafts" on public.resupply_plans
     and private.can_manage_resupply(department_code)
   );
 
--- draf: edited/submitted by plan managers; diajukan: approved by commander/admin.
+-- draf: edited/submitted by plan managers; diajukan: approved by commander/admin, or withdrawn to draf by
+-- its plan managers (the trigger decides which transition each account may make).
 create policy "resupply chain updates" on public.resupply_plans
   for update to authenticated
   using (
     unit_id = (select private.current_unit_id())
     and (
       (status = 'draf' and private.can_manage_resupply(department_code))
-      or (status = 'diajukan' and (select private.is_unit_manager()))
+      or (status = 'diajukan' and ((select private.is_unit_manager()) or private.can_manage_resupply(department_code)))
     )
   )
   with check (

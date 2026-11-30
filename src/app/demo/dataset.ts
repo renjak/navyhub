@@ -583,10 +583,13 @@ export const DEMO_ARCHIVE_SEED: ReadonlyArray<Readonly<DemoRow>> = [
 
 /* =====================================================================================
    Versi 2.1.5 (demo): Laporan Kesiapan, Perintah Malam, Pengumuman, Rencana Bekal Ulang, Rakit Penolong,
-   Pasang Surut & Arus. Seluruh isi FIKTIF dan bertanda "(demo)". Tidak ada data sensor onboard
-   (gyro/kedalaman/cuaca): vessel_sensor_readings selalu kosong di demo (Haluan/Kedalaman/Cuaca tampil "—").
+   Pasang Surut & Arus. Seluruh isi FIKTIF dan bertanda "(demo)". Tidak ada data sensor onboard yang tersimpan:
+   vessel_sensor_readings selalu kosong di demo. Haluan gyro, kedalaman dan cuaca di layar demo berasal dari
+   simulasi kalimat NMEA di memori (src/app/nmeaSim.ts, berlabel "SIMULASI NMEA"), tidak pernah disimpan.
    Isi dan aturan sama dengan supabase/demo/v215.sql (public.demo_ensure_v215):
-     - Laporan Kesiapan kemarin dan hari ini untuk OPS/SIN/EKA/LOG (draf, diajukan, diketahui Komandan);
+     - Laporan Kesiapan tingkat departemen kemarin dan hari ini untuk OPS/SIN/EKA/LOG (draf, diajukan, diketahui
+       Komandan), ditambah laporan divisi hari ini menurut struktur organisasi (src/app/orgDivisions.ts):
+       OPS Senbah + Navkom, SIN MPK + MB, LOG Minlog (draf/diajukan); EKA tanpa divisi;
        snapshot dihitung dari kerusakan terbuka dan stok di bawah minimum (sama dengan trigger snapshot);
      - satu Perintah Malam terbit untuk hari ini + tanda baca tiga awak;
      - tiga pengumuman; satu draf Rencana Bekal Ulang DEPLOG yang barisnya DIHITUNG dari stok/tangki dataset
@@ -629,6 +632,20 @@ export const DEMO_V215_SPECS: Readonly<Record<DemoV215Table, DemoV215Spec>> = {
 };
 /** Pesan bersama (mesin offline dan trigger database demo). */
 export const DEMO_V215_MSG = { seed: "Data contoh tidak dapat dihapus di demo." } as const;
+
+/** Personel Komandan KRI (data asli dari pemilik; baris personel uid(T.personnel, 1)). Dikunci di demo bersama:
+    proxy (route.ts), mesin offline (demo/data.ts) dan trigger demo_lock_komandan_personnel (v215.sql) menolak
+    PATCH/DELETE yang dapat mengenai baris ini. */
+export const DEMO_KOMANDAN_PERSONNEL_ID = uid(T.personnel, 1);
+export const DEMO_KOMANDAN_LOCK_MSG = "Data Komandan (asli) dikunci di demo dan tidak dapat diubah.";
+/** true bila filter PATCH/DELETE personnel dapat mengenai baris Komandan: filter id sama dengan baris itu, atau
+    bukan tepat satu filter id=eq.<uuid lain> (tanpa filter id, beberapa filter id, operator selain eq, dsb.). */
+export function demoPersonnelFilterHitsKomandan(sp: URLSearchParams): boolean {
+  const ids = sp.getAll("id");
+  if (ids.length !== 1) return true;
+  const m = /^eq\.([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i.exec(ids[0]);
+  return !m || m[1].toLowerCase() === DEMO_KOMANDAN_PERSONNEL_ID;
+}
 
 const T215 = { readiness: 0x15, night: 0x16, ack: 0x17, notice: 0x18, plan: 0x19, planItem: 0x1a, liferaft: 0x1b, tide: 0x1c };
 const nameOf = (rows: DemoRow[] | undefined, id: string | null | undefined): string | null => {
@@ -691,6 +708,8 @@ type DemoAspect = "siap" | "siap_terbatas" | "tidak_siap";
 type ReadyDef = {
   d: -1 | 0; dept: "OPS" | "SIN" | "EKA" | "LOG"; status: "draft" | "diajukan" | "diketahui"; p: DemoAspect; m: DemoAspect; l: DemoAspect;
   by: string; t: string; sub?: [string, string]; ack?: [string, string, string | null]; summary: string;
+  /** Divisi (ejaan baku src/app/orgDivisions.ts); tanpa = tingkat departemen. */
+  division?: string;
 };
 /** Sama dengan daftar VALUES pada public.demo_ensure_v215 (v215.sql). */
 const READINESS_DEFS: ReadyDef[] = [
@@ -712,6 +731,17 @@ const READINESS_DEFS: ReadyDef[] = [
     summary: "Radar navigasi berkedip pada skala 12 NM; radar kedua siap. (demo)" },
   { d: 0, dept: "LOG", status: "draft", p: "siap_terbatas", m: "siap", l: "siap_terbatas", by: ACC.bagus, t: "07:15",
     summary: "Dua awak logistik sedang cuti. Rencana bekal ulang HSD sedang disusun. (demo)" },
+  /* laporan divisi hari ini (struktur organisasi tetap; hanya singkatan resmi, tanpa kepanjangan) */
+  { d: 0, dept: "OPS", division: "Senbah", status: "diajukan", p: "siap", m: "siap_terbatas", l: "siap", by: ACC.dimas, t: "06:40", sub: [ACC.dimas, "06:55"],
+    summary: "Laporan Divisi Senbah: personel lengkap; satu peralatan divisi menunggu perawatan berkala. (demo)" },
+  { d: 0, dept: "OPS", division: "Navkom", status: "draft", p: "siap", m: "siap", l: "siap", by: ACC.dimas, t: "06:45",
+    summary: "Laporan Divisi Navkom: personel dan peralatan divisi siap. (demo)" },
+  { d: 0, dept: "SIN", division: "MPK", status: "diajukan", p: "siap", m: "siap_terbatas", l: "siap", by: ACC.rizky, t: "06:50", sub: [ACC.rizky, "07:00"],
+    summary: "Laporan Divisi MPK: satu peralatan divisi dalam perbaikan; peralatan cadangan siap dipakai. (demo)" },
+  { d: 0, dept: "SIN", division: "MB", status: "draft", p: "siap_terbatas", m: "siap", l: "siap", by: ACC.rizky, t: "06:55",
+    summary: "Laporan Divisi MB: satu awak divisi sedang cuti; tugas jaga ditutup awak lain. (demo)" },
+  { d: 0, dept: "LOG", division: "Minlog", status: "diajukan", p: "siap", m: "siap", l: "siap_terbatas", by: ACC.bagus, t: "07:00", sub: [ACC.kabuzen, "07:30"],
+    summary: "Laporan Divisi Minlog: bahan makanan cukup; beberapa barang menunggu rencana bekal ulang. (demo)" },
 ];
 export const DEMO_NIGHT_ORDER_BODY = [
   "1. Kapal sandar di dermaga; tali tambat dan ganjal diperiksa setiap 2 jam oleh Bintara Jaga.",
@@ -770,7 +800,7 @@ export function buildDemoV215Dataset(nowMs: number, base: Record<string, DemoRow
     const created = at(r.d, r.t), submitted = r.sub && r.status !== "draft" ? at(r.d, r.sub[1]) : null;
     const acked = r.ack && r.status === "diketahui" ? at(r.d, r.ack[1]) : null;
     return {
-      id: uid(T215.readiness, i + 1), unit_id: DEMO_UNIT_ID, report_date: day(r.d), department_code: r.dept, division: null,
+      id: uid(T215.readiness, i + 1), unit_id: DEMO_UNIT_ID, report_date: day(r.d), department_code: r.dept, division: r.division ?? null,
       personel_status: r.p, materiil_status: r.m, logistik_status: r.l, summary: r.summary,
       snapshot: submitted ? demoReadinessSnapshot(base, DEMO_UNIT_ID, r.dept, submitted) : null, status: r.status,
       created_by: r.by, created_by_name: name(r.by), created_at: created, updated_at: acked ?? submitted ?? created,

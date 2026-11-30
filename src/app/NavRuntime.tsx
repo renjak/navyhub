@@ -2,7 +2,8 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { friendlyError } from "./displayId";
-import { EMPTY_SENSOR_VIEW, sensorView, type SensorRow, type SensorView } from "./nmea";
+import { EMPTY_SENSOR_VIEW, parseNmeaSentence, sensorView, type SensorRow, type SensorView } from "./nmea";
+import { generateSimNmea, simSensorsFromNmea } from "./nmeaSim";
 
 /* App-level navigation runtime. Lives in the authenticated shell, so Admin
    Master GPS and the demo simulation keep running when the user switches
@@ -15,13 +16,19 @@ import { EMPTY_SENSOR_VIEW, sensorView, type SensorRow, type SensorView } from "
      echo-sounder depth and weather (fresh ≤ 10 min) from vessel_sensor_readings,
      written only by the onboard hardware ingest. Missing/stale → null ("—").
      Before the table exists (migration not applied) this stays empty and quiet.
+   - Simulated NMEA (2.1.5 delta D3, owner decision): while the simulation runs, every tick turns the
+     sim state into real NMEA 0183 sentences ($HEHDT from the sim heading, $SDDPT/$SDDBT, $WIMDA,
+     $WIMWV; src/app/nmeaSim.ts) and parses them with the same parseNmeaSentence the hardware ingest
+     uses. The parsed values are exposed as `simSensors` (+ raw `simNmea`) — memory only, labelled
+     "SIMULASI NMEA", never sent to /api/gps and never written to vessel_sensor_readings. `sensors`
+     (real DB readings) stays separate and unchanged.
    UI text is Bahasa Indonesia (owner decision P2). */
 
 export type Fix = {
   position_at: string; latitude: number; longitude: number;
   speed_knots: number | null; course_degrees: number | null;
   source: string | null; accuracy_m: number | null;
-  /** Simulation only: synthetic gyro heading (DEMO). Never set for real data. */
+  /** Simulation only: synthetic gyro heading (DEMO), source of the simulated $HEHDT. Never set for real data. */
   heading_demo?: number | null;
 };
 export type TrackState = "STOPPED" | "ACQUIRING" | "ACTIVE" | "ERROR" | "UNAVAILABLE";
@@ -35,6 +42,10 @@ type Ctx = {
   /** "unavailable" = table not present yet (migration not applied) or not offered (demo); shown as "—" without an error. */
   sensorsState: SensorsState;
   reloadSensors: () => void;
+  /** Simulation only: values parsed from the simulated NMEA sentences (memory only, never real, never saved); null when sim is off. */
+  simSensors: SensorView | null;
+  /** Simulation only: latest simulated raw sentence per type (HDT, DPT, DBT, MDA, MWV); [] when sim is off. */
+  simNmea: string[];
 };
 export type SensorsState = "loading" | "ok" | "unavailable" | "error";
 const NavCtx = createContext<Ctx | null>(null);
@@ -188,6 +199,8 @@ export function NavRuntimeProvider({ supabase, unitId, isAdmin, autoSim = false,
     const t = window.setTimeout(() => { if (!autoStarted.current) { autoStarted.current = true; startSim(); } }, 4000);
     return () => window.clearTimeout(t);
   }, [autoSim, gps, startSim]);
+  /* simulated NMEA: regenerated on every sim tick (sim changes every 2 s); memory only */
+  const simOut = useMemo(() => simulatedSensors(sim), [sim]);
   const simOn = sim !== null;
   useEffect(() => {
     if (!simOn) return;
@@ -208,25 +221,40 @@ export function NavRuntimeProvider({ supabase, unitId, isAdmin, autoSim = false,
     return () => window.clearInterval(t);
   }, [simOn]);
 
-  const value = useMemo<Ctx>(() => ({ gps, gpsError, reload: () => void reload(), canMaster: isAdmin, tracking, trackState, lastSentAt, trackError, startMaster, stopMaster, sim, startSim, stopSim, sensors, sensorsState, reloadSensors: () => void loadSensors() }),
-    [gps, gpsError, reload, isAdmin, tracking, trackState, lastSentAt, trackError, startMaster, stopMaster, sim, startSim, stopSim, sensors, sensorsState, loadSensors]);
+  const value = useMemo<Ctx>(() => ({ gps, gpsError, reload: () => void reload(), canMaster: isAdmin, tracking, trackState, lastSentAt, trackError, startMaster, stopMaster, sim, startSim, stopSim, sensors, sensorsState, reloadSensors: () => void loadSensors(), simSensors: simOut?.view ?? null, simNmea: simOut?.nmea ?? NO_NMEA }),
+    [gps, gpsError, reload, isAdmin, tracking, trackState, lastSentAt, trackError, startMaster, stopMaster, sim, startSim, stopSim, sensors, sensorsState, loadSensors, simOut]);
   return <NavCtx.Provider value={value}>{children}</NavCtx.Provider>;
+}
+
+const NO_NMEA: string[] = [];
+/** Simulated NMEA for one simulation state: generate the sentences (nmeaSim.ts) and parse them with the real
+    ingest parser. Pure and deterministic for a given Fix; null when sim is off. Memory only. */
+export function simulatedSensors(sim: Fix | null): { view: SensorView; nmea: string[] } | null {
+  if (!sim) return null;
+  const nowMs = Date.parse(sim.position_at);
+  if (!Number.isFinite(nowMs) || !Number.isFinite(sim.latitude) || !Number.isFinite(sim.longitude)) return null;
+  const nmea = generateSimNmea({ nowMs, lat: sim.latitude, lon: sim.longitude, cogDeg: sim.course_degrees, sogKn: sim.speed_knots, headingDeg: sim.heading_demo ?? null });
+  return { view: simSensorsFromNmea(nmea, nowMs, s => parseNmeaSentence(s, "simulasi")), nmea };
 }
 
 const deg3 = (v: number) => String(((Math.round(v) % 360) + 360) % 360).padStart(3, "0") + "°";
 export const timeWibSec = (iso: string) => new Intl.DateTimeFormat("id-ID", { timeZone: "Asia/Jakarta", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false }).format(new Date(iso)) + " WIB";
 
 export type HaluanView = { kind: "demo" | "gyro" | "none"; label: string; value: string; note: string; at: string | null };
-/** Haluan for every telemetry surface: simulation → DEMO (unchanged); a fresh gyro reading (≤ 120 s) →
-    "Gyro"; otherwise "—". Never derived from COG. */
-export function haluanView(sim: Fix | null, sensors: SensorView): HaluanView {
-  if (sim) return { kind: "demo", label: "Haluan · gyro DEMO", value: sim.heading_demo != null ? deg3(sim.heading_demo) : "—", note: "Simulasi, bukan data kapal; haluan asli memerlukan gyro/AHRS.", at: null };
+/** Haluan for every telemetry surface: simulation → simulated NMEA $HEHDT (parsed, labelled "SIMULASI NMEA");
+    a fresh gyro reading (≤ 120 s) → "Gyro"; otherwise "—". Never derived from COG.
+    `simSensors` = the context's parsed simulated values; when omitted it is computed from `sim`. */
+export function haluanView(sim: Fix | null, sensors: SensorView, simSensors?: SensorView | null): HaluanView {
+  if (sim) {
+    const h = (simSensors === undefined ? simulatedSensors(sim)?.view : simSensors)?.heading ?? null;
+    return { kind: "demo", label: "Haluan · Gyro (SIMULASI NMEA)", value: h ? deg3(h.value) : "—", note: "Simulasi NMEA $HEHDT — bukan data kapal.", at: h ? h.at : null };
+  }
   if (sensors.heading) return { kind: "gyro", label: "Haluan · Gyro", value: deg3(sensors.heading.value), note: "Gyro kapal · " + timeWibSec(sensors.heading.at), at: sensors.heading.at };
   return { kind: "none", label: "Haluan", value: "—", note: "Memerlukan gyro/AHRS; COG bukan haluan.", at: null };
 }
 export function useHaluan(): HaluanView {
-  const { sim, sensors } = useNav();
-  return useMemo(() => haluanView(sim, sensors), [sim, sensors]);
+  const { sim, sensors, simSensors } = useNav();
+  return useMemo(() => haluanView(sim, sensors, simSensors), [sim, sensors, simSensors]);
 }
 
 /** Header indicator shown on every module while something is running. */
@@ -249,7 +277,7 @@ export function NavControls() {
       <button type="button" className={"dg-btn" + (tracking ? " dg-btn-stop" : "")} onClick={tracking ? stopMaster : startMaster}>{tracking ? "Hentikan" : "Aktifkan"}</button>
     </div>}
     <div className="dg-well dg-navctl-row">
-      <div><b>Simulasi navigasi (DEMO)</b><small>{sim ? "Lintasan sintetis berjalan; bukan GPS kapal dan tidak disimpan ke database." : "Uji gerak model 3D tanpa mengubah data GPS."}</small></div>
+      <div><b>Simulasi navigasi (DEMO)</b><small>{sim ? "Lintasan sintetis dan kalimat NMEA simulasi (haluan, kedalaman, cuaca) berjalan; bukan data kapal dan tidak disimpan ke database." : "Uji gerak model 3D serta haluan, kedalaman dan cuaca dari NMEA simulasi tanpa mengubah data."}</small></div>
       <button type="button" className={"dg-btn" + (sim ? " dg-btn-stop" : "")} onClick={sim ? stopSim : startSim}>{sim ? "Hentikan" : "Jalankan"}</button>
     </div>
     {trackError && tracking && <p className="dg-note dg-err">{trackError}</p>}

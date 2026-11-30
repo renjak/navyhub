@@ -20,14 +20,25 @@
 --       vessel_sensor_readings: select saja (tidak ada data sensor demo; fungsi ingest TIDAK dibuat di demo).
 --   * Trigger alur dengan nama, kode galat dan pesan yang sama dengan produksi. Perbedaan demo: dengan service_role
 --     (auth.uid() kosong) pelaku = private.demo_user_id() = KABUZEN (admin), sehingga KABUZEN dapat mencoba setiap
---     langkah: susun draf → ajukan → Diketahui/Disetujui Komandan (lalu terkunci), tulis → terbitkan Perintah Malam
---     (lalu terkunci) → tandai dibaca, buat/hapus pengumuman, kelola rakit dan pasang surut.
+--     langkah: susun draf → ajukan → Diketahui/Disetujui Komandan (lalu terkunci), "Tarik kembali" laporan/rencana
+--     yang diajukan ke draf selama belum Diketahui/Disetujui (keputusan pemilik 30 Nov 2026; isi tidak boleh berubah
+--     bersamaan, snapshot dihitung ulang saat diajukan lagi), tulis → terbitkan Perintah Malam (lalu terkunci) →
+--     tandai dibaca, buat/hapus pengumuman, kelola rakit dan pasang surut.
+--   * Struktur organisasi (keputusan pemilik 30 Nov 2026, sama dengan src/app/orgDivisions.ts dan produksi): tetap 4
+--     departemen; divisi OPS → Senbah, Navkom · SIN → MPK, MB · LOG → Minlog · EKA → tanpa divisi. readiness_reports.division
+--     null = tingkat departemen, selain itu harus pasangan yang sah (CHECK readiness_reports_division_check); trigger
+--     menyamakan huruf lebih dulu ('navkom' → 'Navkom'), nilai lain → 23514 'Divisi tidak sesuai struktur organisasi
+--     departemen.' (Tidak terkait divisi jaga A/B/C.)
+--   * Data personel Komandan KRI (data asli, id 6440d3a0-0001-4000-8000-000000000001) dikunci: trigger
+--     demo_lock_komandan_personnel menolak UPDATE/DELETE (42501 'Data Komandan (asli) dikunci di demo dan tidak dapat
+--     diubah.') kecuali set_config('alnav.demo_seed', 'on', true) di transaksi pemilik. demo_reset() tetap jalan.
 --     Baris contoh (is_seed) tidak dapat dihapus lewat API ("Data contoh tidak dapat dihapus di demo.").
 --     Baris dari API selalu is_seed = false. Batas 2000 baris per tabel (private.demo_row_cap dari functions.sql).
 --     Jejak audit: private.write_audit_log (functions.sql) pada semua tabel kecuali sensor.
 --   * public.demo_ensure_v215() (service_role; dipanggil proxy paling sering sekali per 10 menit per instance dan di
---     akhir file ini): isi contoh FIKTIF bertanda "(demo)" bila belum ada — laporan kesiapan OPS/SIN/EKA/LOG kemarin
---     dan hari ini (draf/diajukan/diketahui), satu Perintah Malam terbit hari ini + tanda baca tiga awak, tiga
+--     akhir file ini): isi contoh FIKTIF bertanda "(demo)" bila belum ada — laporan kesiapan tingkat departemen
+--     OPS/SIN/EKA/LOG kemarin dan hari ini (draf/diajukan/diketahui) ditambah laporan divisi hari ini (OPS Senbah +
+--     Navkom, SIN MPK + MB, LOG Minlog; draf/diajukan), satu Perintah Malam terbit hari ini + tanda baca tiga awak, tiga
 --     pengumuman, satu draf Rencana Bekal Ulang DEPLOG (baris DIHITUNG dari stok/tangki demo saat itu), empat rakit,
 --     pasang surut & arus hari ini dan besok (source_ref "Tabel contoh (demo) …"); tidak ada data sensor.
 --     Baris contoh harian yang lebih tua dari 30 hari dipangkas. Isi sama dengan buildDemoV215Dataset()
@@ -65,7 +76,7 @@ create table if not exists public.readiness_reports (
   unit_id uuid not null check (unit_id = '6440d3a0-0000-4000-8000-000000000644'::uuid),
   report_date date not null default ((now() at time zone 'Asia/Jakarta')::date),
   department_code text not null check (department_code in ('OPS', 'SIN', 'EKA', 'LOG')),
-  division text check (division is null or char_length(division) between 1 and 60),
+  division text,
   personel_status text not null check (personel_status in ('siap', 'siap_terbatas', 'tidak_siap')),
   materiil_status text not null check (materiil_status in ('siap', 'siap_terbatas', 'tidak_siap')),
   logistik_status text not null check (logistik_status in ('siap', 'siap_terbatas', 'tidak_siap')),
@@ -84,6 +95,13 @@ create table if not exists public.readiness_reports (
   acknowledged_at timestamptz,
   commander_note text check (commander_note is null or char_length(commander_note) <= 2000),
   is_seed boolean not null default false,
+  -- divisi tetap per departemen (sama dengan src/app/orgDivisions.ts dan migrasi produksi); null = tingkat departemen
+  constraint readiness_reports_division_check check (
+    division is null
+    or (department_code = 'OPS' and division in ('Senbah', 'Navkom'))
+    or (department_code = 'SIN' and division in ('MPK', 'MB'))
+    or (department_code = 'LOG' and division = 'Minlog')
+  ),
   constraint readiness_reports_chain_check check (
     (status = 'draft' and submitted_at is null and acknowledged_at is null and commander_note is null)
     or (status = 'diajukan' and submitted_by is not null and submitted_at is not null and acknowledged_at is null
@@ -94,6 +112,31 @@ create table if not exists public.readiness_reports (
 );
 comment on table public.readiness_reports is
   'DEMO Laporan Kesiapan (data fiktif). Kolom sama dengan produksi + is_seed (baris contoh).';
+/* Pemasangan lama (sebelum keputusan pemilik 30 Nov 2026) memakai CHECK kolom "divisi teks bebas <= 60" dengan nama
+   bawaan yang sama (readiness_reports_division_check). Ganti dengan CHECK struktur organisasi; baris lama yang
+   tidak sesuai tidak diubah/dihapus (constraint NOT VALID, divalidasi bila semua baris sudah sesuai). */
+do $division$
+begin
+  if not exists (
+    select 1 from pg_constraint
+    where conrelid = 'public.readiness_reports'::regclass and conname = 'readiness_reports_division_check'
+      and pg_get_constraintdef(oid) like '%Senbah%'
+  ) then
+    alter table public.readiness_reports drop constraint if exists readiness_reports_division_check;
+    alter table public.readiness_reports add constraint readiness_reports_division_check check (
+      division is null
+      or (department_code = 'OPS' and division in ('Senbah', 'Navkom'))
+      or (department_code = 'SIN' and division in ('MPK', 'MB'))
+      or (department_code = 'LOG' and division = 'Minlog')
+    ) not valid;
+    begin
+      alter table public.readiness_reports validate constraint readiness_reports_division_check;
+    exception when check_violation then
+      raise notice 'readiness_reports: ada laporan lama dengan divisi di luar struktur organisasi; constraint tetap NOT VALID.';
+    end;
+  end if;
+end
+$division$;
 create unique index if not exists readiness_reports_unit_day_dept_division_key
   on public.readiness_reports (unit_id, report_date, department_code, coalesce(lower(division), ''));
 create index if not exists readiness_reports_unit_status_idx on public.readiness_reports (unit_id, status, report_date desc);
@@ -423,11 +466,18 @@ begin
   end if;
   v_name := nullif(btrim(concat_ws(' ', nullif(btrim(v_actor.rank_title), ''), nullif(btrim(v_actor.full_name), ''))), '');
 
+  -- Divisi: dipangkas lalu ejaan huruf disamakan dengan daftar tetap (src/app/orgDivisions.ts), mis. 'navkom' -> 'Navkom'.
+  -- Kecocokan dengan departemen laporan diperiksa di bawah (dan oleh CHECK readiness_reports_division_check).
   new.division := nullif(btrim(new.division), '');
+  new.division := case lower(new.division)
+    when 'senbah' then 'Senbah'
+    when 'navkom' then 'Navkom'
+    when 'mpk' then 'MPK'
+    when 'mb' then 'MB'
+    when 'minlog' then 'Minlog'
+    else new.division
+  end;
   new.summary := nullif(btrim(new.summary), '');
-  if char_length(new.division) > 60 then
-    raise exception 'Divisi maksimal 60 karakter.' using errcode = '23514';
-  end if;
   if char_length(new.summary) > 4000 then
     raise exception 'Ringkasan laporan maksimal 4000 karakter.' using errcode = '23514';
   end if;
@@ -449,6 +499,13 @@ begin
     new.status := 'draft';
     if not private.readiness_can_draft(new.department_code) then
       raise exception 'Akun Anda tidak berwenang menyusun laporan kesiapan departemen ini.' using errcode = '42501';
+    end if;
+    if new.division is not null and not (
+         (new.department_code = 'OPS' and new.division in ('Senbah', 'Navkom'))
+         or (new.department_code = 'SIN' and new.division in ('MPK', 'MB'))
+         or (new.department_code = 'LOG' and new.division = 'Minlog')
+       ) then
+      raise exception 'Divisi tidak sesuai struktur organisasi departemen.' using errcode = '23514';
     end if;
     new.report_date := coalesce(new.report_date, (now() at time zone 'Asia/Jakarta')::date);
     if exists (
@@ -488,6 +545,13 @@ begin
     if new.status = 'diajukan' and not private.readiness_can_submit(old.department_code) then
       raise exception 'Hanya Kepala Departemen atau Admin yang dapat mengajukan laporan kesiapan ke Komandan.'
         using errcode = '42501';
+    end if;
+    if new.division is not null and not (
+         (new.department_code = 'OPS' and new.division in ('Senbah', 'Navkom'))
+         or (new.department_code = 'SIN' and new.division in ('MPK', 'MB'))
+         or (new.department_code = 'LOG' and new.division = 'Minlog')
+       ) then
+      raise exception 'Divisi tidak sesuai struktur organisasi departemen.' using errcode = '23514';
     end if;
     new.report_date := coalesce(new.report_date, old.report_date);
     if (new.report_date, coalesce(lower(new.division), '')) is distinct from (old.report_date, coalesce(lower(old.division), ''))
@@ -534,7 +598,24 @@ begin
   elsif old.status = 'diajukan' and new.status = 'diajukan' then
     raise exception 'Laporan kesiapan yang sudah diajukan tidak dapat diubah.' using errcode = '42501';
   elsif old.status = 'diajukan' and new.status = 'draft' then
-    raise exception 'Laporan kesiapan yang sudah diajukan tidak dapat dikembalikan ke draf.' using errcode = '42501';
+    -- Tarik kembali (keputusan pemilik 30 Nov 2026): Admin atau Kepala Departemen laporan itu (akun yang boleh
+    -- mengajukan), selama belum Diketahui Komandan (laporan 'diketahui' sudah ditolak di atas). Di demo pelaku
+    -- lewat API = KABUZEN (admin), jadi pengunjung dapat mencobanya.
+    if not private.readiness_can_submit(old.department_code) then
+      raise exception 'Laporan kesiapan yang sudah diajukan tidak dapat dikembalikan ke draf.' using errcode = '42501';
+    end if;
+    if (new.report_date, new.division, new.personel_status, new.materiil_status, new.logistik_status, new.summary,
+        nullif(btrim(new.commander_note), ''))
+       is distinct from
+       (old.report_date, old.division, old.personel_status, old.materiil_status, old.logistik_status, old.summary,
+        old.commander_note) then
+      raise exception 'Saat menarik kembali laporan, isi laporan tidak dapat diubah sekaligus.' using errcode = '42501';
+    end if;
+    -- kembali menjadi draf biasa; snapshot dihitung ulang saat diajukan lagi
+    new.snapshot := null;
+    new.submitted_by := null; new.submitted_by_name := null; new.submitted_at := null;
+    new.acknowledged_by := null; new.acknowledged_by_name := null; new.acknowledged_at := null;
+    new.commander_note := null;
   else
     raise exception 'Status laporan kesiapan tidak valid.' using errcode = '23514';
   end if;
@@ -878,7 +959,19 @@ begin
   elsif old.status = 'diajukan' and new.status = 'diajukan' then
     raise exception 'Rencana bekal ulang yang sudah diajukan tidak dapat diubah.' using errcode = '42501';
   elsif old.status = 'diajukan' and new.status = 'draf' then
-    raise exception 'Rencana bekal ulang yang sudah diajukan tidak dapat dikembalikan ke draf.' using errcode = '42501';
+    -- Tarik kembali: pengelola rencana departemen itu (akun yang boleh mengajukannya), selama belum disetujui
+    -- (rencana 'disetujui' sudah ditolak di atas). Baris rencana dapat diubah lagi karena rencana kembali draf.
+    if not private.can_manage_resupply(old.department_code) then
+      raise exception 'Rencana bekal ulang yang sudah diajukan tidak dapat dikembalikan ke draf.' using errcode = '42501';
+    end if;
+    if (new.plan_date, new.title, new.notes, nullif(btrim(new.commander_note), ''))
+       is distinct from
+       (old.plan_date, old.title, old.notes, old.commander_note) then
+      raise exception 'Saat menarik kembali rencana, isi rencana tidak dapat diubah sekaligus.' using errcode = '42501';
+    end if;
+    new.submitted_by := null; new.submitted_by_name := null; new.submitted_at := null;
+    new.approved_by := null; new.approved_by_name := null; new.approved_at := null;
+    new.commander_note := null;
   else
     raise exception 'Status rencana bekal ulang tidak valid.' using errcode = '23514';
   end if;
@@ -1107,6 +1200,27 @@ create or replace trigger guard_tide_entry before insert or update on public.tid
 create or replace trigger audit_tide_entries after insert or update or delete on public.tide_entries
   for each row execute function private.write_audit_log();
 
+-- =================================================================================== kunci data Komandan (khusus demo)
+/* Data personel Komandan KRI di demo adalah data ASLI dari pemilik (id 6440d3a0-0001-4000-8000-000000000001, sama dengan
+   KOMANDAN_NAME/KOMANDAN_RANK di src/app/demo/dataset.ts). Pengunjung demo bersama tidak boleh mengubah atau menghapusnya:
+   BEFORE UPDATE OR DELETE menolak dengan 42501, kecuali pengisian/perbaikan oleh pemilik yang menyalakan
+   set_config('alnav.demo_seed', 'on', true) di transaksinya. Proxy dan mesin offline menolak lebih dulu dengan pesan yang
+   sama. public.demo_reset() tetap jalan: TRUNCATE tidak memicu trigger baris, dan private.demo_seed*() / demo_ensure_today()
+   / demo_ensure_v215() hanya menyisipkan (tidak mengubah/menghapus) baris personel, jadi tidak perlu menyalakan flag. */
+create or replace function private.demo_lock_komandan_personnel() returns trigger
+language plpgsql security definer set search_path = '' as $$
+begin
+  if coalesce(current_setting('alnav.demo_seed', true), '') = 'on' then
+    if tg_op = 'DELETE' then return old; end if;
+    return new;
+  end if;
+  raise exception 'Data Komandan (asli) dikunci di demo dan tidak dapat diubah.' using errcode = '42501';
+end;
+$$;
+create or replace trigger demo_lock_komandan_personnel before update or delete on public.personnel
+  for each row when (old.id = '6440d3a0-0001-4000-8000-000000000001'::uuid)
+  execute function private.demo_lock_komandan_personnel();
+
 -- =================================================================================== batas baris (khusus demo)
 do $caps$
 declare t text;
@@ -1182,7 +1296,9 @@ begin
   end if;
   perform set_config('alnav.demo_v215_seed', 'on', true);
 
-  -- 1. Laporan Kesiapan kemarin dan hari ini (hanya departemen yang belum punya laporan tanpa divisi pada tanggal itu)
+  -- 1. Laporan Kesiapan kemarin dan hari ini: tingkat departemen (division null) OPS/SIN/EKA/LOG, ditambah laporan divisi
+  --    hari ini (OPS Senbah + Navkom, SIN MPK + MB, LOG Minlog; draf/diajukan) agar rantai divisi → departemen → Komandan
+  --    terlihat. Setiap baris hanya dibuat bila (tanggal, departemen, divisi) itu belum punya laporan.
   for r in
     select * from (values
       (-1, 'OPS', 'diketahui', 'siap', 'siap', 'siap', '6440d3a0-0000-4000-8000-0000000000a3'::uuid, '07:05',
@@ -1210,13 +1326,30 @@ begin
        'Radar navigasi berkedip pada skala 12 NM; radar kedua siap. (demo)'),
       (0, 'LOG', 'draft', 'siap_terbatas', 'siap', 'siap_terbatas', '6440d3a0-0000-4000-8000-0000000000a6'::uuid, '07:15',
        null::uuid, null, null::uuid, null, null,
-       'Dua awak logistik sedang cuti. Rencana bekal ulang HSD sedang disusun. (demo)')
-    ) as d(off, dept, status, p, m, l, by_id, t, sub_id, sub_t, ack_id, ack_t, note, summary)
+       'Dua awak logistik sedang cuti. Rencana bekal ulang HSD sedang disusun. (demo)'),
+      (0, 'OPS|Senbah', 'diajukan', 'siap', 'siap_terbatas', 'siap', '6440d3a0-0000-4000-8000-0000000000a3'::uuid, '06:40',
+       '6440d3a0-0000-4000-8000-0000000000a3'::uuid, '06:55', null::uuid, null, null,
+       'Laporan Divisi Senbah: personel lengkap; satu peralatan divisi menunggu perawatan berkala. (demo)'),
+      (0, 'OPS|Navkom', 'draft', 'siap', 'siap', 'siap', '6440d3a0-0000-4000-8000-0000000000a3'::uuid, '06:45',
+       null::uuid, null, null::uuid, null, null,
+       'Laporan Divisi Navkom: personel dan peralatan divisi siap. (demo)'),
+      (0, 'SIN|MPK', 'diajukan', 'siap', 'siap_terbatas', 'siap', '6440d3a0-0000-4000-8000-0000000000a4'::uuid, '06:50',
+       '6440d3a0-0000-4000-8000-0000000000a4'::uuid, '07:00', null::uuid, null, null,
+       'Laporan Divisi MPK: satu peralatan divisi dalam perbaikan; peralatan cadangan siap dipakai. (demo)'),
+      (0, 'SIN|MB', 'draft', 'siap_terbatas', 'siap', 'siap', '6440d3a0-0000-4000-8000-0000000000a4'::uuid, '06:55',
+       null::uuid, null, null::uuid, null, null,
+       'Laporan Divisi MB: satu awak divisi sedang cuti; tugas jaga ditutup awak lain. (demo)'),
+      (0, 'LOG|Minlog', 'diajukan', 'siap', 'siap', 'siap_terbatas', '6440d3a0-0000-4000-8000-0000000000a6'::uuid, '07:00',
+       '6440d3a0-0000-4000-8000-0000000000a1'::uuid, '07:30', null::uuid, null, null,
+       'Laporan Divisi Minlog: bahan makanan cukup; beberapa barang menunggu rencana bekal ulang. (demo)')
+    ) as d0(off, slot, status, p, m, l, by_id, t, sub_id, sub_t, ack_id, ack_t, note, summary)
+    cross join lateral (select split_part(d0.slot, '|', 1) as dept, nullif(split_part(d0.slot, '|', 2), '') as division) s0
   loop
     v_day := v_today + r.off;
     continue when exists (
       select 1 from public.readiness_reports x
-      where x.unit_id = v_unit and x.report_date = v_day and x.department_code = r.dept and x.division is null);
+      where x.unit_id = v_unit and x.report_date = v_day and x.department_code = r.dept
+        and coalesce(lower(x.division), '') = coalesce(lower(r.division), ''));
     continue when not exists (select 1 from public.profiles where id = r.by_id)
       or (r.sub_id is not null and not exists (select 1 from public.profiles where id = r.sub_id))
       or (r.ack_id is not null and not exists (select 1 from public.profiles where id = r.ack_id));
@@ -1226,7 +1359,7 @@ begin
     insert into public.readiness_reports (unit_id, report_date, department_code, division, personel_status, materiil_status,
       logistik_status, summary, snapshot, status, created_by, created_by_name, created_at, updated_at, submitted_by,
       submitted_by_name, submitted_at, acknowledged_by, acknowledged_by_name, acknowledged_at, commander_note, is_seed)
-    values (v_unit, v_day, r.dept, null, r.p, r.m, r.l, r.summary,
+    values (v_unit, v_day, r.dept, r.division, r.p, r.m, r.l, r.summary,
       case when v_sub is not null then private.demo_readiness_snapshot(v_unit, r.dept, v_sub) end,
       r.status, r.by_id, private.demo_v215_name(r.by_id), v_created, coalesce(v_ack, v_sub, v_created),
       case when v_sub is not null then r.sub_id end, case when v_sub is not null then private.demo_v215_name(r.sub_id) end, v_sub,
@@ -1394,6 +1527,7 @@ revoke all on function private.guard_resupply_plan() from public, anon, authenti
 revoke all on function private.guard_resupply_plan_item() from public, anon, authenticated, service_role;
 revoke all on function private.prepare_liferaft() from public, anon, authenticated, service_role;
 revoke all on function private.guard_tide_entry() from public, anon, authenticated, service_role;
+revoke all on function private.demo_lock_komandan_personnel() from public, anon, authenticated, service_role;
 revoke all on function public.demo_ensure_v215() from public, anon, authenticated;
 revoke all on function public.demo_reset_v215() from public, anon, authenticated, service_role;
 grant execute on function public.demo_ensure_v215() to service_role;

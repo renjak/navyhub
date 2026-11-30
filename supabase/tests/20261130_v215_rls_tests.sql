@@ -65,8 +65,15 @@ select
 -- Owner request (30 Nov 2026): roll readiness up from department to the Komandan (the commander
 -- acknowledges, then the report locks, like Komandan Randu); the Komandan's night orders next to the PHST
 -- in the Logbook with a read acknowledgement; a notice feed for the crew.
--- Org chart: the four existing department codes OPS, SIN, EKA, LOG. Divisions are not configured in the
--- database, so a readiness report carries an optional free-text "division" (no division table, no seed).
+-- Org chart (owner decision 30 Nov 2026, "Departemen tetap 4"): the four department codes OPS, SIN, EKA, LOG
+-- and a fixed list of divisions, the same list as src/app/orgDivisions.ts (change both together):
+--   OPS -> Senbah, Navkom   SIN -> MPK, MB   LOG -> Minlog   EKA -> no division (department level only).
+-- Only these official abbreviations are stored. A readiness report is either department level (division
+-- null, "Tingkat departemen") or for one division of its own department (CHECK constraint
+-- readiness_reports_division_check; the guard trigger first folds the case, e.g. 'navkom' -> 'Navkom').
+-- These divisions are unrelated to the watch divisions A/B/C of the duty rotation.
+-- Owner decision 30 Nov 2026: the department head (or admin) may withdraw ("Tarik kembali") a submitted
+-- report while the Komandan has not acknowledged it yet.
 --
 -- Additive only: five new tables (readiness_reports, night_orders, night_order_acks, crew_notices),
 -- two policy helper functions and six trigger functions in schema private, triggers, RLS policies and
@@ -80,13 +87,16 @@ select
 -- ---------------------------------------------------------------------------------------------------
 -- readiness_reports  (Laporan Kesiapan)
 --   columns: id, unit_id, report_date (date, WIB; default today WIB), department_code (OPS|SIN|EKA|LOG),
---     division (text|null, <= 60), personel_status, materiil_status, logistik_status
+--     division (text|null: null = department level; otherwise a division of THIS department -
+--     OPS 'Senbah'|'Navkom', SIN 'MPK'|'MB', LOG 'Minlog', EKA none; input is case-insensitive and
+--     trimmed, the stored value is the canonical spelling), personel_status, materiil_status, logistik_status
 --     (each 'siap'|'siap_terbatas'|'tidak_siap', NOT NULL, no default: the client must send all three),
 --     summary (text|null, <= 4000), snapshot (jsonb|null, set by trigger on submit), status
 --     ('draft'|'diajukan'|'diketahui'), created_by, created_by_name, created_at, updated_at,
 --     submitted_by, submitted_by_name, submitted_at, acknowledged_by, acknowledged_by_name,
 --     acknowledged_at, commander_note (text|null, <= 2000).
---   one report per (unit, report_date, department_code, lower(division) or '').
+--   one report per (unit, report_date, department_code, lower(division) or '') - i.e. one department-level
+--   report plus one per division, per department and date.
 --   create  : insert {unit_id, report_date, department_code, division?, personel_status, materiil_status,
 --             logistik_status, summary?, created_by: auth uid}  (status must be 'draft' or omitted).
 --             Allowed: admin (any department), or an active account of THAT department with role
@@ -98,8 +108,25 @@ select
 --             snapshot (see below).
 --   acknowledge ("Diketahui Komandan"): update {status: 'diketahui', commander_note?} on a 'diajukan'
 --             report - Komandan (commander) or admin only; no other column may change.
---   after 'diketahui' the report is final for every role (no update, no delete).
---   A 'diajukan' report cannot be edited, withdrawn or deleted; only acknowledged.
+--   withdraw ("Tarik kembali"): update {status: 'draft'} on a 'diajukan' report, e.g.
+--             .update({ status: 'draft' }).eq('id', id).eq('unit_id', unitId).eq('status', 'diajukan').select('id')
+--             - admin, or an active non-viewer department head of THAT report's department
+--             (private.readiness_can_submit, the same accounts that may submit). The report returns to
+--             'draft': submitted_by, submitted_by_name, submitted_at and snapshot are cleared (the snapshot
+--             is computed again on the next submit), the Komandan no longer sees it as waiting.
+--             Content (report_date, division, personel/materiil/logistik_status, summary, commander_note)
+--             cannot change in the same update (42501 'Saat menarik kembali laporan, ...'); values sent
+--             for system columns (snapshot, submitted_*, acknowledged_*, created_*, unit_id,
+--             department_code) are ignored as everywhere else. Returns the row (1 row) when allowed.
+--             Not allowed -> 0 rows, no error: operator/officer who is not the head, heads of other
+--             departments, viewer (also a viewer flagged as head), inactive accounts, other units, and
+--             any report that is no longer 'diajukan' (already acknowledged: final). Exception: the
+--             Komandan (commander, neither admin nor head of that department) can see submitted reports
+--             in the update policy because he acknowledges them, so his attempt reaches the trigger and is
+--             refused with 42501 'Laporan kesiapan yang sudah diajukan tidak dapat dikembalikan ke draf.'
+--             (RLS cannot see the target status). The audit trigger records the withdraw (UPDATE row).
+--   after 'diketahui' the report is final for every role (no update, no delete, no withdraw).
+--   A 'diajukan' report cannot be edited or deleted; it is either acknowledged or withdrawn.
 --   delete  : drafts only, by the creator, the department head of that department or admin.
 --   snapshot (jsonb, set on submit from the tables the SUBMITTER can read - the trigger runs with the
 --   submitter's privileges and RLS):
@@ -152,13 +179,16 @@ select
 --     42501 Hanya Komandan atau Admin yang dapat menandai laporan Diketahui Komandan.
 --     42501 Laporan yang sudah diajukan tidak dapat diubah; Komandan hanya dapat menambahkan Catatan Komandan.
 --     42501 Laporan kesiapan yang sudah diajukan tidak dapat diubah.
---     42501 Laporan kesiapan yang sudah diajukan tidak dapat dikembalikan ke draf.
+--     42501 Laporan kesiapan yang sudah diajukan tidak dapat dikembalikan ke draf.   (withdraw by an account
+--           that may not withdraw but can see the row in the update policy: the Komandan who is neither
+--           admin nor head of that department)
+--     42501 Saat menarik kembali laporan, isi laporan tidak dapat diubah sekaligus.
 --     42501 Laporan kesiapan yang sudah diajukan tidak dapat dihapus.
 --     42501 Laporan kesiapan yang sudah diketahui Komandan bersifat final dan tidak dapat diubah atau dihapus.
 --     23514 Laporan kesiapan baru harus disimpan sebagai draf.
 --     23514 Laporan kesiapan harus diajukan Kepala Departemen sebelum diketahui Komandan.
 --     23514 Status laporan kesiapan tidak valid.
---     23514 Divisi maksimal 60 karakter.
+--     23514 Divisi tidak sesuai struktur organisasi departemen.
 --     23514 Ringkasan laporan maksimal 4000 karakter.
 --     23514 Catatan Komandan maksimal 2000 karakter.
 --     23505 Laporan kesiapan departemen ini untuk tanggal dan divisi tersebut sudah ada.
@@ -187,7 +217,7 @@ select
 --     23514 Judul pengumuman wajib diisi (maks. 150 karakter).
 --     23514 Isi pengumuman wajib diisi (maks. 2000 karakter).
 --     23514 Batas tayang pengumuman harus setelah waktu sekarang.
--- Other refusals: 23514 check violation (status/aspect/priority values, department_code), 23505 unique
+-- Other refusals: 23514 check violation (status/aspect/priority values, department_code, division), 23505 unique
 --   index (concurrent duplicate), 42501 "new row violates row-level security policy", 42501
 --   "permission denied for table ..." (anon; UPDATE on night_order_acks/crew_notices).
 -- (PostgREST HTTP status: 42501 -> 403, or 401 without a session; 23505 -> 409; 22023/23514 -> 400.)
@@ -211,7 +241,7 @@ create table public.readiness_reports (
   unit_id uuid not null references public.units(id),
   report_date date not null default ((now() at time zone 'Asia/Jakarta')::date),
   department_code text not null check (department_code in ('OPS', 'SIN', 'EKA', 'LOG')),
-  division text check (division is null or char_length(division) between 1 and 60),
+  division text,
   personel_status text not null check (personel_status in ('siap', 'siap_terbatas', 'tidak_siap')),
   materiil_status text not null check (materiil_status in ('siap', 'siap_terbatas', 'tidak_siap')),
   logistik_status text not null check (logistik_status in ('siap', 'siap_terbatas', 'tidak_siap')),
@@ -229,6 +259,13 @@ create table public.readiness_reports (
   acknowledged_by_name text,
   acknowledged_at timestamptz,
   commander_note text check (commander_note is null or char_length(commander_note) <= 2000),
+  -- fixed divisions per department (same list as src/app/orgDivisions.ts); null = department level
+  constraint readiness_reports_division_check check (
+    division is null
+    or (department_code = 'OPS' and division in ('Senbah', 'Navkom'))
+    or (department_code = 'SIN' and division in ('MPK', 'MB'))
+    or (department_code = 'LOG' and division = 'Minlog')
+  ),
   constraint readiness_reports_chain_check check (
     (status = 'draft' and submitted_at is null and acknowledged_at is null and commander_note is null)
     or (status = 'diajukan' and submitted_by is not null and submitted_at is not null and acknowledged_at is null
@@ -243,7 +280,10 @@ comment on table public.readiness_reports is
   'by the department head, acknowledged by the Komandan (then final).';
 comment on column public.readiness_reports.snapshot is
   'Set by trigger on submit from what the submitter can read: open_faults, low_stock_total, low_stock[] '
-  '(max 20; Class V excluded).';
+  '(max 20; Class V excluded). Cleared on withdraw, computed again on the next submit.';
+comment on column public.readiness_reports.division is
+  'Null = department level. Otherwise a division of the report department: OPS Senbah/Navkom, SIN MPK/MB, '
+  'LOG Minlog (EKA has none). Stored in canonical spelling (the guard trigger folds the case).';
 
 create unique index readiness_reports_unit_day_dept_division_key
   on public.readiness_reports (unit_id, report_date, department_code, coalesce(lower(division), ''));
@@ -273,7 +313,8 @@ as $$
   ), false)
 $$;
 
--- Submitters ("Ajukan ke Komandan") for department p_dept: admin, or its department head (role not viewer).
+-- Submitters ("Ajukan ke Komandan") of department p_dept, who may also withdraw a submitted report
+-- ("Tarik kembali"): admin, or its department head (role not viewer).
 create or replace function private.readiness_can_submit(p_dept text)
 returns boolean
 language sql
@@ -292,7 +333,8 @@ as $$
   ), false)
 $$;
 
--- BEFORE INSERT/UPDATE/DELETE: chain flow, lock, identity, names and timestamps.
+-- BEFORE INSERT/UPDATE/DELETE: chain flow (draft -> diajukan -> diketahui, diajukan -> draft = withdraw),
+-- lock, identity, division (canonical spelling + organisation check), names and timestamps.
 create or replace function private.guard_readiness_report()
 returns trigger
 language plpgsql
@@ -328,11 +370,19 @@ begin
   end if;
   v_name := nullif(btrim(concat_ws(' ', nullif(btrim(v_actor.rank_title), ''), nullif(btrim(v_actor.full_name), ''))), '');
 
+  -- Division: trimmed, then the case is folded to the canonical spelling of the fixed list
+  -- (src/app/orgDivisions.ts). Whether it belongs to the report department is checked below, once the
+  -- department is known (and by the CHECK constraint readiness_reports_division_check).
   new.division := nullif(btrim(new.division), '');
+  new.division := case lower(new.division)
+    when 'senbah' then 'Senbah'
+    when 'navkom' then 'Navkom'
+    when 'mpk' then 'MPK'
+    when 'mb' then 'MB'
+    when 'minlog' then 'Minlog'
+    else new.division
+  end;
   new.summary := nullif(btrim(new.summary), '');
-  if char_length(new.division) > 60 then
-    raise exception 'Divisi maksimal 60 karakter.' using errcode = '23514';
-  end if;
   if char_length(new.summary) > 4000 then
     raise exception 'Ringkasan laporan maksimal 4000 karakter.' using errcode = '23514';
   end if;
@@ -353,6 +403,13 @@ begin
     new.status := 'draft';
     if not private.readiness_can_draft(new.department_code) then
       raise exception 'Akun Anda tidak berwenang menyusun laporan kesiapan departemen ini.' using errcode = '42501';
+    end if;
+    if new.division is not null and not (
+         (new.department_code = 'OPS' and new.division in ('Senbah', 'Navkom'))
+         or (new.department_code = 'SIN' and new.division in ('MPK', 'MB'))
+         or (new.department_code = 'LOG' and new.division = 'Minlog')
+       ) then
+      raise exception 'Divisi tidak sesuai struktur organisasi departemen.' using errcode = '23514';
     end if;
     new.report_date := coalesce(new.report_date, (now() at time zone 'Asia/Jakarta')::date);
     if exists (
@@ -391,6 +448,13 @@ begin
     if new.status = 'diajukan' and not private.readiness_can_submit(old.department_code) then
       raise exception 'Hanya Kepala Departemen atau Admin yang dapat mengajukan laporan kesiapan ke Komandan.'
         using errcode = '42501';
+    end if;
+    if new.division is not null and not (
+         (new.department_code = 'OPS' and new.division in ('Senbah', 'Navkom'))
+         or (new.department_code = 'SIN' and new.division in ('MPK', 'MB'))
+         or (new.department_code = 'LOG' and new.division = 'Minlog')
+       ) then
+      raise exception 'Divisi tidak sesuai struktur organisasi departemen.' using errcode = '23514';
     end if;
     new.report_date := coalesce(new.report_date, old.report_date);
     if (new.report_date, coalesce(lower(new.division), '')) is distinct from (old.report_date, coalesce(lower(old.division), ''))
@@ -438,7 +502,24 @@ begin
   elsif old.status = 'diajukan' and new.status = 'diajukan' then
     raise exception 'Laporan kesiapan yang sudah diajukan tidak dapat diubah.' using errcode = '42501';
   elsif old.status = 'diajukan' and new.status = 'draft' then
-    raise exception 'Laporan kesiapan yang sudah diajukan tidak dapat dikembalikan ke draf.' using errcode = '42501';
+    -- Withdraw ("Tarik kembali"): admin or the head of the report's department (the accounts that may
+    -- submit), only while not acknowledged (a 'diketahui' report was refused above). The update policy
+    -- already hides submitted reports from everyone else except the Komandan (who acknowledges them).
+    if not private.readiness_can_submit(old.department_code) then
+      raise exception 'Laporan kesiapan yang sudah diajukan tidak dapat dikembalikan ke draf.' using errcode = '42501';
+    end if;
+    if (new.report_date, new.division, new.personel_status, new.materiil_status, new.logistik_status, new.summary,
+        nullif(btrim(new.commander_note), ''))
+       is distinct from
+       (old.report_date, old.division, old.personel_status, old.materiil_status, old.logistik_status, old.summary,
+        old.commander_note) then
+      raise exception 'Saat menarik kembali laporan, isi laporan tidak dapat diubah sekaligus.' using errcode = '42501';
+    end if;
+    -- back to a plain draft; the snapshot is computed again on the next submit
+    new.snapshot := null;
+    new.submitted_by := null; new.submitted_by_name := null; new.submitted_at := null;
+    new.acknowledged_by := null; new.acknowledged_by_name := null; new.acknowledged_at := null;
+    new.commander_note := null;
   else
     raise exception 'Status laporan kesiapan tidak valid.' using errcode = '23514';
   end if;
@@ -534,14 +615,15 @@ create policy "department members create readiness drafts" on public.readiness_r
   );
 
 -- draft: edited/submitted by its department (trigger decides edit vs submit);
--- diajukan: acknowledged by commander/admin.
+-- diajukan: acknowledged by commander/admin, or withdrawn to draft by its department head/admin
+-- (readiness_can_submit; the trigger decides which transition each account may make).
 create policy "readiness chain updates" on public.readiness_reports
   for update to authenticated
   using (
     unit_id = (select private.current_unit_id())
     and (
       (status = 'draft' and private.readiness_can_draft(department_code))
-      or (status = 'diajukan' and (select private.is_unit_manager()))
+      or (status = 'diajukan' and ((select private.is_unit_manager()) or private.readiness_can_submit(department_code)))
     )
   )
   with check (
@@ -920,6 +1002,8 @@ grant select, insert, delete on table public.crew_notices to authenticated;
 -- levels, edits it and submits it to the Komandan, who approves it (then it locks); simple reference
 -- lists for liferafts and tide/current tables. No built-in tide data: every row is entered by an
 -- account from a named source (never fabricated).
+-- Owner decision 30 Nov 2026: a submitted plan may be withdrawn ("Tarik kembali") to draft by the accounts
+-- that may submit it, while the Komandan has not approved it yet.
 --
 -- Additive only: four new tables (resupply_plans, resupply_plan_items, liferafts, tide_entries), one
 -- policy helper and four trigger functions in schema private, triggers, RLS policies and grants on the
@@ -946,6 +1030,21 @@ grant select, insert, delete on table public.crew_notices to authenticated;
 --   submit : update {status: 'diajukan'} - plan managers; the plan needs at least one line.
 --   approve ("Disetujui Komandan"): update {status: 'disetujui', commander_note?} on a 'diajukan'
 --            plan - commander or admin; no other column may change. Then plan and lines are final.
+--   withdraw ("Tarik kembali"): update {status: 'draf'} on a 'diajukan' plan, e.g.
+--            .update({ status: 'draf' }).eq('id', id).eq('unit_id', unitId).eq('status', 'diajukan').select('id')
+--            - exactly the plan managers of its department (private.can_manage_resupply, the accounts
+--            that may submit it). The plan returns to 'draf': submitted_by, submitted_by_name and
+--            submitted_at are cleared and its lines are editable again (they follow the plan status).
+--            Content (plan_date, title, notes, commander_note) cannot change in the same update (42501
+--            'Saat menarik kembali rencana, ...'); values sent for system columns (submitted_*,
+--            approved_*, created_*, unit_id, department_code) are ignored as everywhere else. Returns the
+--            row (1 row) when allowed. Not allowed -> 0 rows, no error: accounts that are not plan
+--            managers of that department, viewers, inactive accounts, other units, and any plan that is
+--            no longer 'diajukan' (approved: final). Exception: the Komandan (commander who is not a plan
+--            manager: not admin, not head of that department, not LOG) can see submitted plans in the
+--            update policy because he approves them, so his attempt reaches the trigger and is refused
+--            with 42501 'Rencana bekal ulang yang sudah diajukan tidak dapat dikembalikan ke draf.'
+--            The audit trigger records the withdraw (UPDATE row).
 --   delete : 'draf' only (its lines are deleted with it) - the creator or a plan manager.
 -- resupply_plan_items  (lines)
 --   columns: id, plan_id, unit_id (from the plan), item_id (inventory_items.id|null), item_name
@@ -990,7 +1089,10 @@ grant select, insert, delete on table public.crew_notices to authenticated;
 --     42501 Hanya Komandan atau Admin yang dapat menyetujui rencana bekal ulang.
 --     42501 Rencana yang sudah diajukan tidak dapat diubah; Komandan hanya dapat menambahkan catatan.
 --     42501 Rencana bekal ulang yang sudah diajukan tidak dapat diubah.
---     42501 Rencana bekal ulang yang sudah diajukan tidak dapat dikembalikan ke draf.
+--     42501 Rencana bekal ulang yang sudah diajukan tidak dapat dikembalikan ke draf.   (withdraw by an account
+--           that may not withdraw but can see the row in the update policy: the Komandan who is not a
+--           plan manager of that department)
+--     42501 Saat menarik kembali rencana, isi rencana tidak dapat diubah sekaligus.
 --     42501 Rencana bekal ulang yang sudah diajukan tidak dapat dihapus.
 --     42501 Rencana bekal ulang yang sudah disetujui Komandan bersifat final dan tidak dapat diubah atau dihapus.
 --     23514 Rencana bekal ulang baru harus disimpan sebagai draf.
@@ -1107,8 +1209,8 @@ create index resupply_plan_items_plan_idx on public.resupply_plan_items (plan_id
 create index resupply_plan_items_unit_idx on public.resupply_plan_items (unit_id);
 create index resupply_plan_items_item_idx on public.resupply_plan_items (item_id);
 
--- Plan managers of department p_dept: admin; or an active non-viewer account that is the department
--- head of p_dept or belongs to LOG.
+-- Plan managers of department p_dept (create, edit, submit and withdraw its plans): admin; or an active
+-- non-viewer account that is the department head of p_dept or belongs to LOG.
 create or replace function private.can_manage_resupply(p_dept text)
 returns boolean
 language sql
@@ -1127,7 +1229,8 @@ as $$
   ), false)
 $$;
 
--- BEFORE INSERT/UPDATE/DELETE on resupply_plans: flow, lock, identity, names, timestamps.
+-- BEFORE INSERT/UPDATE/DELETE on resupply_plans: flow (draf -> diajukan -> disetujui, diajukan -> draf =
+-- withdraw), lock, identity, names, timestamps.
 create or replace function private.guard_resupply_plan()
 returns trigger
 language plpgsql
@@ -1248,7 +1351,20 @@ begin
   elsif old.status = 'diajukan' and new.status = 'diajukan' then
     raise exception 'Rencana bekal ulang yang sudah diajukan tidak dapat diubah.' using errcode = '42501';
   elsif old.status = 'diajukan' and new.status = 'draf' then
-    raise exception 'Rencana bekal ulang yang sudah diajukan tidak dapat dikembalikan ke draf.' using errcode = '42501';
+    -- Withdraw ("Tarik kembali"): the plan managers of its department (the accounts that may submit it),
+    -- only while not approved (a 'disetujui' plan was refused above). The update policy already hides
+    -- submitted plans from everyone else except the Komandan (who approves them).
+    if not private.can_manage_resupply(old.department_code) then
+      raise exception 'Rencana bekal ulang yang sudah diajukan tidak dapat dikembalikan ke draf.' using errcode = '42501';
+    end if;
+    if (new.plan_date, new.title, new.notes, nullif(btrim(new.commander_note), ''))
+       is distinct from
+       (old.plan_date, old.title, old.notes, old.commander_note) then
+      raise exception 'Saat menarik kembali rencana, isi rencana tidak dapat diubah sekaligus.' using errcode = '42501';
+    end if;
+    new.submitted_by := null; new.submitted_by_name := null; new.submitted_at := null;
+    new.approved_by := null; new.approved_by_name := null; new.approved_at := null;
+    new.commander_note := null;
   else
     raise exception 'Status rencana bekal ulang tidak valid.' using errcode = '23514';
   end if;
@@ -1389,14 +1505,15 @@ create policy "plan managers create resupply drafts" on public.resupply_plans
     and private.can_manage_resupply(department_code)
   );
 
--- draf: edited/submitted by plan managers; diajukan: approved by commander/admin.
+-- draf: edited/submitted by plan managers; diajukan: approved by commander/admin, or withdrawn to draf by
+-- its plan managers (the trigger decides which transition each account may make).
 create policy "resupply chain updates" on public.resupply_plans
   for update to authenticated
   using (
     unit_id = (select private.current_unit_id())
     and (
       (status = 'draf' and private.can_manage_resupply(department_code))
-      or (status = 'diajukan' and (select private.is_unit_manager()))
+      or (status = 'diajukan' and ((select private.is_unit_manager()) or private.can_manage_resupply(department_code)))
     )
   )
   with check (
@@ -1998,6 +2115,23 @@ as $f$
   values (p_case, 'true', coalesce(p_pass::text, 'null'), coalesce(p_pass, false), p_detail);
 $f$;
 
+-- Withdraw ("Tarik kembali") exactly as the client sends it (DELTA D2), plus optional extra assignments
+-- (p_extra, e.g. ', summary = ''x''') for the "content change in the same update" refusals.
+create function pg_temp.rw(p_id text, p_extra text default '')
+returns text
+language sql
+as $f$
+  select format('update public.readiness_reports set status = ''draft''%s where id = %L and unit_id = ''{A}'' and status = ''diajukan'' returning id',
+                p_extra, p_id);
+$f$;
+create function pg_temp.pw(p_id text, p_extra text default '')
+returns text
+language sql
+as $f$
+  select format('update public.resupply_plans set status = ''draf''%s where id = %L and unit_id = ''{A}'' and status = ''diajukan'' returning id',
+                p_extra, p_id);
+$f$;
+
 -- Readiness report insert as the client sends it.
 create function pg_temp.rr(p_id text, p_dept text, p_creator text, p_date text default '2026-11-30',
                            p_division text default null, p_unit text default '{A}', p_status text default null)
@@ -2115,6 +2249,15 @@ select pg_temp.t_check('S-07 pre-existing policies, functions, tables/ACLs, trig
 select pg_temp.t_check('S-08 readiness unique index on (unit, date, department, lower(division) or empty)',
   exists (select 1 from pg_indexes where schemaname = 'public' and indexname = 'readiness_reports_unit_day_dept_division_key'
           and indexdef like 'CREATE UNIQUE INDEX%(unit_id, report_date, department_code, COALESCE(lower(division)%'));
+
+select pg_temp.t_check('S-09 readiness division CHECK: null or the fixed pairs OPS Senbah/Navkom, SIN MPK/MB, LOG Minlog (same list as src/app/orgDivisions.ts)',
+  (select pg_get_constraintdef(con.oid) like '%division IS NULL%'
+          and pg_get_constraintdef(con.oid) like '%''OPS''%' and pg_get_constraintdef(con.oid) like '%''Senbah''%' and pg_get_constraintdef(con.oid) like '%''Navkom''%'
+          and pg_get_constraintdef(con.oid) like '%''SIN''%' and pg_get_constraintdef(con.oid) like '%''MPK''%' and pg_get_constraintdef(con.oid) like '%''MB''%'
+          and pg_get_constraintdef(con.oid) like '%''LOG''%' and pg_get_constraintdef(con.oid) like '%''Minlog''%'
+          and pg_get_constraintdef(con.oid) not like '%''EKA''%'
+     from pg_constraint con where con.conrelid = 'public.readiness_reports'::regclass and con.conname = 'readiness_reports_division_check' and con.contype = 'c'),
+  (select pg_get_constraintdef(con.oid) from pg_constraint con where con.conrelid = 'public.readiness_reports'::regclass and con.conname = 'readiness_reports_division_check'));
 
 -- =====================================================================================
 -- Fixtures (fictional; two throwaway units; all rolled back)
@@ -2238,11 +2381,12 @@ select pg_temp.t_run('R-A05 officer EKA creates EKA draft R5', 'a12', pg_temp.rr
 select pg_temp.t_run('R-A06 operator OPS creates OPS draft R6 for 29 Nov', 'a04', pg_temp.rr('{x:0106}', 'OPS', '{a04}', '2026-11-29'), 'rows=1');
 select pg_temp.t_run('R-A07 department head OPS creates OPS draft R7 (division Senbah)', 'a03', pg_temp.rr('{x:0107}', 'OPS', '{a03}', '2026-11-30', 'Senbah'), 'rows=1');
 select pg_temp.t_run('R-A08 unit B department head creates a unit B OPS draft', 'b02', pg_temp.rr('{x:0109}', 'OPS', '{b02}', '2026-11-30', null, '{B}'), 'rows=1');
-select pg_temp.t_run('R-A09 report_date omitted -> default today WIB', 'a04',
+select pg_temp.t_run('R-A09 report_date omitted -> default today WIB (operator LOG, division " minlog ")', 'a09',
   $q$insert into public.readiness_reports (id, department_code, division, personel_status, materiil_status, logistik_status, created_by)
-     values ('{x:0108}', 'OPS', 'Tanggal bawaan uji', 'siap', 'siap', 'siap', '{a04}') returning id$q$, 'rows=1');
-select pg_temp.t_check('R-C03 default report_date = today in Asia/Jakarta, unit filled from profile',
-  (select report_date = (now() at time zone 'Asia/Jakarta')::date and unit_id = pg_temp.q('{A}')::uuid from public.readiness_reports where id = pg_temp.q('{x:0108}')::uuid));
+     values ('{x:0108}', 'LOG', ' minlog ', 'siap', 'siap', 'siap', '{a09}') returning id$q$, 'rows=1');
+select pg_temp.t_check('R-C03 default report_date = today in Asia/Jakarta, unit filled from profile, division stored as Minlog',
+  (select report_date = (now() at time zone 'Asia/Jakarta')::date and unit_id = pg_temp.q('{A}')::uuid and division = 'Minlog'
+     from public.readiness_reports where id = pg_temp.q('{x:0108}')::uuid));
 
 select pg_temp.t_run('R-D01 operator OPS cannot create a SIN report', 'a04', pg_temp.rr('{x:01d1}', 'SIN', '{a04}', '2026-11-28'), 'error', 'tidak berwenang menyusun', '42501');
 select pg_temp.t_run('R-D02 viewer OPS cannot create', 'a07', pg_temp.rr('{x:01d2}', 'OPS', '{a07}', '2026-11-28'), 'error', 'tidak berwenang menyusun', '42501');
@@ -2265,7 +2409,7 @@ select pg_temp.t_run('R-D14 missing aspect (null) refused - no fabricated defaul
 select pg_temp.t_run('R-D15 summary over 4000 characters refused', 'a04',
   format($q$insert into public.readiness_reports (id, unit_id, report_date, department_code, personel_status, materiil_status, logistik_status, summary, created_by)
      values ('{x:01df}', '{A}', '2026-11-27', 'OPS', 'siap', 'siap', 'siap', %L, '{a04}')$q$, repeat('s', 4001)), 'error', 'Ringkasan laporan maksimal 4000', '23514');
-select pg_temp.t_run('R-D16 division over 60 characters refused', 'a04', pg_temp.rr('{x:01e0}', 'OPS', '{a04}', '2026-11-27', repeat('d', 61)), 'error', 'Divisi maksimal 60', '23514');
+select pg_temp.t_run('R-D16 division of 61 characters (not a division of the department) refused', 'a04', pg_temp.rr('{x:01e0}', 'OPS', '{a04}', '2026-11-27', repeat('d', 61)), 'error', 'Divisi tidak sesuai struktur organisasi departemen.', '23514');
 select pg_temp.t_run('R-D17 unknown department code refused (admin)', 'a01', pg_temp.rr('{x:01e1}', 'XYZ', '{a01}', '2026-11-27'), 'error', 'department_code', '23514');
 select pg_temp.t_run('R-D18 anon cannot insert', 'anon', pg_temp.rr('{x:01e2}', 'OPS', '{a04}', '2026-11-27'), 'error', 'permission denied', '42501');
 
@@ -2322,7 +2466,7 @@ select pg_temp.t_check('R-C09 R2 snapshot: 1 open SIN fault, low stock UJI-SIN-0
   (select (snapshot->>'open_faults')::int = 1 and (snapshot->>'low_stock_total')::int = 1 and snapshot->'low_stock'->0->>'item_code' = 'UJI-SIN-01'
           and summary = 'Diajukan Kadepsin (rollback)' and submitted_by = pg_temp.q('{a06}')::uuid
      from public.readiness_reports where id = pg_temp.q('{x:0102}')::uuid));
-select pg_temp.t_run('R-S08 department head cannot edit after submit', 'a03', $q$update public.readiness_reports set summary = 'x' where id = '{x:0101}'$q$, 'rows=0');
+select pg_temp.t_run('R-S08 department head cannot edit after submit (sees the row for withdraw; trigger refuses the edit)', 'a03', $q$update public.readiness_reports set summary = 'x' where id = '{x:0101}'$q$, 'error', 'Laporan kesiapan yang sudah diajukan tidak dapat diubah.', '42501');
 select pg_temp.t_run('R-S09 commander cannot change content while acknowledging', 'a02', $q$update public.readiness_reports set status = 'diketahui', summary = 'Diubah komandan' where id = '{x:0101}'$q$, 'error', 'hanya dapat menambahkan Catatan Komandan', '42501');
 select pg_temp.t_run('R-S10 commander cannot change an aspect while acknowledging', 'a02', $q$update public.readiness_reports set status = 'diketahui', personel_status = 'tidak_siap' where id = '{x:0101}'$q$, 'error', 'hanya dapat menambahkan Catatan Komandan', '42501');
 select pg_temp.t_run('R-S11 commander cannot send a submitted report back to draft', 'a02', $q$update public.readiness_reports set status = 'draft' where id = '{x:0101}'$q$, 'error', 'dikembalikan ke draf', '42501');
@@ -2332,7 +2476,7 @@ select pg_temp.t_run('R-S14 owner session cannot delete a submitted report (trig
 
 -- acknowledge
 select pg_temp.t_run('R-K01 operator cannot acknowledge', 'a04', $q$update public.readiness_reports set status = 'diketahui' where id = '{x:0101}'$q$, 'rows=0');
-select pg_temp.t_run('R-K02 department head cannot acknowledge', 'a03', $q$update public.readiness_reports set status = 'diketahui' where id = '{x:0101}'$q$, 'rows=0');
+select pg_temp.t_run('R-K02 department head cannot acknowledge (sees the row for withdraw; trigger refuses)', 'a03', $q$update public.readiness_reports set status = 'diketahui' where id = '{x:0101}'$q$, 'error', 'Hanya Komandan atau Admin yang dapat menandai', '42501');
 select pg_temp.t_run('R-K03 unit B admin cannot acknowledge a unit A report', 'b01', $q$update public.readiness_reports set status = 'diketahui' where id = '{x:0101}'$q$, 'rows=0');
 select pg_temp.t_run('R-K04 Catatan Komandan over 2000 characters refused', 'a02',
   format($q$update public.readiness_reports set status = 'diketahui', commander_note = %L where id = '{x:0101}'$q$, repeat('n', 2001)), 'error', 'Catatan Komandan maksimal 2000', '23514');
@@ -2376,6 +2520,136 @@ select pg_temp.t_check('R-C12 audit trail: insert/update/delete of readiness rep
       and count(*) filter (where action = 'DELETE' and actor_id = pg_temp.q('{a09}')::uuid and record_id = pg_temp.q('{x:0104}')) = 1
       and count(*) filter (where action = 'INSERT' and actor_id = pg_temp.q('{a04}')::uuid and record_id = pg_temp.q('{x:0101}')) = 1
      from public.audit_logs where table_name = 'readiness_reports' and unit_id = pg_temp.q('{A}')::uuid));
+
+-- division: fixed organisation list (DELTA D1). OPS Senbah/Navkom, SIN MPK/MB, LOG Minlog, EKA none.
+select pg_temp.t_run('R-V01 valid pair: operator OPS creates OPS/Senbah (24 Nov)', 'a04', pg_temp.rr('{x:0161}', 'OPS', '{a04}', '2026-11-24', 'Senbah'), 'rows=1');
+select pg_temp.t_run('R-V02 case folded: officer SIN creates SIN " mpk " (24 Nov)', 'a05', pg_temp.rr('{x:0162}', 'SIN', '{a05}', '2026-11-24', ' mpk '), 'rows=1');
+select pg_temp.t_run('R-V03 case folded: officer SIN creates SIN "mb" (24 Nov)', 'a05', pg_temp.rr('{x:0163}', 'SIN', '{a05}', '2026-11-24', 'mb'), 'rows=1');
+select pg_temp.t_run('R-V04 case folded: operator LOG creates LOG "MINLOG" (24 Nov)', 'a09', pg_temp.rr('{x:0164}', 'LOG', '{a09}', '2026-11-24', 'MINLOG'), 'rows=1');
+select pg_temp.t_run('R-V05 case folded: admin creates OPS "NavKom" (24 Nov)', 'a01', pg_temp.rr('{x:0165}', 'OPS', '{a01}', '2026-11-24', 'NavKom'), 'rows=1');
+select pg_temp.t_run('R-V06 EKA department level (no division) accepted (24 Nov)', 'a12', pg_temp.rr('{x:0166}', 'EKA', '{a12}', '2026-11-24'), 'rows=1');
+select pg_temp.t_check('R-C13 divisions stored in canonical spelling; EKA row is department level',
+  (select string_agg(department_code || '/' || coalesce(division, '-'), ',' order by id) = 'OPS/Senbah,SIN/MPK,SIN/MB,LOG/Minlog,OPS/Navkom,EKA/-'
+     from public.readiness_reports where id in (pg_temp.q('{x:0161}')::uuid, pg_temp.q('{x:0162}')::uuid, pg_temp.q('{x:0163}')::uuid,
+                                                pg_temp.q('{x:0164}')::uuid, pg_temp.q('{x:0165}')::uuid, pg_temp.q('{x:0166}')::uuid)),
+  (select string_agg(department_code || '/' || coalesce(division, '-'), ',' order by id) from public.readiness_reports
+    where id in (pg_temp.q('{x:0161}')::uuid, pg_temp.q('{x:0162}')::uuid, pg_temp.q('{x:0163}')::uuid, pg_temp.q('{x:0164}')::uuid,
+                 pg_temp.q('{x:0165}')::uuid, pg_temp.q('{x:0166}')::uuid)));
+select pg_temp.t_run('R-V07 duplicate after case folding refused (OPS "senbah", 24 Nov)', 'a03', pg_temp.rr('{x:0167}', 'OPS', '{a03}', '2026-11-24', 'senbah'), 'error', 'sudah ada', '23505');
+select pg_temp.t_run('R-V08 wrong department pair refused (OPS + MPK)', 'a04', pg_temp.rr('{x:0168}', 'OPS', '{a04}', '2026-11-23', 'MPK'), 'error', 'Divisi tidak sesuai struktur organisasi departemen.', '23514');
+select pg_temp.t_run('R-V09 wrong department pair refused (SIN + navkom)', 'a06', pg_temp.rr('{x:0169}', 'SIN', '{a06}', '2026-11-23', 'navkom'), 'error', 'Divisi tidak sesuai struktur organisasi departemen.', '23514');
+select pg_temp.t_run('R-V10 wrong department pair refused (LOG + Senbah)', 'a09', pg_temp.rr('{x:016a}', 'LOG', '{a09}', '2026-11-23', 'Senbah'), 'error', 'Divisi tidak sesuai struktur organisasi departemen.', '23514');
+select pg_temp.t_run('R-V11 EKA with a division refused (EKA + Minlog)', 'a12', pg_temp.rr('{x:016b}', 'EKA', '{a12}', '2026-11-23', 'Minlog'), 'error', 'Divisi tidak sesuai struktur organisasi departemen.', '23514');
+select pg_temp.t_run('R-V12 EKA with a free-text division refused', 'a12', pg_temp.rr('{x:016c}', 'EKA', '{a12}', '2026-11-23', 'Mesin'), 'error', 'Divisi tidak sesuai struktur organisasi departemen.', '23514');
+select pg_temp.t_run('R-V13 free-text division refused (OPS "Divisi Bebas")', 'a04', pg_temp.rr('{x:016d}', 'OPS', '{a04}', '2026-11-23', 'Divisi Bebas'), 'error', 'Divisi tidak sesuai struktur organisasi departemen.', '23514');
+select pg_temp.t_run('R-V14 two names in one field refused (OPS "Senbah Navkom")', 'a01', pg_temp.rr('{x:016e}', 'OPS', '{a01}', '2026-11-23', 'Senbah Navkom'), 'error', 'Divisi tidak sesuai struktur organisasi departemen.', '23514');
+select pg_temp.t_run('R-V15 editing a draft to another department''s division refused (OPS draft -> MB)', 'a04', $q$update public.readiness_reports set division = 'MB' where id = '{x:0161}'$q$, 'error', 'Divisi tidak sesuai struktur organisasi departemen.', '23514');
+select pg_temp.t_run('R-V16 editing a draft to " navkom " on 23 Nov (case folded on update)', 'a04', $q$update public.readiness_reports set division = ' navkom ', report_date = '2026-11-23' where id = '{x:0161}' returning id$q$, 'rows=1');
+select pg_temp.t_check('R-C14 edited draft stored as OPS/Navkom on 23 Nov',
+  (select division = 'Navkom' and report_date = '2026-11-23' from public.readiness_reports where id = pg_temp.q('{x:0161}')::uuid));
+select pg_temp.t_run('R-V17 editing a draft back to department level (division null) accepted', 'a04', $q$update public.readiness_reports set division = '' where id = '{x:0161}' returning id$q$, 'rows=1');
+select pg_temp.t_check('R-C15 empty division stored as null (department level)',
+  (select division is null from public.readiness_reports where id = pg_temp.q('{x:0161}')::uuid));
+-- the CHECK constraint on its own (guard trigger disabled inside this rolled-back transaction only)
+alter table public.readiness_reports disable trigger guard_readiness_report;
+select pg_temp.t_run('R-V18 CHECK alone refuses SIN + Navkom', 'owner',
+  $q$insert into public.readiness_reports (unit_id, report_date, department_code, division, personel_status, materiil_status, logistik_status, created_by)
+     values ('{A}', '2026-11-22', 'SIN', 'Navkom', 'siap', 'siap', 'siap', '{a05}')$q$, 'error', 'readiness_reports_division_check', '23514');
+select pg_temp.t_run('R-V19 CHECK alone refuses EKA + MB', 'owner',
+  $q$insert into public.readiness_reports (unit_id, report_date, department_code, division, personel_status, materiil_status, logistik_status, created_by)
+     values ('{A}', '2026-11-22', 'EKA', 'MB', 'siap', 'siap', 'siap', '{a12}')$q$, 'error', 'readiness_reports_division_check', '23514');
+select pg_temp.t_run('R-V20 CHECK alone refuses a non-canonical spelling (OPS + navkom)', 'owner',
+  $q$insert into public.readiness_reports (unit_id, report_date, department_code, division, personel_status, materiil_status, logistik_status, created_by)
+     values ('{A}', '2026-11-22', 'OPS', 'navkom', 'siap', 'siap', 'siap', '{a04}')$q$, 'error', 'readiness_reports_division_check', '23514');
+select pg_temp.t_run('R-V21 CHECK alone refuses free text (LOG + Gudang)', 'owner',
+  $q$insert into public.readiness_reports (unit_id, report_date, department_code, division, personel_status, materiil_status, logistik_status, created_by)
+     values ('{A}', '2026-11-22', 'LOG', 'Gudang', 'siap', 'siap', 'siap', '{a09}')$q$, 'error', 'readiness_reports_division_check', '23514');
+alter table public.readiness_reports enable trigger guard_readiness_report;
+select pg_temp.t_check('R-C16 guard trigger enabled again',
+  (select tgenabled = 'O' from pg_trigger where tgrelid = 'public.readiness_reports'::regclass and tgname = 'guard_readiness_report'));
+
+-- withdraw "Tarik kembali" (DELTA D2): diajukan -> draft by admin or the head of the report's department
+select pg_temp.t_run('R-W00 setup: operator OPS creates W1 (OPS, 25 Nov)', 'a04', pg_temp.rr('{x:0151}', 'OPS', '{a04}', '2026-11-25'), 'rows=1');
+select pg_temp.t_run('R-W01 setup: OPS head submits W1', 'a03', $q$update public.readiness_reports set status = 'diajukan' where id = '{x:0151}' returning id$q$, 'rows=1');
+select pg_temp.t_check('R-C17 W1 submitted by the OPS head with a snapshot (5 open OPS faults, 2 low stock)',
+  (select status = 'diajukan' and submitted_by = pg_temp.q('{a03}')::uuid and submitted_at = now()
+          and (snapshot->>'open_faults')::int = 5 and (snapshot->>'low_stock_total')::int = 2
+     from public.readiness_reports where id = pg_temp.q('{x:0151}')::uuid));
+select pg_temp.t_run('R-W02 commander (not head of OPS, not admin) cannot withdraw: sees the row to acknowledge, trigger refuses', 'a02', pg_temp.rw('{x:0151}'), 'error', 'Laporan kesiapan yang sudah diajukan tidak dapat dikembalikan ke draf.', '42501');
+select pg_temp.t_run('R-W03 operator OPS (creator, not head) cannot withdraw', 'a04', pg_temp.rw('{x:0151}'), 'rows=0');
+select pg_temp.t_run('R-W04 officer SIN cannot withdraw an OPS report', 'a05', pg_temp.rw('{x:0151}'), 'rows=0');
+select pg_temp.t_run('R-W05 SIN department head cannot withdraw an OPS report', 'a06', pg_temp.rw('{x:0151}'), 'rows=0');
+select pg_temp.t_run('R-W06 viewer OPS cannot withdraw', 'a07', pg_temp.rw('{x:0151}'), 'rows=0');
+select pg_temp.t_run('R-W07 viewer flagged as OPS department head cannot withdraw', 'a11', pg_temp.rw('{x:0151}'), 'rows=0');
+select pg_temp.t_run('R-W08 inactive OPS department head cannot withdraw', 'a08', pg_temp.rw('{x:0151}'), 'rows=0');
+select pg_temp.t_run('R-W09 operator LOG cannot withdraw an OPS report', 'a09', pg_temp.rw('{x:0151}'), 'rows=0');
+select pg_temp.t_run('R-W10 unit B admin cannot withdraw a unit A report', 'b01', pg_temp.rw('{x:0151}'), 'rows=0');
+select pg_temp.t_run('R-W11 unit B OPS department head cannot withdraw a unit A OPS report', 'b02', pg_temp.rw('{x:0151}'), 'rows=0');
+select pg_temp.t_run('R-W12 anon cannot withdraw', 'anon', pg_temp.rw('{x:0151}'), 'error', 'permission denied', '42501');
+select pg_temp.t_run('R-W13 head: withdraw + summary change in the same update refused', 'a03', pg_temp.rw('{x:0151}', ', summary = ''Diubah saat ditarik'''), 'error', 'Saat menarik kembali laporan, isi laporan tidak dapat diubah sekaligus.', '42501');
+select pg_temp.t_run('R-W14 head: withdraw + aspect change refused', 'a03', pg_temp.rw('{x:0151}', ', personel_status = ''tidak_siap'''), 'error', 'Saat menarik kembali laporan, isi laporan tidak dapat diubah sekaligus.', '42501');
+select pg_temp.t_run('R-W15 head: withdraw + division change refused', 'a03', pg_temp.rw('{x:0151}', ', division = ''Navkom'''), 'error', 'Saat menarik kembali laporan, isi laporan tidak dapat diubah sekaligus.', '42501');
+select pg_temp.t_run('R-W16 head: withdraw + report_date change refused', 'a03', pg_temp.rw('{x:0151}', ', report_date = ''2026-11-26'''), 'error', 'Saat menarik kembali laporan, isi laporan tidak dapat diubah sekaligus.', '42501');
+select pg_temp.t_run('R-W17 admin: withdraw + Catatan Komandan refused', 'a01', pg_temp.rw('{x:0151}', ', commander_note = ''Catatan'''), 'error', 'Saat menarik kembali laporan, isi laporan tidak dapat diubah sekaligus.', '42501');
+select pg_temp.t_check('R-C18 W1 unchanged after the refused withdraws (still diajukan, submitted by the head, snapshot kept)',
+  (select status = 'diajukan' and submitted_by = pg_temp.q('{a03}')::uuid and submitted_by_name = 'Mayor Uji Kadepops A' and snapshot is not null
+          and summary = 'Laporan uji (rollback)' and personel_status = 'siap' and division is null and report_date = '2026-11-25'
+     from public.readiness_reports where id = pg_temp.q('{x:0151}')::uuid));
+select pg_temp.t_run('R-W18 OPS department head withdraws W1 (client call returns the row)', 'a03', pg_temp.rw('{x:0151}'), 'rows=1');
+select pg_temp.t_check('R-C19 W1 back to draft: submitted_by/name/at and snapshot cleared, content and creator kept',
+  (select status = 'draft' and submitted_by is null and submitted_by_name is null and submitted_at is null and snapshot is null
+          and acknowledged_by is null and acknowledged_at is null and commander_note is null
+          and summary = 'Laporan uji (rollback)' and personel_status = 'siap' and materiil_status = 'siap_terbatas' and logistik_status = 'siap'
+          and division is null and report_date = '2026-11-25' and created_by = pg_temp.q('{a04}')::uuid and updated_at = now()
+     from public.readiness_reports where id = pg_temp.q('{x:0151}')::uuid));
+select pg_temp.t_check('R-C20 audit trail: the withdraw is one UPDATE row by the head with status draft and empty submit/snapshot',
+  (select count(*) = 1 from public.audit_logs
+    where table_name = 'readiness_reports' and record_id = pg_temp.q('{x:0151}') and action = 'UPDATE' and actor_id = pg_temp.q('{a03}')::uuid
+      and new_data->>'status' = 'draft' and new_data->'snapshot' = 'null'::jsonb and new_data->'submitted_by' = 'null'::jsonb
+      and unit_id = pg_temp.q('{A}')::uuid));
+select pg_temp.t_run('R-W19 withdrawing a draft again affects 0 rows', 'a03', pg_temp.rw('{x:0151}'), 'rows=0');
+select pg_temp.t_run('R-W20 creator edits the withdrawn draft again', 'a04', $q$update public.readiness_reports set summary = 'Diperbaiki setelah ditarik (rollback)' where id = '{x:0151}' returning id$q$, 'rows=1');
+-- one more open OPS fault (fixture), so the next submit must produce a different snapshot
+insert into public.maintenance_records (id, unit_id, asset_id, issue_description, status, reported_by, department_code)
+values (pg_temp.q('{x:0951}')::uuid, pg_temp.q('{A}')::uuid, pg_temp.q('{x:0921}')::uuid,
+        'Kerusakan uji setelah ditarik (rollback)', 'reported', pg_temp.q('{a01}')::uuid, 'OPS');
+select pg_temp.t_run('R-W21 OPS head submits W1 again', 'a03', $q$update public.readiness_reports set status = 'diajukan' where id = '{x:0151}' returning id$q$, 'rows=1');
+select pg_temp.t_check('R-C21 resubmit after withdraw recomputes the snapshot (now 6 open OPS faults) and the submit stamp',
+  (select status = 'diajukan' and (snapshot->>'open_faults')::int = 6 and (snapshot->>'low_stock_total')::int = 2
+          and submitted_by = pg_temp.q('{a03}')::uuid and submitted_at = now() and summary = 'Diperbaiki setelah ditarik (rollback)'
+     from public.readiness_reports where id = pg_temp.q('{x:0151}')::uuid),
+  (select snapshot::text from public.readiness_reports where id = pg_temp.q('{x:0151}')::uuid));
+select pg_temp.t_run('R-W22 admin withdraws W1 submitted by the head (forged system columns ignored)', 'a01',
+  pg_temp.rw('{x:0151}', ', snapshot = ''{"open_faults": 0}'', submitted_by = ''{a01}'', submitted_at = now(), acknowledged_by = ''{a02}'', created_by = ''{a01}'''), 'rows=1');
+select pg_temp.t_check('R-C22 admin withdraw: draft, submit/ack/snapshot empty, creator kept',
+  (select status = 'draft' and submitted_by is null and submitted_at is null and snapshot is null and acknowledged_by is null
+          and created_by = pg_temp.q('{a04}')::uuid
+     from public.readiness_reports where id = pg_temp.q('{x:0151}')::uuid));
+select pg_temp.t_run('R-W23 setup: OPS head submits W1 again', 'a03', $q$update public.readiness_reports set status = 'diajukan' where id = '{x:0151}' returning id$q$, 'rows=1');
+update public.profiles set is_department_head = true where id = pg_temp.q('{a02}')::uuid;
+select pg_temp.t_run('R-W24 commander who is also the OPS department head may withdraw', 'a02', pg_temp.rw('{x:0151}'), 'rows=1');
+update public.profiles set is_department_head = false where id = pg_temp.q('{a02}')::uuid;
+select pg_temp.t_check('R-C23 commander profile reset (not department head)',
+  (select not is_department_head and role::text = 'commander' from public.profiles where id = pg_temp.q('{a02}')::uuid));
+select pg_temp.t_run('R-W25 setup: OPS head submits W1 again', 'a03', $q$update public.readiness_reports set status = 'diajukan' where id = '{x:0151}' returning id$q$, 'rows=1');
+select pg_temp.t_run('R-W26 setup: commander acknowledges W1', 'a02', $q$update public.readiness_reports set status = 'diketahui' where id = '{x:0151}' returning id$q$, 'rows=1');
+select pg_temp.t_run('R-W27 head cannot withdraw after Diketahui Komandan', 'a03', pg_temp.rw('{x:0151}'), 'rows=0');
+select pg_temp.t_run('R-W28 admin cannot withdraw after Diketahui Komandan', 'a01', pg_temp.rw('{x:0151}'), 'rows=0');
+select pg_temp.t_run('R-W29 commander cannot withdraw after Diketahui Komandan', 'a02', pg_temp.rw('{x:0151}'), 'rows=0');
+select pg_temp.t_run('R-W30 owner session cannot return an acknowledged report to draft (trigger, existing message)', 'owner', $q$update public.readiness_reports set status = 'draft' where id = '{x:0151}'$q$, 'error', 'bersifat final', '42501');
+select pg_temp.t_check('R-C24 W1 final: diketahui, acknowledged by the commander, snapshot kept',
+  (select status = 'diketahui' and acknowledged_by = pg_temp.q('{a02}')::uuid and snapshot is not null and submitted_by = pg_temp.q('{a03}')::uuid
+     from public.readiness_reports where id = pg_temp.q('{x:0151}')::uuid));
+select pg_temp.t_check('R-C25 audit trail: draft UPDATE rows of W1 = three withdraws (head, admin, commander-as-head) + the creator''s edit',
+  (select string_agg(p.role::text, ',' order by p.role::text) = 'admin,commander,officer,operator'
+     from public.audit_logs l join public.profiles p on p.id = l.actor_id
+    where l.table_name = 'readiness_reports' and l.record_id = pg_temp.q('{x:0151}') and l.action = 'UPDATE' and l.new_data->>'status' = 'draft'));
+-- another department: SIN head withdraws a SIN division report
+select pg_temp.t_run('R-W31 setup: SIN head submits SIN/MPK draft (24 Nov)', 'a06', $q$update public.readiness_reports set status = 'diajukan' where id = '{x:0162}' returning id$q$, 'rows=1');
+select pg_temp.t_run('R-W32 OPS head cannot withdraw the SIN report', 'a03', pg_temp.rw('{x:0162}'), 'rows=0');
+select pg_temp.t_run('R-W33 SIN head withdraws the SIN/MPK report', 'a06', pg_temp.rw('{x:0162}'), 'rows=1');
+select pg_temp.t_check('R-C26 SIN/MPK report back to draft with division kept',
+  (select status = 'draft' and division = 'MPK' and submitted_by is null and snapshot is null from public.readiness_reports where id = pg_temp.q('{x:0162}')::uuid));
 
 -- =====================================================================================
 -- N. night_orders + night_order_acks
@@ -2596,11 +2870,11 @@ select pg_temp.t_check('P-C03 P1 submitted by the head (names/time by trigger)',
 select pg_temp.t_run('P-S06 lines cannot be added after submit', 'a03', $q$insert into public.resupply_plan_items (plan_id, item_name, requested_qty) values ('{x:0401}', 'Terlambat', 1)$q$, 'error', 'selama rencana masih draf', '42501');
 select pg_temp.t_run('P-S07 lines cannot be edited after submit', 'a03', $q$update public.resupply_plan_items set requested_qty = 99 where id = '{x:0411}'$q$, 'rows=0');
 select pg_temp.t_run('P-S08 owner session cannot edit a line after submit (trigger)', 'owner', $q$update public.resupply_plan_items set requested_qty = 99 where id = '{x:0411}'$q$, 'error', 'selama rencana masih draf', '42501');
-select pg_temp.t_run('P-S09 head cannot edit the plan after submit', 'a03', $q$update public.resupply_plans set title = 'x' where id = '{x:0401}'$q$, 'rows=0');
+select pg_temp.t_run('P-S09 head cannot edit the plan after submit (sees the row for withdraw; trigger refuses the edit)', 'a03', $q$update public.resupply_plans set title = 'x' where id = '{x:0401}'$q$, 'error', 'Rencana bekal ulang yang sudah diajukan tidak dapat diubah.', '42501');
 select pg_temp.t_run('P-S10 head cannot delete the plan after submit', 'a03', $q$delete from public.resupply_plans where id = '{x:0401}'$q$, 'rows=0');
 select pg_temp.t_run('P-S11 owner session cannot delete a submitted plan (trigger)', 'owner', $q$delete from public.resupply_plans where id = '{x:0401}'$q$, 'error', 'sudah diajukan tidak dapat dihapus', '42501');
 select pg_temp.t_run('P-S12 admin cannot approve a draft directly', 'a01', $q$update public.resupply_plans set status = 'disetujui' where id = '{x:0403}'$q$, 'error', 'harus diajukan sebelum disetujui', '23514');
-select pg_temp.t_run('P-S13 head cannot approve', 'a03', $q$update public.resupply_plans set status = 'disetujui' where id = '{x:0401}'$q$, 'rows=0');
+select pg_temp.t_run('P-S13 head cannot approve (sees the row for withdraw; trigger refuses)', 'a03', $q$update public.resupply_plans set status = 'disetujui' where id = '{x:0401}'$q$, 'error', 'Hanya Komandan atau Admin yang dapat menyetujui', '42501');
 select pg_temp.t_run('P-S14 commander cannot change content while approving', 'a02', $q$update public.resupply_plans set status = 'disetujui', title = 'Diubah' where id = '{x:0401}'$q$, 'error', 'hanya dapat menambahkan catatan', '42501');
 select pg_temp.t_run('P-S15 commander cannot send the plan back to draft', 'a02', $q$update public.resupply_plans set status = 'draf' where id = '{x:0401}'$q$, 'error', 'dikembalikan ke draf', '42501');
 select pg_temp.t_run('P-S16 commander note over 2000 characters refused', 'a02',
@@ -2630,6 +2904,80 @@ select pg_temp.t_run('P-X05 LOG operator deletes own LOG draft P5', 'a09', $q$de
 select pg_temp.t_run('P-R01 viewer reads every unit A plan', 'a07', $q$select count(*)::text from public.resupply_plans$q$, 'val=3');
 select pg_temp.t_run('P-R02 unit B admin reads none', 'b01', $q$select count(*)::text from public.resupply_plans$q$, 'val=0');
 select pg_temp.t_run('P-R03 anon cannot read plans', 'anon', $q$select 1 from public.resupply_plans$q$, 'error', 'permission denied', '42501');
+
+-- withdraw "Tarik kembali" (DELTA D2): diajukan -> draf by exactly the plan managers of the department
+select pg_temp.t_run('P-W00 setup: OPS head creates OPS plan PW1 (25 Nov)', 'a03',
+  $q$insert into public.resupply_plans (id, unit_id, department_code, plan_date, title, notes, created_by) values ('{x:0451}', '{A}', 'OPS', '2026-11-25', 'Rencana tarik kembali (rollback)', 'Catatan awal', '{a03}') returning id$q$, 'rows=1');
+select pg_temp.t_run('P-W01 setup: OPS head adds line PL1 to PW1', 'a03',
+  $q$insert into public.resupply_plan_items (id, plan_id, item_id, item_name, unit_of_measure, current_qty, minimum_qty, requested_qty) values ('{x:0461}', '{x:0451}', '{x:0901}', 'Tali tambat uji', 'gulung', 2, 10, 8) returning id$q$, 'rows=1');
+select pg_temp.t_run('P-W02 setup: OPS head submits PW1', 'a03', $q$update public.resupply_plans set status = 'diajukan' where id = '{x:0451}' returning id$q$, 'rows=1');
+select pg_temp.t_run('P-W03 commander (not head of OPS, not LOG, not admin) cannot withdraw: sees the row to approve, trigger refuses', 'a02', pg_temp.pw('{x:0451}'), 'error', 'Rencana bekal ulang yang sudah diajukan tidak dapat dikembalikan ke draf.', '42501');
+select pg_temp.t_run('P-W04 OPS operator (not head, not LOG) cannot withdraw', 'a04', pg_temp.pw('{x:0451}'), 'rows=0');
+select pg_temp.t_run('P-W05 officer SIN cannot withdraw an OPS plan', 'a05', pg_temp.pw('{x:0451}'), 'rows=0');
+select pg_temp.t_run('P-W06 SIN department head cannot withdraw an OPS plan', 'a06', pg_temp.pw('{x:0451}'), 'rows=0');
+select pg_temp.t_run('P-W07 viewer OPS cannot withdraw', 'a07', pg_temp.pw('{x:0451}'), 'rows=0');
+select pg_temp.t_run('P-W08 LOG viewer cannot withdraw', 'a10', pg_temp.pw('{x:0451}'), 'rows=0');
+select pg_temp.t_run('P-W09 viewer flagged as OPS department head cannot withdraw', 'a11', pg_temp.pw('{x:0451}'), 'rows=0');
+select pg_temp.t_run('P-W10 inactive OPS department head cannot withdraw', 'a08', pg_temp.pw('{x:0451}'), 'rows=0');
+select pg_temp.t_run('P-W11 unit B admin cannot withdraw a unit A plan', 'b01', pg_temp.pw('{x:0451}'), 'rows=0');
+select pg_temp.t_run('P-W12 unit B OPS department head cannot withdraw a unit A plan', 'b02', pg_temp.pw('{x:0451}'), 'rows=0');
+select pg_temp.t_run('P-W13 anon cannot withdraw', 'anon', pg_temp.pw('{x:0451}'), 'error', 'permission denied', '42501');
+select pg_temp.t_run('P-W14 head: withdraw + title change in the same update refused', 'a03', pg_temp.pw('{x:0451}', ', title = ''Diubah saat ditarik'''), 'error', 'Saat menarik kembali rencana, isi rencana tidak dapat diubah sekaligus.', '42501');
+select pg_temp.t_run('P-W15 head: withdraw + notes change refused', 'a03', pg_temp.pw('{x:0451}', ', notes = ''Catatan baru'''), 'error', 'Saat menarik kembali rencana, isi rencana tidak dapat diubah sekaligus.', '42501');
+select pg_temp.t_run('P-W16 LOG operator: withdraw + plan_date change refused', 'a09', pg_temp.pw('{x:0451}', ', plan_date = ''2026-11-26'''), 'error', 'Saat menarik kembali rencana, isi rencana tidak dapat diubah sekaligus.', '42501');
+select pg_temp.t_run('P-W17 admin: withdraw + commander note refused', 'a01', pg_temp.pw('{x:0451}', ', commander_note = ''Catatan'''), 'error', 'Saat menarik kembali rencana, isi rencana tidak dapat diubah sekaligus.', '42501');
+select pg_temp.t_run('P-W18 lines stay locked while the plan is diajukan', 'a03', $q$insert into public.resupply_plan_items (plan_id, item_name, requested_qty) values ('{x:0451}', 'Terlambat', 1)$q$, 'error', 'selama rencana masih draf', '42501');
+select pg_temp.t_check('P-C07 PW1 unchanged after the refused withdraws',
+  (select status = 'diajukan' and submitted_by = pg_temp.q('{a03}')::uuid and title = 'Rencana tarik kembali (rollback)' and notes = 'Catatan awal'
+          and plan_date = '2026-11-25' and commander_note is null
+     from public.resupply_plans where id = pg_temp.q('{x:0451}')::uuid));
+select pg_temp.t_run('P-W19 OPS department head withdraws PW1 (client call returns the row)', 'a03', pg_temp.pw('{x:0451}'), 'rows=1');
+select pg_temp.t_check('P-C08 PW1 back to draf: submitted_by/name/at cleared, content and creator kept',
+  (select status = 'draf' and submitted_by is null and submitted_by_name is null and submitted_at is null and approved_by is null and approved_at is null
+          and commander_note is null and title = 'Rencana tarik kembali (rollback)' and notes = 'Catatan awal' and plan_date = '2026-11-25'
+          and created_by = pg_temp.q('{a03}')::uuid and updated_at = now()
+     from public.resupply_plans where id = pg_temp.q('{x:0451}')::uuid));
+select pg_temp.t_check('P-C09 audit trail: the withdraw is one UPDATE row by the head with status draf and empty submit',
+  (select count(*) = 1 from public.audit_logs
+    where table_name = 'resupply_plans' and record_id = pg_temp.q('{x:0451}') and action = 'UPDATE' and actor_id = pg_temp.q('{a03}')::uuid
+      and new_data->>'status' = 'draf' and new_data->'submitted_by' = 'null'::jsonb and unit_id = pg_temp.q('{A}')::uuid));
+select pg_temp.t_run('P-W20 withdrawing a draf again affects 0 rows', 'a03', pg_temp.pw('{x:0451}'), 'rows=0');
+select pg_temp.t_run('P-W21 lines editable again after withdraw: head adds PL2', 'a03', $q$insert into public.resupply_plan_items (id, plan_id, item_name, requested_qty) values ('{x:0462}', '{x:0451}', 'Baris tambahan setelah ditarik', 2) returning id$q$, 'rows=1');
+select pg_temp.t_run('P-W22 lines editable again after withdraw: head edits PL1', 'a03', $q$update public.resupply_plan_items set requested_qty = 9 where id = '{x:0461}' returning id$q$, 'rows=1');
+select pg_temp.t_run('P-W23 plan content editable again after withdraw: head edits notes', 'a03', $q$update public.resupply_plans set notes = 'Diperbaiki setelah ditarik (rollback)' where id = '{x:0451}' returning id$q$, 'rows=1');
+select pg_temp.t_run('P-W24 head submits PW1 again', 'a03', $q$update public.resupply_plans set status = 'diajukan' where id = '{x:0451}' returning id$q$, 'rows=1');
+select pg_temp.t_run('P-W25 LOG operator withdraws the OPS plan (LOG manages every department)', 'a09', pg_temp.pw('{x:0451}'), 'rows=1');
+select pg_temp.t_run('P-W26 LOG operator submits PW1 again', 'a09', $q$update public.resupply_plans set status = 'diajukan' where id = '{x:0451}' returning id$q$, 'rows=1');
+select pg_temp.t_check('P-C10 resubmit stamps the new submitter',
+  (select status = 'diajukan' and submitted_by = pg_temp.q('{a09}')::uuid and submitted_by_name = 'Serka Uji Operator Log A' and submitted_at = now()
+     from public.resupply_plans where id = pg_temp.q('{x:0451}')::uuid));
+select pg_temp.t_run('P-W27 admin withdraws PW1 (forged system columns ignored)', 'a01',
+  pg_temp.pw('{x:0451}', ', submitted_by = ''{a01}'', submitted_at = now(), approved_by = ''{a02}'', created_by = ''{a01}'''), 'rows=1');
+select pg_temp.t_check('P-C11 admin withdraw: draf, submit/approve empty, creator kept',
+  (select status = 'draf' and submitted_by is null and submitted_at is null and approved_by is null and created_by = pg_temp.q('{a03}')::uuid
+     from public.resupply_plans where id = pg_temp.q('{x:0451}')::uuid));
+select pg_temp.t_run('P-W28 setup: head submits PW1 again', 'a03', $q$update public.resupply_plans set status = 'diajukan' where id = '{x:0451}' returning id$q$, 'rows=1');
+update public.profiles set is_department_head = true where id = pg_temp.q('{a02}')::uuid;
+select pg_temp.t_run('P-W29 commander who is also the OPS department head (plan manager) may withdraw', 'a02', pg_temp.pw('{x:0451}'), 'rows=1');
+update public.profiles set is_department_head = false where id = pg_temp.q('{a02}')::uuid;
+select pg_temp.t_check('P-C12 commander profile reset (not department head)',
+  (select not is_department_head and role::text = 'commander' from public.profiles where id = pg_temp.q('{a02}')::uuid));
+select pg_temp.t_run('P-W30 setup: head submits PW1 again', 'a03', $q$update public.resupply_plans set status = 'diajukan' where id = '{x:0451}' returning id$q$, 'rows=1');
+select pg_temp.t_run('P-W31 setup: commander approves PW1', 'a02', $q$update public.resupply_plans set status = 'disetujui' where id = '{x:0451}' returning id$q$, 'rows=1');
+select pg_temp.t_run('P-W32 head cannot withdraw after Disetujui Komandan', 'a03', pg_temp.pw('{x:0451}'), 'rows=0');
+select pg_temp.t_run('P-W33 LOG operator cannot withdraw after Disetujui Komandan', 'a09', pg_temp.pw('{x:0451}'), 'rows=0');
+select pg_temp.t_run('P-W34 admin cannot withdraw after Disetujui Komandan', 'a01', pg_temp.pw('{x:0451}'), 'rows=0');
+select pg_temp.t_run('P-W35 owner session cannot return an approved plan to draf (trigger, existing message)', 'owner', $q$update public.resupply_plans set status = 'draf' where id = '{x:0451}'$q$, 'error', 'bersifat final', '42501');
+select pg_temp.t_run('P-W36 lines locked again after approval', 'a03', $q$insert into public.resupply_plan_items (plan_id, item_name, requested_qty) values ('{x:0451}', 'Terlambat', 1)$q$, 'error', 'selama rencana masih draf', '42501');
+select pg_temp.t_check('P-C13 PW1 final with both lines; draf UPDATE audit rows = withdraws by head, LOG operator, admin, commander-as-head + the head''s line-period notes edit',
+  (select status = 'disetujui' and approved_by = pg_temp.q('{a02}')::uuid and notes = 'Diperbaiki setelah ditarik (rollback)'
+     from public.resupply_plans where id = pg_temp.q('{x:0451}')::uuid)
+  and (select count(*) = 2 from public.resupply_plan_items where plan_id = pg_temp.q('{x:0451}')::uuid)
+  and (select string_agg(p.role::text, ',' order by p.role::text, l.id) = 'admin,commander,officer,officer,operator'
+         from public.audit_logs l join public.profiles p on p.id = l.actor_id
+        where l.table_name = 'resupply_plans' and l.record_id = pg_temp.q('{x:0451}') and l.action = 'UPDATE' and l.new_data->>'status' = 'draf'),
+  (select string_agg(p.role::text, ',' order by p.role::text, l.id) from public.audit_logs l join public.profiles p on p.id = l.actor_id
+    where l.table_name = 'resupply_plans' and l.record_id = pg_temp.q('{x:0451}') and l.action = 'UPDATE' and l.new_data->>'status' = 'draf'));
 
 -- =====================================================================================
 -- L. liferafts

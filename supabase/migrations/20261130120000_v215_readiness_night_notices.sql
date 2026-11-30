@@ -3,8 +3,15 @@
 -- Owner request (30 Nov 2026): roll readiness up from department to the Komandan (the commander
 -- acknowledges, then the report locks, like Komandan Randu); the Komandan's night orders next to the PHST
 -- in the Logbook with a read acknowledgement; a notice feed for the crew.
--- Org chart: the four existing department codes OPS, SIN, EKA, LOG. Divisions are not configured in the
--- database, so a readiness report carries an optional free-text "division" (no division table, no seed).
+-- Org chart (owner decision 30 Nov 2026, "Departemen tetap 4"): the four department codes OPS, SIN, EKA, LOG
+-- and a fixed list of divisions, the same list as src/app/orgDivisions.ts (change both together):
+--   OPS -> Senbah, Navkom   SIN -> MPK, MB   LOG -> Minlog   EKA -> no division (department level only).
+-- Only these official abbreviations are stored. A readiness report is either department level (division
+-- null, "Tingkat departemen") or for one division of its own department (CHECK constraint
+-- readiness_reports_division_check; the guard trigger first folds the case, e.g. 'navkom' -> 'Navkom').
+-- These divisions are unrelated to the watch divisions A/B/C of the duty rotation.
+-- Owner decision 30 Nov 2026: the department head (or admin) may withdraw ("Tarik kembali") a submitted
+-- report while the Komandan has not acknowledged it yet.
 --
 -- Additive only: five new tables (readiness_reports, night_orders, night_order_acks, crew_notices),
 -- two policy helper functions and six trigger functions in schema private, triggers, RLS policies and
@@ -18,13 +25,16 @@
 -- ---------------------------------------------------------------------------------------------------
 -- readiness_reports  (Laporan Kesiapan)
 --   columns: id, unit_id, report_date (date, WIB; default today WIB), department_code (OPS|SIN|EKA|LOG),
---     division (text|null, <= 60), personel_status, materiil_status, logistik_status
+--     division (text|null: null = department level; otherwise a division of THIS department -
+--     OPS 'Senbah'|'Navkom', SIN 'MPK'|'MB', LOG 'Minlog', EKA none; input is case-insensitive and
+--     trimmed, the stored value is the canonical spelling), personel_status, materiil_status, logistik_status
 --     (each 'siap'|'siap_terbatas'|'tidak_siap', NOT NULL, no default: the client must send all three),
 --     summary (text|null, <= 4000), snapshot (jsonb|null, set by trigger on submit), status
 --     ('draft'|'diajukan'|'diketahui'), created_by, created_by_name, created_at, updated_at,
 --     submitted_by, submitted_by_name, submitted_at, acknowledged_by, acknowledged_by_name,
 --     acknowledged_at, commander_note (text|null, <= 2000).
---   one report per (unit, report_date, department_code, lower(division) or '').
+--   one report per (unit, report_date, department_code, lower(division) or '') - i.e. one department-level
+--   report plus one per division, per department and date.
 --   create  : insert {unit_id, report_date, department_code, division?, personel_status, materiil_status,
 --             logistik_status, summary?, created_by: auth uid}  (status must be 'draft' or omitted).
 --             Allowed: admin (any department), or an active account of THAT department with role
@@ -36,8 +46,25 @@
 --             snapshot (see below).
 --   acknowledge ("Diketahui Komandan"): update {status: 'diketahui', commander_note?} on a 'diajukan'
 --             report - Komandan (commander) or admin only; no other column may change.
---   after 'diketahui' the report is final for every role (no update, no delete).
---   A 'diajukan' report cannot be edited, withdrawn or deleted; only acknowledged.
+--   withdraw ("Tarik kembali"): update {status: 'draft'} on a 'diajukan' report, e.g.
+--             .update({ status: 'draft' }).eq('id', id).eq('unit_id', unitId).eq('status', 'diajukan').select('id')
+--             - admin, or an active non-viewer department head of THAT report's department
+--             (private.readiness_can_submit, the same accounts that may submit). The report returns to
+--             'draft': submitted_by, submitted_by_name, submitted_at and snapshot are cleared (the snapshot
+--             is computed again on the next submit), the Komandan no longer sees it as waiting.
+--             Content (report_date, division, personel/materiil/logistik_status, summary, commander_note)
+--             cannot change in the same update (42501 'Saat menarik kembali laporan, ...'); values sent
+--             for system columns (snapshot, submitted_*, acknowledged_*, created_*, unit_id,
+--             department_code) are ignored as everywhere else. Returns the row (1 row) when allowed.
+--             Not allowed -> 0 rows, no error: operator/officer who is not the head, heads of other
+--             departments, viewer (also a viewer flagged as head), inactive accounts, other units, and
+--             any report that is no longer 'diajukan' (already acknowledged: final). Exception: the
+--             Komandan (commander, neither admin nor head of that department) can see submitted reports
+--             in the update policy because he acknowledges them, so his attempt reaches the trigger and is
+--             refused with 42501 'Laporan kesiapan yang sudah diajukan tidak dapat dikembalikan ke draf.'
+--             (RLS cannot see the target status). The audit trigger records the withdraw (UPDATE row).
+--   after 'diketahui' the report is final for every role (no update, no delete, no withdraw).
+--   A 'diajukan' report cannot be edited or deleted; it is either acknowledged or withdrawn.
 --   delete  : drafts only, by the creator, the department head of that department or admin.
 --   snapshot (jsonb, set on submit from the tables the SUBMITTER can read - the trigger runs with the
 --   submitter's privileges and RLS):
@@ -90,13 +117,16 @@
 --     42501 Hanya Komandan atau Admin yang dapat menandai laporan Diketahui Komandan.
 --     42501 Laporan yang sudah diajukan tidak dapat diubah; Komandan hanya dapat menambahkan Catatan Komandan.
 --     42501 Laporan kesiapan yang sudah diajukan tidak dapat diubah.
---     42501 Laporan kesiapan yang sudah diajukan tidak dapat dikembalikan ke draf.
+--     42501 Laporan kesiapan yang sudah diajukan tidak dapat dikembalikan ke draf.   (withdraw by an account
+--           that may not withdraw but can see the row in the update policy: the Komandan who is neither
+--           admin nor head of that department)
+--     42501 Saat menarik kembali laporan, isi laporan tidak dapat diubah sekaligus.
 --     42501 Laporan kesiapan yang sudah diajukan tidak dapat dihapus.
 --     42501 Laporan kesiapan yang sudah diketahui Komandan bersifat final dan tidak dapat diubah atau dihapus.
 --     23514 Laporan kesiapan baru harus disimpan sebagai draf.
 --     23514 Laporan kesiapan harus diajukan Kepala Departemen sebelum diketahui Komandan.
 --     23514 Status laporan kesiapan tidak valid.
---     23514 Divisi maksimal 60 karakter.
+--     23514 Divisi tidak sesuai struktur organisasi departemen.
 --     23514 Ringkasan laporan maksimal 4000 karakter.
 --     23514 Catatan Komandan maksimal 2000 karakter.
 --     23505 Laporan kesiapan departemen ini untuk tanggal dan divisi tersebut sudah ada.
@@ -125,7 +155,7 @@
 --     23514 Judul pengumuman wajib diisi (maks. 150 karakter).
 --     23514 Isi pengumuman wajib diisi (maks. 2000 karakter).
 --     23514 Batas tayang pengumuman harus setelah waktu sekarang.
--- Other refusals: 23514 check violation (status/aspect/priority values, department_code), 23505 unique
+-- Other refusals: 23514 check violation (status/aspect/priority values, department_code, division), 23505 unique
 --   index (concurrent duplicate), 42501 "new row violates row-level security policy", 42501
 --   "permission denied for table ..." (anon; UPDATE on night_order_acks/crew_notices).
 -- (PostgREST HTTP status: 42501 -> 403, or 401 without a session; 23505 -> 409; 22023/23514 -> 400.)
@@ -149,7 +179,7 @@ create table public.readiness_reports (
   unit_id uuid not null references public.units(id),
   report_date date not null default ((now() at time zone 'Asia/Jakarta')::date),
   department_code text not null check (department_code in ('OPS', 'SIN', 'EKA', 'LOG')),
-  division text check (division is null or char_length(division) between 1 and 60),
+  division text,
   personel_status text not null check (personel_status in ('siap', 'siap_terbatas', 'tidak_siap')),
   materiil_status text not null check (materiil_status in ('siap', 'siap_terbatas', 'tidak_siap')),
   logistik_status text not null check (logistik_status in ('siap', 'siap_terbatas', 'tidak_siap')),
@@ -167,6 +197,13 @@ create table public.readiness_reports (
   acknowledged_by_name text,
   acknowledged_at timestamptz,
   commander_note text check (commander_note is null or char_length(commander_note) <= 2000),
+  -- fixed divisions per department (same list as src/app/orgDivisions.ts); null = department level
+  constraint readiness_reports_division_check check (
+    division is null
+    or (department_code = 'OPS' and division in ('Senbah', 'Navkom'))
+    or (department_code = 'SIN' and division in ('MPK', 'MB'))
+    or (department_code = 'LOG' and division = 'Minlog')
+  ),
   constraint readiness_reports_chain_check check (
     (status = 'draft' and submitted_at is null and acknowledged_at is null and commander_note is null)
     or (status = 'diajukan' and submitted_by is not null and submitted_at is not null and acknowledged_at is null
@@ -181,7 +218,10 @@ comment on table public.readiness_reports is
   'by the department head, acknowledged by the Komandan (then final).';
 comment on column public.readiness_reports.snapshot is
   'Set by trigger on submit from what the submitter can read: open_faults, low_stock_total, low_stock[] '
-  '(max 20; Class V excluded).';
+  '(max 20; Class V excluded). Cleared on withdraw, computed again on the next submit.';
+comment on column public.readiness_reports.division is
+  'Null = department level. Otherwise a division of the report department: OPS Senbah/Navkom, SIN MPK/MB, '
+  'LOG Minlog (EKA has none). Stored in canonical spelling (the guard trigger folds the case).';
 
 create unique index readiness_reports_unit_day_dept_division_key
   on public.readiness_reports (unit_id, report_date, department_code, coalesce(lower(division), ''));
@@ -211,7 +251,8 @@ as $$
   ), false)
 $$;
 
--- Submitters ("Ajukan ke Komandan") for department p_dept: admin, or its department head (role not viewer).
+-- Submitters ("Ajukan ke Komandan") of department p_dept, who may also withdraw a submitted report
+-- ("Tarik kembali"): admin, or its department head (role not viewer).
 create or replace function private.readiness_can_submit(p_dept text)
 returns boolean
 language sql
@@ -230,7 +271,8 @@ as $$
   ), false)
 $$;
 
--- BEFORE INSERT/UPDATE/DELETE: chain flow, lock, identity, names and timestamps.
+-- BEFORE INSERT/UPDATE/DELETE: chain flow (draft -> diajukan -> diketahui, diajukan -> draft = withdraw),
+-- lock, identity, division (canonical spelling + organisation check), names and timestamps.
 create or replace function private.guard_readiness_report()
 returns trigger
 language plpgsql
@@ -266,11 +308,19 @@ begin
   end if;
   v_name := nullif(btrim(concat_ws(' ', nullif(btrim(v_actor.rank_title), ''), nullif(btrim(v_actor.full_name), ''))), '');
 
+  -- Division: trimmed, then the case is folded to the canonical spelling of the fixed list
+  -- (src/app/orgDivisions.ts). Whether it belongs to the report department is checked below, once the
+  -- department is known (and by the CHECK constraint readiness_reports_division_check).
   new.division := nullif(btrim(new.division), '');
+  new.division := case lower(new.division)
+    when 'senbah' then 'Senbah'
+    when 'navkom' then 'Navkom'
+    when 'mpk' then 'MPK'
+    when 'mb' then 'MB'
+    when 'minlog' then 'Minlog'
+    else new.division
+  end;
   new.summary := nullif(btrim(new.summary), '');
-  if char_length(new.division) > 60 then
-    raise exception 'Divisi maksimal 60 karakter.' using errcode = '23514';
-  end if;
   if char_length(new.summary) > 4000 then
     raise exception 'Ringkasan laporan maksimal 4000 karakter.' using errcode = '23514';
   end if;
@@ -291,6 +341,13 @@ begin
     new.status := 'draft';
     if not private.readiness_can_draft(new.department_code) then
       raise exception 'Akun Anda tidak berwenang menyusun laporan kesiapan departemen ini.' using errcode = '42501';
+    end if;
+    if new.division is not null and not (
+         (new.department_code = 'OPS' and new.division in ('Senbah', 'Navkom'))
+         or (new.department_code = 'SIN' and new.division in ('MPK', 'MB'))
+         or (new.department_code = 'LOG' and new.division = 'Minlog')
+       ) then
+      raise exception 'Divisi tidak sesuai struktur organisasi departemen.' using errcode = '23514';
     end if;
     new.report_date := coalesce(new.report_date, (now() at time zone 'Asia/Jakarta')::date);
     if exists (
@@ -329,6 +386,13 @@ begin
     if new.status = 'diajukan' and not private.readiness_can_submit(old.department_code) then
       raise exception 'Hanya Kepala Departemen atau Admin yang dapat mengajukan laporan kesiapan ke Komandan.'
         using errcode = '42501';
+    end if;
+    if new.division is not null and not (
+         (new.department_code = 'OPS' and new.division in ('Senbah', 'Navkom'))
+         or (new.department_code = 'SIN' and new.division in ('MPK', 'MB'))
+         or (new.department_code = 'LOG' and new.division = 'Minlog')
+       ) then
+      raise exception 'Divisi tidak sesuai struktur organisasi departemen.' using errcode = '23514';
     end if;
     new.report_date := coalesce(new.report_date, old.report_date);
     if (new.report_date, coalesce(lower(new.division), '')) is distinct from (old.report_date, coalesce(lower(old.division), ''))
@@ -376,7 +440,24 @@ begin
   elsif old.status = 'diajukan' and new.status = 'diajukan' then
     raise exception 'Laporan kesiapan yang sudah diajukan tidak dapat diubah.' using errcode = '42501';
   elsif old.status = 'diajukan' and new.status = 'draft' then
-    raise exception 'Laporan kesiapan yang sudah diajukan tidak dapat dikembalikan ke draf.' using errcode = '42501';
+    -- Withdraw ("Tarik kembali"): admin or the head of the report's department (the accounts that may
+    -- submit), only while not acknowledged (a 'diketahui' report was refused above). The update policy
+    -- already hides submitted reports from everyone else except the Komandan (who acknowledges them).
+    if not private.readiness_can_submit(old.department_code) then
+      raise exception 'Laporan kesiapan yang sudah diajukan tidak dapat dikembalikan ke draf.' using errcode = '42501';
+    end if;
+    if (new.report_date, new.division, new.personel_status, new.materiil_status, new.logistik_status, new.summary,
+        nullif(btrim(new.commander_note), ''))
+       is distinct from
+       (old.report_date, old.division, old.personel_status, old.materiil_status, old.logistik_status, old.summary,
+        old.commander_note) then
+      raise exception 'Saat menarik kembali laporan, isi laporan tidak dapat diubah sekaligus.' using errcode = '42501';
+    end if;
+    -- back to a plain draft; the snapshot is computed again on the next submit
+    new.snapshot := null;
+    new.submitted_by := null; new.submitted_by_name := null; new.submitted_at := null;
+    new.acknowledged_by := null; new.acknowledged_by_name := null; new.acknowledged_at := null;
+    new.commander_note := null;
   else
     raise exception 'Status laporan kesiapan tidak valid.' using errcode = '23514';
   end if;
@@ -472,14 +553,15 @@ create policy "department members create readiness drafts" on public.readiness_r
   );
 
 -- draft: edited/submitted by its department (trigger decides edit vs submit);
--- diajukan: acknowledged by commander/admin.
+-- diajukan: acknowledged by commander/admin, or withdrawn to draft by its department head/admin
+-- (readiness_can_submit; the trigger decides which transition each account may make).
 create policy "readiness chain updates" on public.readiness_reports
   for update to authenticated
   using (
     unit_id = (select private.current_unit_id())
     and (
       (status = 'draft' and private.readiness_can_draft(department_code))
-      or (status = 'diajukan' and (select private.is_unit_manager()))
+      or (status = 'diajukan' and ((select private.is_unit_manager()) or private.readiness_can_submit(department_code)))
     )
   )
   with check (

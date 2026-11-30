@@ -2,11 +2,15 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import Portal from "./Portal";
 import { dateId, depLabel, friendlyError, nfId, todayWib } from "./displayId";
+import { canonicalDivision, divisionsFor } from "./orgDivisions";
 import "./styles/ops.css";
 
 /* Kondisi Teknis · Laporan Kesiapan (Versi 2.1.5) — tabel public.readiness_reports.
-   Rantai laporan: akun departemen menyusun draf (opsional per divisi, teks bebas) → Kepala Departemen (atau Admin)
+   Rantai laporan: akun departemen menyusun draf (tingkat departemen atau per divisi) → Kepala Departemen (atau Admin)
    mengajukan ke Komandan → Komandan (atau Admin) menandai "Diketahui Komandan" lalu laporan terkunci untuk semua akun.
+   Selama belum Diketahui Komandan, Kepala Departemen (atau Admin) dapat "Tarik kembali" laporan menjadi draf.
+   - Divisi tetap (src/app/orgDivisions.ts, keputusan pemilik): OPS → Senbah, Navkom · SIN → MPK, MB · LOG → Minlog ·
+     EKA → belum ada divisi. Database menolak divisi di luar daftar ini (CHECK + trigger).
    - Hak di UI mencerminkan RLS + trigger database (private.readiness_can_draft / readiness_can_submit); database
      tetap penentu akhir. Nama dan waktu setiap langkah diisi trigger, UI tidak pernah mengarangnya ("—" bila kosong).
    - Ringkasan data (kerusakan terbuka, stok di bawah minimum) diambil trigger saat diajukan dari data yang dapat
@@ -163,17 +167,29 @@ const INACTIVE = "Laporan kesiapan belum aktif di database ini.";
 const OPERATOR = ["officer", "operator"];
 const NON_VIEWER = ["commander", "officer", "operator"];
 
-/** Hak akun di rantai laporan (cermin private.readiness_can_draft / readiness_can_submit). */
+/** Hak akun di rantai laporan (cermin private.readiness_can_draft / readiness_can_submit).
+    Tarik kembali (diajukan → draf): Admin, atau akun aktif non-peninjau yang menjadi Kepala Departemen laporan itu —
+    sama dengan hak mengajukan. Komandan tanpa jabatan Kepala Departemen tersebut tidak berhak. */
 export function readinessRights(p: Pick<OpsProps, "role" | "departmentCode" | "isDepartmentHead" | "viewer">) {
   const viewer = !!p.viewer || p.role === "viewer";
   const dept = String(p.departmentCode ?? "").toUpperCase();
   const admin = !viewer && p.role === "admin";
+  const canSubmit = (d: string) => admin || (!viewer && dept === d && !!p.isDepartmentHead && NON_VIEWER.includes(p.role));
   return {
     canDraft: (d: string) => admin || (!viewer && dept === d && (OPERATOR.includes(p.role) || (!!p.isDepartmentHead && NON_VIEWER.includes(p.role)))),
-    canSubmit: (d: string) => admin || (!viewer && dept === d && !!p.isDepartmentHead && NON_VIEWER.includes(p.role)),
+    canSubmit,
+    canWithdraw: canSubmit,
     canAck: !viewer && (p.role === "admin" || p.role === "commander"),
   };
 }
+
+/** Kunci baris divisi pada kartu departemen: "" = tingkat departemen, ejaan baku untuk divisi sah,
+    "?teks" untuk nilai lama di luar struktur (tetap ditampilkan, tidak disembunyikan). */
+const slotKey = (dept: string, division: unknown) => {
+  const raw = String(division ?? "").trim();
+  if (!raw) return "";
+  return canonicalDivision(dept, raw) ?? "?" + raw.toLowerCase();
+};
 
 /* ======================================================================= ubin dasbor */
 /** Ubin "Kesiapan Kapal" untuk Komandan/Admin: laporan menunggu "Diketahui Komandan" + tingkat terburuk laporan
@@ -210,8 +226,10 @@ export function ReadinessTile({ supabase, unitId, onOpen }: { supabase: any; uni
 }
 
 /* ======================================================================= modul */
-type Editor = { dept: string; report: Row | null };
-type Confirm = { kind: "submit" | "ack" | "delete"; report: Row };
+type Editor = { dept: string; report: Row | null; division?: string };
+type ConfirmKind = "submit" | "ack" | "delete" | "withdraw";
+type Confirm = { kind: ConfirmKind; report: Row };
+const WITHDRAW_DENIED = "Laporan tidak dapat ditarik kembali (sudah diproses atau Anda tidak berwenang).";
 
 export default function Readiness(p: OpsProps) {
   const { supabase: sb, unitId, userId } = p;
@@ -247,7 +265,11 @@ export default function Readiness(p: OpsProps) {
     const m: Record<string, Row[]> = {};
     for (const d of OPS_DEPTS) m[d] = [];
     for (const r of rows) (m[String(r.department_code)] ||= []).push(r);
-    for (const d of Object.keys(m)) m[d].sort((a, b) => String(a.division ?? "").localeCompare(String(b.division ?? ""), "id"));
+    /* urutan: tingkat departemen, divisi menurut struktur, lalu nilai lama di luar struktur */
+    for (const d of Object.keys(m)) {
+      const order = (r: Row) => { const k = slotKey(d, r.division); return k === "" ? -1 : k.startsWith("?") ? 99 : divisionsFor(d).indexOf(k); };
+      m[d].sort((a, b) => order(a) - order(b) || String(a.division ?? "").localeCompare(String(b.division ?? ""), "id"));
+    }
     return m;
   }, [rows]);
   const filed = rows.filter(r => r.status !== "draft");
@@ -269,7 +291,12 @@ export default function Readiness(p: OpsProps) {
         const { data, error } = await sb.from("readiness_reports").update({ status: "diajukan" }).eq("id", r.id).eq("unit_id", unitId).eq("status", "draft").select("id");
         if (error) { setConfirmErr("Laporan gagal diajukan: " + friendlyError(error)); return; }
         if (!data?.length) { setConfirmErr("Laporan tidak diajukan: sudah diajukan, dihapus, atau akun ini tidak berhak."); return; }
-        setMsg(`Laporan ${depLabel(r.department_code)} diajukan ke Komandan dan tidak dapat diubah lagi.`);
+        setMsg(`Laporan ${depLabel(r.department_code)} diajukan ke Komandan. Selama belum Diketahui Komandan, Kepala Departemen dapat menariknya kembali.`);
+      } else if (confirm.kind === "withdraw") {
+        const { data, error } = await sb.from("readiness_reports").update({ status: "draft" }).eq("id", r.id).eq("unit_id", unitId).eq("status", "diajukan").select("id");
+        if (error) { setConfirmErr("Laporan gagal ditarik kembali: " + friendlyError(error)); return; }
+        if (!data?.length) { setConfirmErr(WITHDRAW_DENIED); void load(); return; }
+        setMsg(`Laporan ${depLabel(r.department_code)}${r.division ? " divisi " + r.division : ""} ditarik kembali menjadi draf dan dapat diubah lagi.`);
       } else {
         const text = note.trim();
         if (text.length > 2000) { setConfirmErr("Catatan Komandan maksimal 2000 karakter."); return; }
@@ -324,17 +351,39 @@ export default function Readiness(p: OpsProps) {
         {OPS_DEPTS.map(d => {
           const list = byDept[d] || [];
           const worst = worstReadiness(list.filter(r => r.status !== "draft").map(reportOverall));
+          const divs = divisionsFor(d);
+          /* satu baris per divisi + baris tingkat departemen; nilai lama di luar struktur ikut ditampilkan */
+          const slots: Array<{ key: string; label: string; division: string; report: Row | null; legacy?: boolean }> = [
+            { key: "", label: "Tingkat departemen", division: "", report: list.find(r => slotKey(d, r.division) === "") ?? null },
+            ...divs.map(v => ({ key: v, label: "Divisi " + v, division: v, report: list.find(r => slotKey(d, r.division) === v) ?? null })),
+          ];
+          for (const r of list) {
+            const k = slotKey(d, r.division);
+            if (k.startsWith("?") && !slots.some(s => s.key === k)) slots.push({ key: k, label: "Divisi " + String(r.division).trim(), division: String(r.division).trim(), report: r, legacy: true });
+          }
+          const reported = slots.filter(s => s.report).length;
           return <section key={d} className="dg-glass dg-card dg-ops-dept" aria-label={`Laporan kesiapan ${depLabel(d)}`}>
             <div className="dg-card-head">
-              <h3 className="dg-h dg-ops-h3">{depLabel(d)}</h3>
+              <div className="dg-ops-dtitle">
+                <h3 className="dg-h dg-ops-h3">{depLabel(d)}</h3>
+                <small>{loading && !list.length ? "Memuat…" : `${nfId(reported)} dari ${nfId(slots.length)} sudah menyusun laporan`}</small>
+              </div>
               <LevelChip level={worst} />
             </div>
-            {loading && !list.length ? <p className="dg-note">Memuat…</p> : !list.length
-              ? <div className="dg-empty"><b>Belum ada laporan.</b><span>{rights.canDraft(d) ? "Susun laporan departemen untuk tanggal ini." : "Laporan disusun oleh akun departemen ini."}</span></div>
-              : list.map(r => <ReportCard key={r.id} r={r} userId={userId} rights={rights}
-                  onEdit={() => setEditor({ dept: d, report: r })}
-                  onAsk={kind => { setConfirmErr(""); setNote(""); setConfirm({ kind, report: r }); }} />)}
-            {rights.canDraft(d) && <button type="button" className="dg-btn dg-ops-add" onClick={() => setEditor({ dept: d, report: null })}>+ Buat laporan {depLabel(d)}</button>}
+            <ul className="dg-ops-slots" aria-label={`Status laporan per divisi ${depLabel(d)}`}>
+              {slots.map(s => <li key={s.key || "dept"} className={s.report ? "is-" + s.report.status : "is-missing"}>
+                <span className="dg-ops-slot-name"><b>{s.label}</b>
+                  <small>{loading && !s.report ? "Memuat…" : s.report ? STATUS_TEXT[s.report.status] ?? "—" : "Belum melapor"}{s.legacy ? " · di luar struktur organisasi" : ""}</small></span>
+                <LevelChip level={s.report ? reportOverall(s.report) : null} />
+                {!s.report && !loading && rights.canDraft(d) && <button type="button" className="dg-btn dg-ops-slot-add" aria-label={`Buat laporan ${depLabel(d)} ${s.division ? "divisi " + s.division : "tingkat departemen"}`}
+                  onClick={() => setEditor({ dept: d, report: null, division: s.division })}>+ Buat</button>}
+              </li>)}
+            </ul>
+            {!divs.length && <p className="dg-note">{depLabel(d)} belum memiliki divisi; laporan tingkat departemen.</p>}
+            {list.map(r => <ReportCard key={r.id} r={r} userId={userId} rights={rights}
+              onEdit={() => setEditor({ dept: d, report: r })}
+              onAsk={kind => { setConfirmErr(""); setNote(""); setConfirm({ kind, report: r }); }} />)}
+            {!loading && !list.length && <p className="dg-note">{rights.canDraft(d) ? "Belum ada laporan untuk tanggal ini. Pilih “+ Buat” pada baris divisi atau tingkat departemen." : "Belum ada laporan untuk tanggal ini. Laporan disusun oleh akun departemen ini."}</p>}
           </section>;
         })}
       </div>
@@ -348,8 +397,12 @@ export default function Readiness(p: OpsProps) {
           text="Draf laporan ini akan dihapus. Laporan yang sudah diajukan tidak dapat dihapus." confirmLabel="Hapus draf" onCancel={closeConfirm} onConfirm={runConfirm} />
       : confirm.kind === "submit"
       ? <OpsConfirm kicker={`Laporan Kesiapan · ${depLabel(confirm.report.department_code)}`} title="Ajukan ke Komandan?" busy={busy} error={confirmErr}
-          text={<><p>Laporan diajukan ke Komandan dan <b>tidak dapat diubah lagi</b>.</p><p>Sistem mencatat jumlah kerusakan terbuka dan stok di bawah minimum departemen dari data yang dapat dibaca akun Anda (amunisi tidak disalin).</p></>}
+          text={<><p>Laporan diajukan ke Komandan dan <b>tidak dapat diubah</b>. Selama belum Diketahui Komandan, Kepala Departemen dapat menariknya kembali menjadi draf.</p><p>Sistem mencatat jumlah kerusakan terbuka dan stok di bawah minimum departemen dari data yang dapat dibaca akun Anda (amunisi tidak disalin).</p></>}
           confirmLabel="Ajukan ke Komandan" onCancel={closeConfirm} onConfirm={runConfirm} />
+      : confirm.kind === "withdraw"
+      ? <OpsConfirm kicker={`Laporan Kesiapan · ${depLabel(confirm.report.department_code)}${confirm.report.division ? " · " + confirm.report.division : ""}`} title="Tarik kembali laporan?" busy={busy} error={confirmErr}
+          text={<><p>Laporan kembali menjadi <b>draf</b> dan dapat diubah lagi. Komandan tidak lagi melihatnya sebagai laporan yang menunggu Diketahui Komandan.</p><p>Catatan pengajuan dan ringkasan data saat diajukan dihapus; keduanya dicatat ulang saat laporan diajukan kembali.</p></>}
+          confirmLabel="Tarik kembali" onCancel={closeConfirm} onConfirm={runConfirm} />
       : <OpsConfirm kicker={`Laporan Kesiapan · ${depLabel(confirm.report.department_code)}`} title="Diketahui Komandan" busy={busy} error={confirmErr}
           text={<p>Setelah ditandai, laporan <b>bersifat final dan terkunci</b> untuk semua akun.</p>} confirmLabel="Diketahui Komandan" onCancel={closeConfirm} onConfirm={runConfirm}>
           <label className="dg-ops-field">
@@ -361,7 +414,7 @@ export default function Readiness(p: OpsProps) {
   </div>;
 }
 
-function ReportCard({ r, userId, rights, onEdit, onAsk }: { r: Row; userId: string; rights: ReturnType<typeof readinessRights>; onEdit: () => void; onAsk: (k: "submit" | "ack" | "delete") => void }) {
+function ReportCard({ r, userId, rights, onEdit, onAsk }: { r: Row; userId: string; rights: ReturnType<typeof readinessRights>; onEdit: () => void; onAsk: (k: ConfirmKind) => void }) {
   const d = String(r.department_code);
   const draft = r.status === "draft";
   const snap = r.snapshot && typeof r.snapshot === "object" ? r.snapshot as Row : null;
@@ -374,7 +427,7 @@ function ReportCard({ r, userId, rights, onEdit, onAsk }: { r: Row; userId: stri
   const canDelete = draft && (r.created_by === userId || rights.canSubmit(d));
   return <article className={"dg-ops-report is-" + r.status}>
     <header className="dg-ops-rhead">
-      <div><b>{r.division ? r.division : "Tingkat departemen"}</b><small>Status: {STATUS_TEXT[r.status] ?? "—"}</small></div>
+      <div><b>{r.division ? "Divisi " + r.division : "Tingkat departemen"}</b><small>Status: {STATUS_TEXT[r.status] ?? "—"}</small></div>
       <LevelChip level={reportOverall(r)} prefix="Keseluruhan" />
     </header>
     <div className="dg-ops-aspects">
@@ -395,11 +448,12 @@ function ReportCard({ r, userId, rights, onEdit, onAsk }: { r: Row; userId: stri
       {steps.map(s => <li key={s.key} className={s.done ? "is-done" : ""}><b>{s.label}</b><small>{s.done ? `${who(s.by)} · ${atWib(s.at)}` : "—"}</small></li>)}
     </ol>
     {r.commander_note && <p className="dg-ops-cnote"><span>Catatan Komandan</span>{r.commander_note}</p>}
-    {(draft && (rights.canDraft(d) || rights.canSubmit(d) || canDelete)) || (r.status === "diajukan" && rights.canAck) ? <div className="dg-ops-actions">
+    {(draft && (rights.canDraft(d) || rights.canSubmit(d) || canDelete)) || (r.status === "diajukan" && (rights.canAck || rights.canWithdraw(d))) ? <div className="dg-ops-actions">
       {draft && rights.canDraft(d) && <button type="button" className="dg-btn" onClick={onEdit}>Ubah</button>}
       {draft && rights.canSubmit(d) && <button type="button" className="dg-btn dg-btn-accent" onClick={() => onAsk("submit")}>Ajukan ke Komandan</button>}
       {canDelete && <button type="button" className="dg-btn dg-ops-danger-ghost" onClick={() => onAsk("delete")}>Hapus draf</button>}
       {r.status === "diajukan" && rights.canAck && <button type="button" className="dg-btn dg-btn-accent" onClick={() => onAsk("ack")}>Diketahui Komandan</button>}
+      {r.status === "diajukan" && rights.canWithdraw(d) && <button type="button" className="dg-btn" onClick={() => onAsk("withdraw")}>Tarik kembali</button>}
     </div> : null}
     {draft && rights.canDraft(d) && !rights.canSubmit(d) && <p className="dg-note">Draf diajukan ke Komandan oleh Kepala Departemen {depLabel(d)}.</p>}
   </article>;
@@ -409,8 +463,11 @@ function ReportEditor({ supabase: sb, unitId, userId, editor, date, today, rows,
   editor: Editor; date: string; today: string; rows: Row[]; onClose: () => void; onSaved: (msg: string, date: string) => void;
 }) {
   const r = editor.report, dept = editor.dept;
+  const divs = divisionsFor(dept);
+  /* nilai lama di luar struktur (sebelum aturan divisi tetap) tidak dipertahankan diam-diam: pengguna memilih ulang */
+  const legacyDivision = r?.division && !canonicalDivision(dept, r.division) ? String(r.division).trim() : "";
   const [f, setF] = useState(() => ({
-    report_date: r?.report_date ?? date, division: String(r?.division ?? ""), summary: String(r?.summary ?? ""),
+    report_date: r?.report_date ?? date, division: (r ? canonicalDivision(dept, r.division) : canonicalDivision(dept, editor.division)) ?? "", summary: String(r?.summary ?? ""),
     personel_status: String(r?.personel_status ?? ""), materiil_status: String(r?.materiil_status ?? ""), logistik_status: String(r?.logistik_status ?? ""),
   }));
   const [busy, setBusy] = useState(false), [err, setErr] = useState(""), [dirty, setDirty] = useState(false);
@@ -423,11 +480,12 @@ function ReportEditor({ supabase: sb, unitId, userId, editor, date, today, rows,
     if (!isDateKey(f.report_date)) { setErr("Tanggal laporan tidak valid."); return; }
     if (f.report_date > today) { setErr("Tanggal laporan tidak boleh melewati hari ini."); return; }
     if (missing.length) { setErr("Pilih tingkat kesiapan untuk " + missing.join(", ") + "."); return; }
-    const division = f.division.trim(), summary = f.summary.trim();
-    if (division.length > 60) { setErr("Divisi maksimal 60 karakter."); return; }
+    const rawDivision = f.division.trim(), summary = f.summary.trim();
+    const division = rawDivision ? canonicalDivision(dept, rawDivision) : "";
+    if (division === null) { setErr("Divisi tidak sesuai struktur organisasi departemen."); return; }
     if (summary.length > 4000) { setErr("Ringkasan laporan maksimal 4000 karakter."); return; }
-    if (f.report_date === date && rows.some(x => x.id !== r?.id && x.department_code === dept && String(x.division ?? "").trim().toLowerCase() === division.toLowerCase())) {
-      setErr(`Laporan ${depLabel(dept)} ${division ? "divisi " + division + " " : ""}untuk tanggal ini sudah ada.`); return;
+    if (f.report_date === date && rows.some(x => x.id !== r?.id && x.department_code === dept && slotKey(dept, x.division) === division)) {
+      setErr(`Laporan ${depLabel(dept)} ${division ? "divisi " + division : "tingkat departemen"} untuk tanggal ini sudah ada.`); return;
     }
     const body = { report_date: f.report_date, division: division || null, summary: summary || null, personel_status: f.personel_status, materiil_status: f.materiil_status, logistik_status: f.logistik_status };
     setBusy(true); setErr("");
@@ -447,15 +505,22 @@ function ReportEditor({ supabase: sb, unitId, userId, editor, date, today, rows,
     finally { setBusy(false); }
   };
 
-  return <OpsDialog kicker={`Laporan Kesiapan · ${depLabel(dept)}`} title={r ? "Ubah draf laporan" : "Buat laporan kesiapan"} sub="Disimpan sebagai draf. Setelah diajukan, laporan tidak dapat diubah."
+  return <OpsDialog kicker={`Laporan Kesiapan · ${depLabel(dept)}`} title={r ? "Ubah draf laporan" : "Buat laporan kesiapan"} sub="Disimpan sebagai draf. Setelah diajukan, laporan tidak dapat diubah kecuali ditarik kembali sebelum Diketahui Komandan."
     onClose={onClose} busy={busy} dirty={dirty} status={err}
     actions={<><button type="button" className="dg-btn" onClick={onClose} disabled={busy}>Batal</button>
       <button type="button" className="dg-btn dg-btn-accent" onClick={save} disabled={busy}>{busy ? "Menyimpan…" : "Simpan draf"}</button></>}>
     <div className="dg-ops-fgrid">
       <label className="dg-ops-field" htmlFor={ids.date}><span className="dg-ops-label">Tanggal laporan <em>wajib</em></span>
         <input id={ids.date} type="date" value={f.report_date} max={today} onChange={e => set("report_date", e.target.value)} /></label>
-      <label className="dg-ops-field" htmlFor={ids.div}><span className="dg-ops-label">Divisi <em className="is-opt">opsional</em></span>
-        <input id={ids.div} value={f.division} maxLength={60} placeholder="Kosongkan untuk tingkat departemen" onChange={e => set("division", e.target.value)} /></label>
+      {divs.length > 0
+        ? <label className="dg-ops-field" htmlFor={ids.div}><span className="dg-ops-label">Divisi</span>
+            <select id={ids.div} value={f.division} onChange={e => set("division", e.target.value)} aria-describedby={legacyDivision ? ids.div + "-h" : undefined}>
+              <option value="">Tingkat departemen</option>
+              {divs.map(v => <option key={v} value={v}>{v}</option>)}
+            </select>
+            {legacyDivision && <small id={ids.div + "-h"}>Divisi tersimpan “{legacyDivision}” tidak sesuai struktur organisasi; pilih divisi yang sah.</small>}</label>
+        : <div className="dg-ops-field"><span className="dg-ops-label">Divisi</span>
+            <p className="dg-ops-divnote">{depLabel(dept)} belum memiliki divisi; laporan tingkat departemen.</p></div>}
     </div>
     {ASPECTS.map(([k, label]) => <div key={k} className="dg-ops-field" role="group" aria-label={`Kesiapan ${label}`}>
       <span className="dg-ops-label">{label} <em>wajib</em></span>

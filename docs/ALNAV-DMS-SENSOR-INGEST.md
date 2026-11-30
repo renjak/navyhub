@@ -24,6 +24,7 @@ Aturan yang berlaku (CLAUDE.md):
 | Ingest server | `src/app/api/gps/route.ts` (jalur perangkat keras saja) |
 | Pembacaan di aplikasi | `src/app/NavRuntime.tsx` (`useNav().sensors`, `useHaluan()`) |
 | Kartu ringkas Haluan (Gyro) · Kedalaman · Cuaca | `src/app/SensorReadout.tsx` |
+| Generator kalimat NMEA simulasi (murni, deterministik) | `src/app/nmeaSim.ts`, uji: `node src/app/nmeaSim.test.mjs` — lihat [Simulasi NMEA](#simulasi-nmea) |
 
 ## Kontrak `/api/gps` (tidak berubah + dua kunci opsional)
 
@@ -158,8 +159,54 @@ masa depan ditolak oleh database.
 - Aplikasi membaca ulang tiap 30 detik (saat tab terlihat) dan menilai ulang kesegaran tiap 15 detik.
 - Bila tabel belum ada (migrasi belum dipasang) atau tidak tersedia (demo), semua kartu tampil `—` tanpa pesan
   galat dan pembacaan diulang tiap 5 menit.
-- Simulasi DEMO tidak berubah: haluan simulasi tetap berlabel "gyro DEMO", tidak ada yang ditulis.
+- Selama "Simulasi navigasi" berjalan, haluan/kedalaman/cuaca di permukaan yang mengizinkan simulasi berasal dari
+  kalimat NMEA simulasi (lihat [Simulasi NMEA](#simulasi-nmea)) dan berlabel "SIMULASI NMEA"; tidak ada yang ditulis.
 - COG tetap ditampilkan terpisah dan tidak pernah dipakai sebagai haluan.
+
+## Simulasi NMEA
+
+Keputusan pemilik (30 Nov 2026): "Haluan Gyro, Kedalaman dan Cuaca disimulasikan langsung saja, anggap mendapat data
+dari NMEA." Selama **Simulasi navigasi** berjalan (kontrol yang sudah ada di kartu Telemetri; di demo web berjalan
+otomatis), setiap detak simulasi (2 detik) `src/app/nmeaSim.ts` membuat kalimat NMEA 0183 sungguhan dari keadaan
+simulasi `{waktu, lintang, bujur, COG, SOG, haluan simulasi}`, dengan checksum XOR yang benar:
+
+| Kalimat | Isi | Catatan |
+|---|---|---|
+| `$HEHDT,x.x,T` | haluan sejati | dari haluan simulasi (`heading_demo`), sehingga haluan, orientasi model 3D dan NMEA sepakat; tidak pernah dari COG |
+| `$SDDPT,m,0.0` | kedalaman di bawah transduser (m) | offset 0,0 |
+| `$SDDBT,ft,f,m,M,fa,F` | kedalaman di bawah transduser (kaki/meter/fathom) | nilai meter sama dengan `DPT` |
+| `$WIMDA,…` | tekanan (inHg + bar), suhu udara, kelembapan, arah & kecepatan angin sejati (kn + m/s) | suhu air, titik embun, arah magnetik dikosongkan |
+| `$WIMWV,a,R,s,N,A` | angin relatif terhadap haluan | dihitung dari angin sejati dikurangi gerak kapal (COG/SOG) |
+
+Nilai bervariasi halus dan masuk akal untuk perairan pesisir tropis — udara 27–31 °C, kelembapan 70–88 %, tekanan
+1008–1012 hPa (siklus harian/semi-harian WIB), angin 5–15 kn dominan timur–tenggara, kedalaman 18–45 m — tetapi
+**sintetis**: bukan batimetri, bukan cuaca nyata. Generator deterministik (keadaan sama → kalimat sama; tanpa
+`Date.now`/`Math.random`).
+
+**Jalur "seolah dari NMEA".** `NavRuntime` mengurai kalimat itu dengan `parseNmeaSentence` yang sama dengan ingest
+asli (parser tidak dilonggarkan), dan nilai hasil uraian itulah yang tampil (`useNav().simSensors`, kalimat mentah
+terakhir per jenis di `useNav().simNmea`). `$WIMWV` berstatus angin semu (R) dikenali parser dan, sesuai rancangan,
+tidak dipakai nilainya; kalimat itu hanya tampil di daftar mentah. Uji `node src/app/nmeaSim.test.mjs` membuktikan
+checksum, round-trip lewat parser, rentang, determinisme, kehalusan antar-detak dan hitungan angin relatif.
+
+**Label.** Haluan: "Haluan · Gyro (SIMULASI NMEA)" dengan catatan "Simulasi NMEA $HEHDT — bukan data kapal.".
+Kedalaman dan Cuaca: label teks "SIMULASI NMEA" (bukan hanya warna) dan catatan "bukan echo sounder kapal" /
+"bukan stasiun cuaca kapal". Daftar lipat "Kalimat NMEA (simulasi)" memperlihatkan kalimat mentah terbaru.
+
+**Di mana tampil.**
+
+| Permukaan | Produksi (navyhub.app) | Demo web (`IS_WEB_DEMO`) |
+|---|---|---|
+| Kartu Telemetri Dashboard + panel Telemetri model 3D | simulasi, hanya saat "Simulasi navigasi" berjalan | simulasi (berjalan otomatis) |
+| Logbook → Jaga Laut (kartu posisi nyata) | **hanya data nyata**, juga saat simulasi berjalan (`allowSim={false}`) | simulasi, label sama (seluruh demo fiktif) |
+
+**Tidak pernah disimpan.** Nilai dan kalimat simulasi hanya ada di memori browser: tidak dikirim ke `/api/gps`,
+tidak ditulis ke `vessel_sensor_readings` (produksi maupun database demo), dan tidak dipakai sebagai data nyata.
+
+**Data nyata mengambil alih.** `useNav().sensors` (pembacaan database dari ingest perangkat keras) tetap terpisah dan
+tidak berubah. Begitu simulasi dihentikan, semua kartu kembali ke data nyata yang segar (gyro ≤ 120 detik,
+kedalaman/cuaca ≤ 10 menit) atau `—`. Di Jaga Laut produksi data nyata selalu dipakai. Bila jembatan onboard sudah
+mengirim data nyata, hentikan simulasi agar kartu Telemetri menampilkan sensor kapal.
 
 ## Jembatan onboard (saran)
 

@@ -3,6 +3,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNod
 import Portal from "./Portal";
 import { dateId, depLabel, friendlyError, todayWib } from "./displayId";
 import { parseRank, parseTmt, sortPersonnel, tmtLabel } from "./rankOrder";
+import { IS_WEB_DEMO } from "./demo/mode";
 import "./styles/people.css";
 
 /* Modul Personel (Versi 2.1.5).
@@ -10,7 +11,9 @@ import "./styles/people.css";
      urutan itu. Nomor urut tersimpan (sequence_no) tidak diubah.
    - Admin/Komandan (RLS personnel_*_manage) menambah dan mengubah personel lewat dialog, termasuk NRP dan Periode.
      Kolom pribadi (TMT, tempat/tanggal lahir, pendidikan, keterangan) hanya dibaca saat dialog Ubah dibuka.
-   - Akun lain tetap membaca direktori personnel_directory (tanpa TMT/kolom pribadi): urutan pangkat lalu nama. */
+   - Akun lain tetap membaca direktori personnel_directory (tanpa TMT/kolom pribadi): urutan pangkat lalu nama.
+   - Demo web: baris Komandan (data asli dari pemilik) dikunci — proxy, mesin offline dan DB demo menolak perubahan;
+     UI menampilkan "Data asli · terkunci di demo" sebagai ganti tombol Ubah. Produksi tidak terpengaruh. */
 
 type Row = Record<string, any>;
 const DEPTS: Array<[string, string]> = [["", "Tanpa departemen"], ["OPS", "DEPOPS"], ["SIN", "DEPSIN"], ["EKA", "DEPEKA"], ["LOG", "DEPLOG"]];
@@ -20,6 +23,11 @@ const RANK_HINTS = ["Letkol Laut (P)", "Mayor Laut (P)", "Kapten Laut (P)", "Let
 /** "2026-11-01" → "November 2026" (Periode disimpan sebagai tanggal awal bulan). */
 export const periodLabel = (v: unknown) => (v ? dateId(v, { month: "long", year: "numeric" }) : "—");
 const show = (v: unknown) => { const s = String(v ?? "").trim(); return s || "—"; };
+/** id personel Komandan di dataset demo (src/app/demo/dataset.ts: uid(T.personnel, 1)). */
+const DEMO_KOMANDAN_PERSONNEL_ID = "6440d3a0-0001-4000-8000-000000000001";
+const DEMO_LOCK_TEXT = "Data Komandan (asli) dikunci di demo dan tidak dapat diubah.";
+/** true hanya di demo web untuk baris Komandan asli; di produksi selalu false. */
+export const isDemoLockedPersonnel = (id: unknown) => IS_WEB_DEMO && String(id ?? "") === DEMO_KOMANDAN_PERSONNEL_ID;
 
 /* ---------------- Dialog bersama (Personel, Perintah Malam, Pasang Surut): fokus terkunci, Escape/× menutup ---------------- */
 const FOCUSABLE = 'a[href],button:not([disabled]),input:not([disabled]):not([type="hidden"]),select:not([disabled]),textarea:not([disabled]),summary,[tabindex]:not([tabindex="-1"])';
@@ -108,6 +116,7 @@ export default function PersonnelEditor({ supabase, unitId, id, rows, onClose, o
   supabase: any; unitId: string; id: string | null; rows: Row[]; onClose: () => void; onSaved: (message: string) => void;
 }) {
   const editing = !!id;
+  const locked = isDemoLockedPersonnel(id);
   const [orig, setOrig] = useState<Form | null>(editing ? null : toForm(null));
   const [form, setForm] = useState<Form>(() => toForm(null));
   const [loadErr, setLoadErr] = useState(""), [err, setErr] = useState(""), [saving, setSaving] = useState(false);
@@ -141,6 +150,7 @@ export default function PersonnelEditor({ supabase, unitId, id, rows, onClose, o
 
   const save = async () => {
     if (!orig || saving) return;
+    if (locked) { setErr(DEMO_LOCK_TEXT); return; }
     const fe: Partial<Record<FieldKey, string>> = {};
     if (!form.full_name.trim()) fe.full_name = "Nama lengkap wajib diisi.";
     const month = monthKey(form.roster_period);
@@ -289,11 +299,14 @@ export function PersonnelPanel({ supabase, unitId, rows, busy, canManage, search
                 <td className="dg-ppl-meta" data-label="Jabatan">{show(r.position)}</td>
                 <td className="dg-ppl-meta" data-label="Departemen">{depLabel(r.department_code) || "—"}</td>
                 <td className="dg-ppl-meta" data-label="Periode">{periodLabel(r.roster_period)}</td>
-                {canManage && <td className="dg-ppl-actions"><button type="button" className="dg-btn" onClick={() => setEdit({ id: r.id })} aria-label={"Ubah data " + show(r.full_name)}>Ubah</button></td>}
+                {canManage && <td className="dg-ppl-actions">{isDemoLockedPersonnel(r.id)
+                  ? <span className="dg-ppl-lock" title={DEMO_LOCK_TEXT}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2" /><path d="M8 11V8a4 4 0 018 0v3" /></svg>
+                      <span><span className="dg-sr">{show(r.full_name)}: </span>Data asli · terkunci di demo</span></span>
+                  : <button type="button" className="dg-btn" onClick={() => setEdit({ id: r.id })} aria-label={"Ubah data " + show(r.full_name)}>Ubah</button>}</td>}
               </tr>;
             })}</tbody>
           </table></div>}
-    {edit && canManage && <PersonnelEditor supabase={supabase} unitId={unitId} id={edit.id} rows={rows} onClose={() => setEdit(null)}
+    {edit && canManage && !isDemoLockedPersonnel(edit.id) && <PersonnelEditor supabase={supabase} unitId={unitId} id={edit.id} rows={rows} onClose={() => setEdit(null)}
       onSaved={msg => { setEdit(null); void onReload(msg); }} />}
   </section>;
 }

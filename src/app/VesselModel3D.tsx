@@ -1,6 +1,6 @@
 "use client";
 import { IS_WEB_DEMO } from "./demo/mode";
-import { haluanView } from "./NavRuntime";
+import { haluanView, simulatedSensors } from "./NavRuntime";
 import { EMPTY_SENSOR_VIEW, type SensorView } from "./nmea";
 import { statusLabel, conditionLabel, legacyText, nfId, todayWib, friendlyError, latLonDm, PRIORITIES } from "./displayId";
 import { reportMaintenanceFault, updateMaintenanceStatus, raisedCondition, conditionNotice, type PriorityId } from "./MaintenanceEditors";
@@ -28,8 +28,10 @@ type Props = {
   modes?: Mode[];
   initialMode?: Mode;
   /** App-level navigation runtime (GPS + demo simulation). When given, it replaces the module's own GPS read and demo toggle. */
-  /** sensors (2.1.5, opsional): pembacaan gyro/kedalaman/cuaca dari NavRuntime; tanpa itu Haluan "—" kecuali simulasi. */
-  nav?: { gps: NavFix | null; sim: NavFix | null; sensors?: SensorView };
+  /** sensors (2.1.5, opsional): pembacaan gyro/kedalaman/cuaca dari NavRuntime; tanpa itu Haluan "—" kecuali simulasi.
+      simSensors (DELTA D3, opsional): nilai hasil uraian NMEA simulasi dari NavRuntime; bila tidak diberikan saat
+      simulasi berjalan, dihitung dari sim dengan fungsi yang sama. Hanya tampilan; tidak pernah disimpan. */
+  nav?: { gps: NavFix | null; sim: NavFix | null; sensors?: SensorView; simSensors?: SensorView | null };
   /** Extra controls rendered in the telemetry panel (e.g. Master GPS / simulation buttons). */
   telemetrySlot?: React.ReactNode;
   /** Geladak view: lets the host use the selected room (e.g. as an asset location). */
@@ -135,8 +137,14 @@ export default function VesselModel3D({ supabase, unitId, userId, role, canAcces
   const [deck, setDeck] = useState<"semua" | Deck>("semua"), [room, setRoom] = useState<string | null>(null);
   const [simLocal, setSim] = useState<{ cog: number; sog: number } | null>(null);
   const sim = navRt ? (navRt.sim ? { cog: Math.round(navRt.sim.course_degrees ?? 0), sog: navRt.sim.speed_knots ?? 0 } : null) : simLocal;
-  /* 2.1.5: Haluan = gyro simulasi (DEMO) atau gyro kapal ≤ 120 s; selain itu "—". COG tidak pernah dipakai sebagai haluan. */
-  const haluanTel = haluanView(navRt?.sim ?? null, navRt?.sensors ?? EMPTY_SENSOR_VIEW);
+  /* 2.1.5: Haluan = NMEA simulasi $HEHDT (berlabel "SIMULASI NMEA") atau gyro kapal ≤ 120 s; selain itu "—".
+     COG tidak pernah dipakai sebagai haluan. Kedalaman/cuaca mengikuti sumber yang sama (simulasi atau sensor nyata segar).
+     Hanya tampilan: orientasi model 3D tetap memakai logika di bawah (tidak berubah). */
+  const haluanTel = haluanView(navRt?.sim ?? null, navRt?.sensors ?? EMPTY_SENSOR_VIEW, navRt?.simSensors);
+  const simTel = !!navRt?.sim;
+  const envTel: SensorView = navRt?.sim
+    ? (navRt.simSensors !== undefined ? navRt.simSensors : simulatedSensors(navRt.sim)?.view) ?? EMPTY_SENSOR_VIEW
+    : navRt?.sensors ?? EMPTY_SENSOR_VIEW;
   const [drill, setDrill] = useState<Record<string, Drill>>({}), [drillDeck, setDrillDeck] = useState<Deck>("bawah");
   const [drillT0, setDrillT0] = useState<number | null>(null), [drillAcc, setDrillAcc] = useState(0);
   const [replayDate, setReplayDate] = useState(""), [replayRows, setReplayRows] = useState<TrackPoint[]>([]), [replayLogs, setReplayLogs] = useState<LogPoint[]>([]);
@@ -478,6 +486,9 @@ export default function VesselModel3D({ supabase, unitId, userId, role, canAcces
             <div className="v3d-cell"><small>SOG · kecepatan</small><b>{sim ? nfId(sim.sog, 1) + " kn" : gps && gps.speed_knots !== null ? nfId(gps.speed_knots, 1) + " kn" : "—"}</b></div>
             <div className="v3d-cell"><small>COG · arah lintasan</small><b>{sim ? deg3(sim.cog) : gps && gps.course_degrees !== null ? deg3(gps.course_degrees) : "—"}</b><small>COG bukan haluan</small></div>
             <div className="v3d-cell" style={{ gridColumn: "1 / -1" }}><small>{haluanTel.label}</small><b>{haluanTel.value}</b><small>{haluanTel.note}</small></div>
+            <div className="v3d-cell"><small>Kedalaman{simTel ? " · SIMULASI NMEA" : ""}</small><b>{envTel.depth ? nfId(envTel.depth.value, 1) + " m" : "—"}</b><small>{simTel ? "$SDDPT/$SDDBT · bukan echo sounder kapal" : envTel.depth ? "Echo sounder · " + fmtT(envTel.depth.at) : "Belum ada data ≤ 10 menit"}</small></div>
+            <div className="v3d-cell"><small>Angin sejati{simTel ? " · SIMULASI NMEA" : ""}</small><b>{envTel.weather.windSpeed ? nfId(envTel.weather.windSpeed.value, 1) + " kn" : "—"}</b><small>{envTel.weather.windDir ? "dari " + deg3(envTel.weather.windDir.value) : "Arah —"}</small></div>
+            <div className="v3d-cell" style={{ gridColumn: "1 / -1" }}><small>Cuaca{simTel ? " · SIMULASI NMEA" : envTel.weather.at ? " · " + fmtT(envTel.weather.at) : ""}</small><b style={{ fontSize: 15 }}>{envTel.weather.airTemp ? nfId(envTel.weather.airTemp.value, 1) + " °C" : "—"} · {envTel.weather.humidity ? nfId(envTel.weather.humidity.value) + " %" : "—"} · {envTel.weather.pressure ? nfId(envTel.weather.pressure.value, 1) + " hPa" : "—"}</b><small>{simTel ? "Suhu · kelembapan · tekanan dari $WIMDA simulasi; bukan stasiun cuaca kapal, tidak disimpan" : "Suhu · kelembapan · tekanan" + (envTel.weather.at ? "" : " · belum ada data ≤ 10 menit")}</small></div>
           </div>
           {navRt ? telemetrySlot : <><label className="v3d-sw"><input type="checkbox" checked={!!sim} onChange={e => setSim(e.target.checked ? { cog: gps?.course_degrees !== null && gps?.course_degrees !== undefined ? Math.round(gps.course_degrees) : 45, sog: 12 } : null)} />Simulasi telemetri (DEMO)</label>
           {sim && <>

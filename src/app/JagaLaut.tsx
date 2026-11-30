@@ -5,12 +5,17 @@ import { SensorReadout } from "./SensorReadout";
 import NavMapButton from "./NavMap";
 import TideTable from "./TideTable";
 import { friendlyError, latLonDm, nfId, timeId, todayWib } from "./displayId";
+import { IS_WEB_DEMO } from "./demo/mode";
 
 /* Logbook · Jaga Laut. Tiga jaga, masing-masing dua kali sehari (WIB):
    PH-MH 08–12 & 20–24, PT-DH 12–16 & 00–04, SH-LM 04–08 & 16–20.
    Divisi A/B/C bergilir (pemilik, 26 Nov 2026): Perwira Jaga mengisi pembagian divisi tiap hari
    (tabel sea_watch_rotations, per tanggal WIB); tanpa isian divisi tampil "—". Posisi dari GPS kapal (atau proksi perangkat Admin);
-   haluan tetap "—" tanpa gyro. */
+   haluan tetap "—" tanpa gyro.
+   2.1.5 (DELTA D3): di produksi kartu posisi ini hanya memakai data nyata (haluan gyro ≤ 120 s, kedalaman/cuaca ≤ 10 menit),
+   juga saat "Simulasi navigasi" berjalan, agar Perwira Jaga tidak mengira kedalaman simulasi berasal dari echo sounder.
+   Di demo web (IS_WEB_DEMO, seluruhnya fiktif) kartu boleh menampilkan nilai simulasi NMEA dengan label yang sama. */
+const ALLOW_SIM = IS_WEB_DEMO;
 
 type Watch = { code: string; key: "a" | "b" | "c"; ranges: Array<[number, number]> };
 const WATCHES: Watch[] = [
@@ -28,10 +33,10 @@ type Code = "PH-MH" | "PT-DH" | "SH-LM";
 type Rot = { watch_code: Code; division: string; set_by: string; updated_at: string };
 
 export default function JagaLaut({ replay, supabase, unitId, userId, role, viewer }: { replay?: React.ReactNode; supabase: any; unitId: string; userId: string; role: string; viewer: boolean }) {
-  const { gps, sensors } = useNav();
-  /* 2.1.5: kartu ini memakai posisi nyata (bukan simulasi), jadi haluan hanya dari gyro kapal ≤ 120 s; tanpa itu "—" seperti sebelumnya.
-     Haluan simulasi (DEMO) tidak dicampur ke kartu posisi nyata. */
-  const haluan = useMemo(() => haluanView(null, sensors), [sensors]);
+  const { gps, sensors, sim, simSensors } = useNav();
+  /* 2.1.5: kartu ini memakai posisi nyata (bukan simulasi), jadi di produksi haluan hanya dari gyro kapal ≤ 120 s; tanpa itu "—".
+     Haluan simulasi tidak dicampur ke kartu posisi nyata, kecuali di demo web (ALLOW_SIM) dengan label "SIMULASI NMEA". */
+  const haluan = useMemo(() => (ALLOW_SIM ? haluanView(sim, sensors, simSensors) : haluanView(null, sensors)), [sim, sensors, simSensors]);
   const [day, setDay] = useState(todayWib());
   const [rot, setRot] = useState<Record<string, Rot>>({}), [setter, setSetter] = useState("");
   const [draft, setDraft] = useState<Record<Code, string>>({ "PH-MH": "", "PT-DH": "", "SH-LM": "" });
@@ -109,8 +114,8 @@ export default function JagaLaut({ replay, supabase, unitId, userId, role, viewe
         <div className="dg-well"><span>Arah gerak (COG)</span><b>{gps?.course_degrees != null ? nfId(Math.round(gps.course_degrees)) + "°" : "—"}</b></div>
         <div className="dg-well"><span>{haluan.label}</span><b>{haluan.value}</b><small>{haluan.note}</small></div>
       </div>
-      {/* 2.1.5: kedalaman & cuaca dari sensor onboard (≤ 10 menit), selain itu "—". */}
-      <SensorReadout showHeading={false} />
+      {/* 2.1.5: kedalaman & cuaca dari sensor onboard (≤ 10 menit), selain itu "—"; simulasi NMEA hanya di demo web. */}
+      <SensorReadout showHeading={false} allowSim={ALLOW_SIM} />
     </section>
 
     {replay && <details className="dg-glass dg-card dg-laut-replay">

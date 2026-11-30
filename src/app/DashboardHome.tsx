@@ -88,7 +88,8 @@ function Gauge({ pct, tone, label }: { pct: number | null; tone: string; label: 
 
 export default function DashboardHome({ supabase: sb, unitId, userId, role, greetingName, isAdmin, canAccessClassV, supplyRows, onOpen, onEditSupply, komandanPending = 0, onOpenKomandan, allowedClasses, notice, viewer }: Props) {
   const navRt = useNav();
-  /* 2.1.5: haluan dari gyro kapal (≤ 120 s) atau gyro simulasi (DEMO); selain itu "—". COG tidak pernah dipakai. */
+  /* 2.1.5: haluan dari gyro kapal (≤ 120 s) atau, saat simulasi, dari kalimat NMEA simulasi $HEHDT (berlabel); selain itu "—".
+     COG tidak pernah dipakai. Kedalaman/cuaca (SensorReadout) mengikuti simulasi dengan label "SIMULASI NMEA". */
   const haluan = useHaluan();
   const gpsErr = !!navRt.gpsError;
   const sim = navRt.sim;
@@ -218,7 +219,7 @@ export default function DashboardHome({ supabase: sb, unitId, userId, role, gree
           </div>
           <VesselModel3D supabase={sb} unitId={unitId} userId={userId} role={role} canAccessClassV={canAccessClassV}
             key={key3d} modes={[...modes3d]} initialMode={initial3d} panelCollapsed
-            nav={{ gps: navRt.gps, sim: navRt.sim, sensors: navRt.sensors }} telemetrySlot={<p className="v3d-note">Kontrol Master GPS dan simulasi ada di kartu Telemetri.</p>}
+            nav={{ gps: navRt.gps, sim: navRt.sim, sensors: navRt.sensors, simSensors: navRt.simSensors }} telemetrySlot={<p className="v3d-note">Kontrol Master GPS dan simulasi ada di kartu Telemetri.</p>}
             onExternalMode={(m, partId) => onOpen(m === "tangki" ? "NAVYSTOCK" : m === "jaga" || m === "putar-ulang" || m === "latihan" ? "NAVYLOG" : "NAVYMAINT", partId)}
             className="dg-3d" />
           <div className="dg-specs">
@@ -238,10 +239,10 @@ export default function DashboardHome({ supabase: sb, unitId, userId, role, gree
             <div className="dg-well dg-span2"><span>{sim ? "Posisi simulasi (DEMO)" : "Posisi"}{gps && !sim ? " · " + timeWib(gps.position_at) : ""}</span><b className="dg-mono">{gps ? `${latLonDm(gps.latitude, "U", "S")}  ${latLonDm(gps.longitude, "T", "B")}` : "—"}</b></div>
             <div className="dg-well"><span>SOG</span><b>{gps?.speed_knots != null ? gps.speed_knots.toLocaleString("id-ID", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + " kn" : "—"}</b></div>
             <div className="dg-well"><span>COG</span><b>{gps?.course_degrees != null ? String(Math.round(gps.course_degrees)).padStart(3, "0") + "°" : "—"}</b></div>
-            <div className="dg-well dg-span2"><span>{haluan.label}</span><b>{haluan.value}</b></div>
+            <div className="dg-well dg-span2"><span>{haluan.label}</span><b>{haluan.value}</b>{sim && <small>{haluan.note}</small>}</div>
           </div>
           <SensorReadout showHeading={false} />
-          <p className="dg-note">{sim ? "Haluan dari gyro simulasi (DEMO); haluan nyata memerlukan gyro/AHRS. " : haluan.kind === "gyro" ? "Haluan dari gyro kapal (≤ 2 menit); COG terpisah. " : "Haluan memerlukan gyro/AHRS; COG bukan haluan. "}{gpsCount === null ? "" : `${fmtInt(gpsCount)} posisi tersimpan`}{!sim && navRt.gps?.source ? `, sumber terakhir: ${sourceLabel(navRt.gps.source)}.` : "."}{sim ? " Nilai di atas berasal dari simulasi, bukan GPS kapal, dan tidak disimpan." : ""}</p>
+          <p className="dg-note">{sim ? "Haluan, kedalaman dan cuaca dari kalimat NMEA simulasi ($HEHDT, $SDDPT/$SDDBT, $WIMDA); haluan nyata memerlukan gyro/AHRS. " : haluan.kind === "gyro" ? "Haluan dari gyro kapal (≤ 2 menit); COG terpisah. " : "Haluan memerlukan gyro/AHRS; COG bukan haluan. "}{gpsCount === null ? "" : `${fmtInt(gpsCount)} posisi tersimpan`}{!sim && navRt.gps?.source ? `, sumber terakhir: ${sourceLabel(navRt.gps.source)}.` : "."}{sim ? " Nilai di atas berasal dari simulasi, bukan GPS kapal, dan tidak disimpan." : ""}</p>
           <NavControls />
           <div className="dg-btn-row">
             <NavMapButton className="dg-btn dg-btn-block" label="Buka peta" />

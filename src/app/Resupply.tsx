@@ -14,6 +14,8 @@ import "./styles/ops.css";
      Setiap baris dapat diubah/dihapus, baris manual boleh ditambah. Jumlah tidak pernah dikarang: hanya dihitung dari
      nilai stok nyata atau diketik pengguna; tanpa data, daftar kosong.
    - Draf → "Ajukan ke Komandan" → Komandan/Admin "Disetujui Komandan" → rencana dan barisnya terkunci (trigger DB).
+   - "Tarik kembali" (diajukan → draf) selama belum disetujui: akun yang sama dengan yang berhak mengajukan rencana itu
+     (pengelola rencana departemennya). Baris dapat diubah lagi karena rencana kembali berstatus draf.
    - Bila tabel belum ada (sebelum migrasi), modul menampilkan pesan dan tidak mengarang data. */
 
 type Row = Record<string, any>;
@@ -42,7 +44,8 @@ let keySeq = 0;
 const newKey = () => `l${Date.now().toString(36)}${(keySeq++).toString(36)}`;
 const planTitle = (p: Pick<Plan, "title" | "department_code">) => (p.title && p.title.trim() ? p.title.trim() : `Rencana Bekal Ulang ${depLabel(p.department_code)}`);
 
-/** Hak akun (cermin private.can_manage_resupply dan persetujuan Komandan/Admin). */
+/** Hak akun (cermin private.can_manage_resupply dan persetujuan Komandan/Admin). Tarik kembali = canManage
+    (akun yang berhak mengajukan rencana departemen itu). */
 export function resupplyRights(p: Pick<OpsProps, "role" | "departmentCode" | "isDepartmentHead" | "viewer">) {
   const viewer = !!p.viewer || p.role === "viewer";
   const dept = String(p.departmentCode ?? "").toUpperCase();
@@ -86,6 +89,7 @@ export default function Resupply(p: Props) {
   const [loading, setLoading] = useState(true), [inactive, setInactive] = useState(false), [msg, setMsg] = useState("");
   const [filter, setFilter] = useState<"semua" | Plan["status"]>("semua");
   const [open, setOpen] = useState<Plan | "new" | null>(null);
+  const [withdraw, setWithdraw] = useState<Plan | null>(null), [wBusy, setWBusy] = useState(false), [wErr, setWErr] = useState("");
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -103,6 +107,21 @@ export default function Resupply(p: Props) {
     setLoading(false);
   }, [sb, unitId]);
   useEffect(() => { void load(); }, [load]);
+
+  const runWithdraw = async () => {
+    if (!withdraw || wBusy) return;
+    const pl = withdraw;
+    setWBusy(true); setWErr("");
+    try {
+      const { data, error } = await sb.from("resupply_plans").update({ status: "draf" }).eq("id", pl.id).eq("unit_id", unitId).eq("status", "diajukan").select("id");
+      if (error) { setWErr("Rencana gagal ditarik kembali: " + friendlyError(error)); return; }
+      if (!data?.length) { setWErr("Rencana tidak dapat ditarik kembali (sudah diproses atau Anda tidak berwenang)."); void load(); return; }
+      setWithdraw(null);
+      setMsg(`${planTitle(pl)} ditarik kembali menjadi draf; baris rencana dapat diubah lagi.`);
+      await load();
+    } catch (e) { setWErr(friendlyError(e)); }
+    finally { setWBusy(false); }
+  };
 
   const shown = filter === "semua" ? plans : plans.filter(x => x.status === filter);
   const waiting = plans.filter(x => x.status === "diajukan").length;
@@ -143,12 +162,17 @@ export default function Resupply(p: Props) {
           <div className="dg-ops-actions">
             <button type="button" className={"dg-btn" + ((pl.status === "draf" && rights.canManage(pl.department_code)) || (pl.status === "diajukan" && rights.canApprove) ? " dg-btn-accent" : "")} onClick={() => { setMsg(""); setOpen(pl); }}>
               {pl.status === "draf" && rights.canManage(pl.department_code) ? "Buka & ubah" : pl.status === "diajukan" && rights.canApprove ? "Periksa & setujui" : "Lihat"}</button>
+            {pl.status === "diajukan" && rights.canManage(pl.department_code) && <button type="button" className="dg-btn" onClick={() => { setMsg(""); setWErr(""); setWithdraw(pl); }}
+              aria-label={`Tarik kembali ${planTitle(pl)}`}>Tarik kembali</button>}
           </div>
         </li>)}</ul>}
     <p className="dg-foot">Jumlah diminta dihitung dari saldo stok dan kapasitas tangki yang tercatat, atau diketik penyusun. “—” berarti belum ada data.</p>
 
     {open && <PlanDialog p={p} rights={rights} plan={open === "new" ? null : open} onClose={() => setOpen(null)}
       onDone={(m, keepOpen) => { setMsg(m); if (!keepOpen) setOpen(null); void load(); }} />}
+    {withdraw && <OpsConfirm kicker={`Rencana Bekal Ulang · ${depLabel(withdraw.department_code)}`} title="Tarik kembali rencana?" busy={wBusy} error={wErr}
+      text={<><p><b>{planTitle(withdraw)}</b> kembali menjadi <b>draf</b>; isi dan barisnya dapat diubah lagi. Komandan tidak lagi melihatnya sebagai rencana yang menunggu persetujuan.</p><p>Catatan pengajuan dihapus dan dicatat ulang saat rencana diajukan kembali.</p></>}
+      confirmLabel="Tarik kembali" onCancel={() => { if (!wBusy) { setWithdraw(null); setWErr(""); } }} onConfirm={runWithdraw} />}
   </div>;
 }
 
@@ -320,7 +344,7 @@ function PlanDialog({ p, rights, plan, onClose, onDone }: { p: Props; rights: Re
         const { data, error } = await sb.from("resupply_plans").update({ status: "diajukan" }).eq("id", pid).eq("unit_id", unitId).eq("status", "draf").select("id");
         if (error) { setConfirmErr("Rencana gagal diajukan: " + friendlyError(error)); draftSaved(); return; }
         if (!data?.length) { setConfirmErr("Rencana tidak diajukan: sudah diajukan, dihapus, atau akun ini tidak berhak."); draftSaved(); return; }
-        onDone(`Rencana bekal ulang ${depLabel(dept)} diajukan ke Komandan dan tidak dapat diubah lagi.`); return;
+        onDone(`Rencana bekal ulang ${depLabel(dept)} diajukan ke Komandan. Selama belum disetujui, rencana dapat ditarik kembali menjadi draf.`); return;
       }
       const text = note.trim();
       if (text.length > 2000) { setConfirmErr("Catatan Komandan maksimal 2000 karakter."); return; }
@@ -339,7 +363,7 @@ function PlanDialog({ p, rights, plan, onClose, onDone }: { p: Props; rights: Re
 
   return <>
     <OpsDialog wide kicker={`Rencana Bekal Ulang · ${depLabel(dept)} · ${STATUS_TEXT[status]}`} title={title}
-      sub={editable ? "Baris otomatis berasal dari stok yang tercatat; ubah jumlah atau hapus baris sebelum diajukan." : status === "draf" ? "Hanya pengelola rencana departemen ini yang dapat mengubah draf." : "Rencana sudah diajukan dan tidak dapat diubah."}
+      sub={editable ? "Baris otomatis berasal dari stok yang tercatat; ubah jumlah atau hapus baris sebelum diajukan." : status === "draf" ? "Hanya pengelola rencana departemen ini yang dapat mengubah draf." : status === "diajukan" && plan && rights.canManage(plan.department_code) ? "Rencana sudah diajukan. Untuk mengubahnya, pilih “Tarik kembali” pada daftar rencana selama belum disetujui." : status === "diajukan" ? "Rencana sudah diajukan dan tidak dapat diubah." : "Rencana sudah disetujui Komandan dan bersifat final."}
       onClose={onClose} busy={busy} dirty={dirty} status={err}
       actions={<>
         <button type="button" className="dg-btn" onClick={onClose} disabled={busy}>{editable ? "Batal" : "Tutup"}</button>
@@ -410,7 +434,7 @@ function PlanDialog({ p, rights, plan, onClose, onDone }: { p: Props; rights: Re
     {confirm === "delete" && <OpsConfirm kicker="Rencana Bekal Ulang" title="Hapus draf rencana?" danger busy={busy} error={confirmErr}
       text="Draf dan seluruh barisnya dihapus. Rencana yang sudah diajukan tidak dapat dihapus." confirmLabel="Hapus draf" onCancel={() => { if (!busy) setConfirm(null); }} onConfirm={runConfirm} />}
     {confirm === "submit" && <OpsConfirm kicker="Rencana Bekal Ulang" title="Ajukan ke Komandan?" busy={busy} error={confirmErr}
-      text={<p>{dirty ? "Perubahan disimpan lebih dulu, lalu rencana" : "Rencana"} diajukan ke Komandan dan <b>tidak dapat diubah lagi</b> ({nfId(lines.length)} baris).</p>}
+      text={<p>{dirty ? "Perubahan disimpan lebih dulu, lalu rencana" : "Rencana"} diajukan ke Komandan dan <b>tidak dapat diubah</b> ({nfId(lines.length)} baris). Selama belum disetujui, pengelola rencana dapat menariknya kembali menjadi draf.</p>}
       confirmLabel="Ajukan ke Komandan" onCancel={() => { if (!busy) setConfirm(null); }} onConfirm={runConfirm} />}
     {confirm === "approve" && <OpsConfirm kicker="Rencana Bekal Ulang" title="Disetujui Komandan" busy={busy} error={confirmErr}
       text={<p>Setelah disetujui, rencana dan seluruh barisnya <b>bersifat final dan terkunci</b>.</p>} confirmLabel="Disetujui Komandan" onCancel={() => { if (!busy) setConfirm(null); }} onConfirm={runConfirm}>

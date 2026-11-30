@@ -46,6 +46,20 @@
 /* ---------- Laporan Kesiapan ---------- */
 .dg-ops-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:16px;align-items:start}
 .dg-ops-dept{gap:12px}
+.dg-ops-dtitle{display:flex;flex-direction:column;gap:2px;min-width:0}
+.dg-ops-dtitle small{font-size:12.5px;line-height:1.35;color:var(--dg-dim);overflow-wrap:anywhere}
+/* baris status per divisi + tingkat departemen (D1): nama, status/"Belum melapor", tingkat, tombol buat */
+.dg-ops-slots{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+.dg-ops-slots li{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;padding:8px 10px 8px 12px;border-radius:12px;background:rgba(255,255,255,.03);box-shadow:inset 3px 0 0 var(--dg-line-2);min-width:0}
+.dg-ops-slots li.is-missing{box-shadow:inset 3px 0 0 transparent,inset 0 0 0 1px var(--dg-line);background:transparent}
+.dg-ops-slots li.is-diajukan{box-shadow:inset 3px 0 0 rgba(127,178,229,.75)}
+.dg-ops-slots li.is-diketahui{box-shadow:inset 3px 0 0 rgba(52,211,153,.7)}
+.dg-ops-slot-name{display:flex;flex-direction:column;gap:1px;flex:1 1 150px;min-width:0}
+.dg-ops-slot-name b{font-size:13.5px;font-weight:600;color:var(--dg-ink);overflow-wrap:anywhere}
+.dg-ops-slot-name small{font-size:12px;line-height:1.35;color:var(--dg-dim);overflow-wrap:anywhere}
+.dg-ops-slots li.is-missing .dg-ops-slot-name small{color:#F5C46B}
+.dg-ops-slot-add{flex:none;min-height:44px;padding:0 14px}
+.dg-ops-divnote{margin:0;padding:12px 14px;border-radius:12px;background:rgba(255,255,255,.04);box-shadow:inset 0 0 0 1px var(--dg-line);font-size:14px;line-height:1.45;color:var(--dg-ink-2);overflow-wrap:anywhere}
 .dg-ops-add{align-self:flex-start;min-height:44px;max-width:100%;white-space:normal;text-align:left}
 .dg-ops-report{display:flex;flex-direction:column;gap:10px;padding:14px;border-radius:14px;background:var(--dg-well);box-shadow:inset 3px 0 0 var(--dg-line-2);min-width:0}
 .dg-ops-report.is-diajukan{box-shadow:inset 3px 0 0 rgba(127,178,229,.75)}

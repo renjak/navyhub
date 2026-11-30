@@ -14,15 +14,19 @@
    sudah tersimpan di server. "?demo=local" memaksa mode offline (untuk pengujian).
    Versi 2.1.5: tabel Laporan Kesiapan, Perintah Malam (+ tanda baca), Pengumuman, Rencana Bekal Ulang (+ baris),
    Rakit Penolong, Pasang Surut & Arus (daftar izin bersama DEMO_V215_SPECS di dataset.ts) lewat proxy saat online,
-   dan di mesin lokal saat offline dengan trigger yang sama seperti supabase/demo/v215.sql. vessel_sensor_readings
-   hanya-baca dan kosong (tidak ada data sensor demo; ingest tidak pernah tersedia). */
+   dan di mesin lokal saat offline dengan trigger yang sama seperti supabase/demo/v215.sql (termasuk divisi tetap per
+   departemen dan "Tarik kembali" laporan/rencana yang diajukan). vessel_sensor_readings hanya-baca dan kosong (tidak ada
+   data sensor demo tersimpan; ingest tidak pernah tersedia). Data personel Komandan KRI (data asli) dikunci:
+   PATCH/DELETE personnel yang dapat mengenai barisnya ditolak (42501), sama dengan proxy dan database demo. */
 import {
   buildDemoDataset, demoTemplates, DEMO_UNIT_ID, DEMO_USER_ID, type DemoRow,
   DEMO_ARCHIVE_BUCKET, DEMO_ARCHIVE_SEED, DEMO_ARCHIVE_TTL_MS, DEMO_ARCHIVE_UPLOADS_PER_HOUR, DEMO_ARCHIVE_MAX_FILES,
   DEMO_ARCHIVE_MAX_TOTAL_BYTES, DEMO_ARCHIVE_MAX_BYTES, DEMO_ARCHIVE_LINK_TTL_S, DEMO_ARCHIVE_MSG, DEMO_ARCHIVE_MAGIC_LEN,
   DEMO_ARCHIVE_STATIC_RE, demoArchiveCheckFile, demoArchiveCheckRow, demoArchiveMimeFor, demoArchivePathOk,
   buildDemoV215Dataset, demoReadinessSnapshot, DEMO_V215_TABLES, DEMO_V215_SPECS, DEMO_V215_MSG, type DemoV215Table,
+  DEMO_KOMANDAN_LOCK_MSG, demoPersonnelFilterHitsKomandan,
 } from "./dataset";
+import { DEPARTMENT_DIVISIONS, divisionsFor } from "../orgDivisions";
 
 export { DEMO_UNIT_ID, DEMO_USER_ID };
 
@@ -788,12 +792,25 @@ function activeMe(msg: string, roles?: string[]): Row {
 
 const R_FINAL = "Laporan kesiapan yang sudah diketahui Komandan bersifat final dan tidak dapat diubah atau dihapus.";
 const R_DUP = "Laporan kesiapan departemen ini untuk tanggal dan divisi tersebut sudah ada.";
+const R_DIVISION = "Divisi tidak sesuai struktur organisasi departemen.";
+/** Divisi dipangkas lalu ejaan huruf disamakan dengan daftar tetap (src/app/orgDivisions.ts), mis. "navkom" → "Navkom",
+    seperti trigger demo/produksi; nilai lain dibiarkan apa adanya (ditolak oleh divisionOk / CHECK). */
+const ALL_DIVISIONS: readonly string[] = Object.values(DEPARTMENT_DIVISIONS).flat();
+function foldDivision(v: unknown): string | null {
+  const d = tOrNull(typeof v === "string" ? v : v == null ? null : String(v));
+  return d === null ? null : ALL_DIVISIONS.find(x => x.toLowerCase() === d.toLowerCase()) ?? d;
+}
+/** Divisi null (tingkat departemen) atau divisi milik departemen laporan; selain itu 23514 (pesan sama dengan trigger). */
+function divisionOk(dept: unknown, division: unknown) {
+  if (division != null && !divisionsFor(String(dept ?? "")).includes(String(division))) throw new PgErr("23514", R_DIVISION);
+}
+/** Perbandingan nilai seperti IS NOT DISTINCT FROM (undefined = null). */
+const same215 = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 function guardReadiness(op: "INSERT" | "UPDATE", old: Row | null, r: Row) {
   if (op === "UPDATE" && old!.status === "diketahui") throw new PgErr("42501", R_FINAL);
   const me = activeMe("Akun Anda tidak aktif atau belum terhubung ke unit."), name = rankName(me), now = iso(Date.now());
-  r.division = tOrNull(r.division);
+  r.division = foldDivision(r.division);
   r.summary = tOrNull(r.summary);
-  if (clen(r.division) > 60) throw new PgErr("23514", "Divisi maksimal 60 karakter.");
   if (clen(r.summary) > 4000) throw new PgErr("23514", "Ringkasan laporan maksimal 4000 karakter.");
   const dup = (except?: Row) => rowsOf("readiness_reports").some(x => x !== except && x.unit_id === r.unit_id && x.report_date === r.report_date
     && x.department_code === r.department_code && lowerOr(x.division) === lowerOr(r.division));
@@ -806,6 +823,7 @@ function guardReadiness(op: "INSERT" | "UPDATE", old: Row | null, r: Row) {
     if ((r.status ?? "draft") !== "draft") throw new PgErr("23514", "Laporan kesiapan baru harus disimpan sebagai draf.");
     r.status = "draft";
     if (!canDraftReadiness(me, r.department_code)) throw new PgErr("42501", "Akun Anda tidak berwenang menyusun laporan kesiapan departemen ini.");
+    divisionOk(r.department_code, r.division);
     r.report_date = r.report_date ?? todayKey();
     dateOk(r.report_date, "Tanggal laporan");
     if (dup()) throw new PgErr("23505", R_DUP);
@@ -822,6 +840,7 @@ function guardReadiness(op: "INSERT" | "UPDATE", old: Row | null, r: Row) {
   if (o.status === "draft" && (r.status === "draft" || r.status === "diajukan")) {
     if (r.status === "draft" && !canDraftReadiness(me, o.department_code)) throw new PgErr("42501", "Akun Anda tidak berwenang mengubah laporan kesiapan departemen ini.");
     if (r.status === "diajukan" && !canSubmitReadiness(me, o.department_code)) throw new PgErr("42501", "Hanya Kepala Departemen atau Admin yang dapat mengajukan laporan kesiapan ke Komandan.");
+    divisionOk(r.department_code, r.division);
     r.report_date = r.report_date ?? o.report_date;
     dateOk(r.report_date, "Tanggal laporan");
     if ((r.report_date !== o.report_date || lowerOr(r.division) !== lowerOr(o.division)) && dup(o)) throw new PgErr("23505", R_DUP);
@@ -839,14 +858,22 @@ function guardReadiness(op: "INSERT" | "UPDATE", old: Row | null, r: Row) {
     Object.assign(r, { acknowledged_by: me.id, acknowledged_by_name: name, acknowledged_at: now });
   } else if (o.status === "draft" && r.status === "diketahui") throw new PgErr("23514", "Laporan kesiapan harus diajukan Kepala Departemen sebelum diketahui Komandan.");
   else if (o.status === "diajukan" && r.status === "diajukan") throw new PgErr("42501", "Laporan kesiapan yang sudah diajukan tidak dapat diubah.");
-  else if (o.status === "diajukan" && r.status === "draft") throw new PgErr("42501", "Laporan kesiapan yang sudah diajukan tidak dapat dikembalikan ke draf.");
-  else throw new PgErr("23514", "Status laporan kesiapan tidak valid.");
+  else if (o.status === "diajukan" && r.status === "draft") {
+    /* Tarik kembali: Admin atau Kepala Departemen laporan itu (akun yang boleh mengajukan), selama belum Diketahui. */
+    if (!canSubmitReadiness(me, o.department_code)) throw new PgErr("42501", "Laporan kesiapan yang sudah diajukan tidak dapat dikembalikan ke draf.");
+    const content = ["report_date", "division", "personel_status", "materiil_status", "logistik_status", "summary"];
+    if (!content.every(k => same215(r[k], o[k])) || !same215(tOrNull(r.commander_note), o.commander_note)) {
+      throw new PgErr("42501", "Saat menarik kembali laporan, isi laporan tidak dapat diubah sekaligus.");
+    }
+    Object.assign(r, { snapshot: null, submitted_by: null, submitted_by_name: null, submitted_at: null, acknowledged_by: null, acknowledged_by_name: null, acknowledged_at: null, commander_note: null });
+  } else throw new PgErr("23514", "Status laporan kesiapan tidak valid.");
   r.updated_at = now;
   checkReadiness(r);
 }
 /** CHECK tabel readiness_reports (setelah trigger, seperti di Postgres). */
 function checkReadiness(r: Row) {
   if (!DEPTS.includes(r.department_code)) throw new PgErr("23514", "Departemen harus OPS, SIN, EKA, atau LOG.");
+  if (r.division != null && !divisionsFor(r.department_code).includes(r.division)) throw new PgErr("23514", R_DIVISION);
   for (const [k, label] of [["personel_status", "personel"], ["materiil_status", "materiil"], ["logistik_status", "logistik"]] as const) {
     if (r[k] == null || r[k] === "") throw new PgErr("23502", `Tingkat kesiapan ${label} wajib diisi.`);
     if (!ASPECTS.includes(r[k])) throw new PgErr("23514", `Tingkat kesiapan ${label} tidak valid.`);
@@ -956,8 +983,14 @@ function guardPlan(op: "INSERT" | "UPDATE", old: Row | null, r: Row) {
       Object.assign(r, { approved_by: me.id, approved_by_name: name, approved_at: now });
     } else if (o.status === "draf" && r.status === "disetujui") throw new PgErr("23514", "Rencana bekal ulang harus diajukan sebelum disetujui Komandan.");
     else if (o.status === "diajukan" && r.status === "diajukan") throw new PgErr("42501", "Rencana bekal ulang yang sudah diajukan tidak dapat diubah.");
-    else if (o.status === "diajukan" && r.status === "draf") throw new PgErr("42501", "Rencana bekal ulang yang sudah diajukan tidak dapat dikembalikan ke draf.");
-    else throw new PgErr("23514", "Status rencana bekal ulang tidak valid.");
+    else if (o.status === "diajukan" && r.status === "draf") {
+      /* Tarik kembali: pengelola rencana departemen itu (akun yang boleh mengajukan), selama belum disetujui. */
+      if (!canManageResupply(me, o.department_code)) throw new PgErr("42501", "Rencana bekal ulang yang sudah diajukan tidak dapat dikembalikan ke draf.");
+      if (!["plan_date", "title", "notes"].every(k => same215(r[k], o[k])) || !same215(tOrNull(r.commander_note), o.commander_note)) {
+        throw new PgErr("42501", "Saat menarik kembali rencana, isi rencana tidak dapat diubah sekaligus.");
+      }
+      Object.assign(r, { submitted_by: null, submitted_by_name: null, submitted_at: null, approved_by: null, approved_by_name: null, approved_at: null, commander_note: null });
+    } else throw new PgErr("23514", "Status rencana bekal ulang tidak valid.");
     r.updated_at = now;
   }
   dateOk(r.plan_date, "Tanggal rencana");
@@ -1272,6 +1305,10 @@ async function handleLocal(url: URL, method: string, headers: Headers, bodyText:
     const m = p.match(/^\/rest\/v1\/(rpc\/)?([a-z_][a-z0-9_]*)\/?$/);
     if (!m) return errRes(new PgErr("PGRST205", "Sumber data tidak tersedia di demo."));
     const [, rpc, name] = m;
+    /* Data Komandan KRI (data asli) dikunci di demo: sama dengan proxy dan trigger database demo. */
+    if (!rpc && name === "personnel" && (method === "PATCH" || method === "DELETE") && demoPersonnelFilterHitsKomandan(sp)) {
+      return errRes(new PgErr("42501", DEMO_KOMANDAN_LOCK_MSG));
+    }
     if (method === "DELETE" && (rpc || !DELETABLE.has(name))) return errRes(new PgErr("ALNAV405", "Hapus data tidak tersedia di demo."));
 
     if (rpc) {
