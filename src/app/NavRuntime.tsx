@@ -69,12 +69,59 @@ export function fixState(f: Fix | null): "live" | "proxy" | "stale" | "none" {
   if (!f) return "none";
   const age = (Date.now() - new Date(f.position_at).getTime()) / 60000;
   if (f.source === "onboard_gps" && age <= 15) return "live";
-  if (f.source === "admin_device_gps" && age <= 2) return "proxy";
+  if ((f.source === "admin_device_gps" || f.source === DEVICE_GPS_SOURCE) && age <= 2) return "proxy";
   return "stale";
 }
 
-export function NavRuntimeProvider({ supabase, unitId, isAdmin, autoSim = false, children }: { supabase: SupabaseClient; unitId: string; isAdmin: boolean; autoSim?: boolean; children: React.ReactNode }) {
-  const [gps, setGps] = useState<Fix | null>(null), [gpsError, setGpsError] = useState("");
+/* ---------- GPS perangkat ini (2.1.8, pemilik: "GPS-nya pakai device saya ini, jadi GPS tetap asli; kalau saya sedang
+   offline berarti pakai lokasi terakhir") — hanya web demo. Lokasi dibaca dari layanan lokasi perangkat (watchPosition,
+   akurasi tinggi), TIDAK dikirim ke server mana pun; lokasi terakhir disimpan hanya di perangkat ini (localStorage)
+   sehingga saat offline / GPS tidak merespons / halaman dimuat ulang tetap tampil lokasi terakhir. ---------- */
+export const DEVICE_GPS_SOURCE = "device_gps";
+const DEVICE_FIX_KEY = "alnav-dms-device-fix";
+const DEVICE_MIN_MS = 5000, DEVICE_MIN_M = 10;
+function readStoredDeviceFix(): Fix | null {
+  try {
+    const raw = typeof localStorage !== "undefined" ? localStorage.getItem(DEVICE_FIX_KEY) : null;
+    const f = raw ? JSON.parse(raw) : null;
+    if (!f || !Number.isFinite(f.latitude) || !Number.isFinite(f.longitude) || Math.abs(f.latitude) > 90 || Math.abs(f.longitude) > 180 || !Number.isFinite(Date.parse(f.position_at))) return null;
+    return { position_at: f.position_at, latitude: f.latitude, longitude: f.longitude, speed_knots: n(f.speed_knots), course_degrees: n(f.course_degrees), source: DEVICE_GPS_SOURCE, accuracy_m: n(f.accuracy_m) };
+  } catch { return null; }
+}
+const metersBetween = (a: Fix, b: Fix) => {
+  const r = Math.PI / 180, x = (b.longitude - a.longitude) * r * Math.cos(((a.latitude + b.latitude) / 2) * r), y = (b.latitude - a.latitude) * r;
+  return Math.hypot(x, y) * 6371000;
+};
+
+export function NavRuntimeProvider({ supabase, unitId, isAdmin, autoSim = false, deviceGps = false, children }: { supabase: SupabaseClient; unitId: string; isAdmin: boolean; autoSim?: boolean;
+  /** Web demo: posisi dari GPS perangkat ini (lokal, tidak dikirim), lokasi terakhir dipakai saat offline. */
+  deviceGps?: boolean; children: React.ReactNode }) {
+  const [dbGps, setGps] = useState<Fix | null>(null), [gpsError, setGpsError] = useState("");
+  const [deviceFix, setDeviceFix] = useState<Fix | null>(null);
+  const lastDevice = useRef<Fix | null>(null);
+  useEffect(() => {
+    if (!deviceGps) return;
+    const stored = readStoredDeviceFix();
+    if (stored) { lastDevice.current = stored; setDeviceFix(stored); }
+    if (typeof navigator === "undefined" || !navigator.geolocation) return;
+    const id = navigator.geolocation.watchPosition(pos => {
+      const c = pos.coords;
+      if (!Number.isFinite(c.latitude) || !Number.isFinite(c.longitude)) return;
+      const fix: Fix = {
+        position_at: new Date(pos.timestamp || Date.now()).toISOString(), latitude: c.latitude, longitude: c.longitude,
+        speed_knots: c.speed == null || !Number.isFinite(c.speed) ? null : Math.max(0, c.speed * 1.943844),
+        course_degrees: c.heading == null || !Number.isFinite(c.heading) ? null : ((c.heading % 360) + 360) % 360,
+        source: DEVICE_GPS_SOURCE, accuracy_m: Number.isFinite(c.accuracy) ? c.accuracy : null,
+      };
+      const prev = lastDevice.current;
+      if (prev && Date.parse(fix.position_at) - Date.parse(prev.position_at) < DEVICE_MIN_MS && metersBetween(prev, fix) < DEVICE_MIN_M) return;
+      lastDevice.current = fix; setDeviceFix(fix);
+      try { localStorage.setItem(DEVICE_FIX_KEY, JSON.stringify(fix)); } catch { /* penyimpanan tidak tersedia: tetap di memori */ }
+    }, () => { /* izin ditolak / offline / belum ada fix: tetap lokasi terakhir */ }, { enableHighAccuracy: true, maximumAge: 15000, timeout: 30000 });
+    return () => navigator.geolocation.clearWatch(id);
+  }, [deviceGps]);
+  /* Posisi yang dipakai semua tampilan: GPS perangkat ini (atau lokasi terakhirnya) bila ada, selain itu posisi tercatat. */
+  const gps = deviceGps && deviceFix ? deviceFix : dbGps;
   const [tracking, setTracking] = useState(false), [trackState, setTrackState] = useState<TrackState>("STOPPED");
   const [lastSentAt, setLastSentAt] = useState<string | null>(null), [trackError, setTrackError] = useState("");
   const [sim, setSim] = useState<Fix | null>(null);

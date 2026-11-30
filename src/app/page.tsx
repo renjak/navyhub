@@ -361,7 +361,7 @@ Administrasi kapal dan logbook operasional terpadu</p><div className="ship">KRI 
 <img className="alnav-brand-logo alnav-login-logo" src="/branding/alnav-dms-logo.jpg" alt="Logo resmi ALNAV DMS"/><small>AKSES AKUN</small><h1>ALNAV DMS</h1><p>Akun berhasil masuk,
 tetapi belum diaktifkan atau belum ditautkan ke unit.</p><button onClick={()=>sb.auth.signOut()}>Keluar</button></section></main>);
  const unitId=profile.unit_id;
-return withLoader(<NavRuntimeProvider supabase={sb} unitId={profile.unit_id} isAdmin={isAdmin&&!IS_WEB_DEMO} autoSim={IS_WEB_DEMO}><IntroSplash/>{!IS_WEB_DEMO&&<IdleGuard sb={sb} email={user.email||""}/>}<div className="dg-app">
+return withLoader(<NavRuntimeProvider supabase={sb} unitId={profile.unit_id} isAdmin={isAdmin&&!IS_WEB_DEMO} autoSim={IS_WEB_DEMO} deviceGps={IS_WEB_DEMO}><IntroSplash/>{!IS_WEB_DEMO&&<IdleGuard sb={sb} email={user.email||""}/>}<div className="dg-app">
 <aside className="dg-glass dg-side">
 <div className="dg-logo"><img src="/branding/alnav-dms-logo.jpg" alt="Logo resmi ALNAV DMS — Alamang Naval Data Management System"/></div>
 <button type="button" className="dg-ship" onClick={()=>openModule("Dashboard")}><b className="dg-h">KRI ALAMANG-644</b><small>

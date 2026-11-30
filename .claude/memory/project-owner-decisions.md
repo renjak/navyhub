@@ -59,3 +59,9 @@ type: project
 
 **Why:** owner answers to the Nov 2026 master prompt and follow-ups.
 **How to apply:** treat as requirements; do not revert without the owner.
+- GPS (owner, 30 Nov 2026, 2.1.8): "GPS-nya pakai device saya ini, jadi GPS tetap asli; kalau offline pakai lokasi terakhir".
+  Web demo position = this device's geolocation (watchPosition), local only (never sent), last fix kept in localStorage
+  for offline/no-permission; the simulation never moves the shown position (it still drives speed/heading/depth/wind and
+  the sailing 3D model). Ship app unchanged (ship GPS / Admin Master GPS via database).
+- Weather visibility must never be empty (owner, 2.1.8): BMKG closest entry → BMKG entry ≤ 3 h → METAR WIHH/WIII.
+

@@ -274,7 +274,10 @@ export default function DashboardHome({ supabase: sb, unitId, userId, role, gree
   const navRt = useNav();
   const haluan = useHaluan();
   const sim = navRt.sim;
-  const gps = sim || navRt.gps;
+  /* 2.1.8 (pemilik): posisi selalu GPS asli (web demo: GPS perangkat ini atau lokasi terakhirnya), tidak dari simulasi;
+     kecepatan mengikuti simulasi selama simulasi berjalan (kapal 3D berlayar). */
+  const gps = navRt.gps;
+  const sogKn = sim ? sim.speed_knots : gps?.speed_knots ?? null;
   const simOn = !!sim && !!navRt.simSensors;
   const view = simOn && navRt.simSensors ? navRt.simSensors : navRt.sensors;
   /* 2.1.8 (pemilik: "Kembalikan simulasi 3D berjalan"): model 3D berlayar — menghadap haluan, laut dan buih mengikuti
@@ -507,7 +510,7 @@ export default function DashboardHome({ supabase: sb, unitId, userId, role, gree
             </div>
             <div className="dg-well">
               <span>Cepat · SOG</span>
-              <b>{gps?.speed_knots != null ? <>{nf1(gps.speed_knots)}<em className="dg-unit">knot</em></> : "—"}</b>
+              <b>{sogKn != null ? <>{nf1(sogKn)}<em className="dg-unit">knot</em></> : "—"}</b>
             </div>
             <div className="dg-well">
               <span>Kedalaman</span>

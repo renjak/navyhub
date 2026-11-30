@@ -83,7 +83,7 @@ const COL: Record<Tone, string> = { live: "var(--v3d-ok)", demo: "var(--v3d-demo
     merah = ada masalah. Data gagal/belum dimuat → titik disembunyikan (tidak pernah hijau tanpa data, tanpa warna ketiga). */
 type Dot = "ok" | "bad";
 const DOT: Record<Dot, string> = { ok: "var(--v3d-ok)", bad: "var(--v3d-bad)" };
-const SRC: Record<string, string> = { onboard_gps: "GPS kapal", admin_device_gps: "Posisi perangkat Admin (proksi)", demo_fallback: "Posisi demo (cadangan), bukan GPS kapal" };
+const SRC: Record<string, string> = { onboard_gps: "GPS kapal", admin_device_gps: "Posisi perangkat Admin (proksi)", device_gps: "GPS perangkat ini", demo_fallback: "Posisi demo (cadangan), bukan GPS kapal" };
 /** Jenis posisi (ambang sama dengan NavRuntime.fixState): hanya GPS kapal ≤15 menit yang "Terkini"; proksi Admin ≤2 menit;
     posisi demo cadangan selalu berlabel demo, tidak pernah "Terkini". */
 type GpsKind = "live" | "proxy" | "demo" | "stale" | "none";
@@ -535,7 +535,7 @@ export default function VesselModel3D({ supabase, unitId, userId, role, canAcces
           {errLine("gps")}
           <div className="v3d-between"><span className="v3d-kicker">Sumber: {sim ? "Simulasi DEMO (tidak disimpan)" : gps ? SRC[gps.source] || gps.source : "—"}</span><span className="v3d-chip" style={{ color: COL[chip[0]] }}>{chip[1]}</span></div>
           <div className="v3d-grid2">
-            <div className="v3d-cell" style={{ gridColumn: "1 / -1" }}><small>Posisi{gps && !sim ? " · " + fmtT(gps.position_at) : ""}</small><b style={{ fontSize: 15 }}>{gps && !sim ? latLonDm(gps.latitude, "U", "S") + "  " + latLonDm(gps.longitude, "T", "B") : sim && navRt?.sim ? latLonDm(navRt.sim.latitude, "U", "S") + "  " + latLonDm(navRt.sim.longitude, "T", "B") : "—"}</b>{sim && navRt?.sim && <small>Posisi simulasi (DEMO), bukan GPS kapal</small>}{gps && !sim && gps.accuracy_m !== null && <small>Akurasi ±{nf(gps.accuracy_m)} m</small>}</div>
+            <div className="v3d-cell" style={{ gridColumn: "1 / -1" }}><small>Posisi{gps ? " · " + fmtT(gps.position_at) : ""}</small><b style={{ fontSize: 15 }}>{gps ? latLonDm(gps.latitude, "U", "S") + "  " + latLonDm(gps.longitude, "T", "B") : "—"}</b>{gps && gps.accuracy_m !== null && <small>Akurasi ±{nf(gps.accuracy_m)} m</small>}</div>
             <div className="v3d-cell"><small>SOG · kecepatan</small><b>{sim ? nfId(sim.sog, 1) + " kn" : gps && gps.speed_knots !== null ? nfId(gps.speed_knots, 1) + " kn" : "—"}</b></div>
             <div className="v3d-cell"><small>COG · arah lintasan</small><b>{sim ? deg3(sim.cog) : gps && gps.course_degrees !== null ? deg3(gps.course_degrees) : "—"}</b><small>COG bukan haluan</small></div>
             <div className="v3d-cell" style={{ gridColumn: "1 / -1" }}><small>{haluanTel.label}</small><b>{haluanTel.value}</b>{haluanTel.note && <small>{haluanTel.note}</small>}</div>
