@@ -21,12 +21,16 @@ type: project
 - Organisation (owner, 30 Nov 2026): keep 4 departments OPS/SIN/EKA/LOG. Divisions: OPS → Senbah, Navkom; SIN → MPK, MB;
   LOG → Minlog; EKA → none (department level only). Abbreviations only, no invented expansions (src/app/orgDivisions.ts,
   DB CHECK on readiness_reports.division). Unrelated to watch divisions A/B/C.
-- Readiness reports / resupply plans: department head (or admin) may "Tarik kembali" a submitted item until the
-  Komandan acknowledges/approves. Kesiapan Kapal tile counts only submitted/acknowledged reports (drafts excluded).
+- Readiness reports: department head (or admin) may "Tarik kembali" a submitted report until the Komandan
+  acknowledges. Kesiapan Kapal tile counts only submitted/acknowledged reports (drafts excluded).
 - Sensors (owner: "simulasikan langsung, anggap dari NMEA"): gyro heading, depth and weather are simulated as real NMEA
   sentences ($HEHDT/$SDDPT/$SDDBT/$WIMDA/$WIMWV) parsed by the real parser, labelled "SIMULASI NMEA", memory-only,
   never persisted. Automatic in the web demo; on navyhub.app only while "Simulasi navigasi" runs; otherwise real data or "—".
-- Real Komandan row is locked against visitor edits in the shared web demo.
+- UI clean-up (owner, 30 Nov 2026, Versi 2.1.6): REMOVE Rencana Bekal Ulang and Rakit Penolong from the app (DB tables stay,
+  unused); hide the long simulation notes, the raw NMEA sentence list, the "Keduanya tetap berjalan…" note, "Lambung baja…",
+  "Master GPS · full access" in the account card, "Demo web · data fiktif" and the "Ringkasan KRI ALAMANG-644 ·" prefix.
+  Keep only short labels (SIMULASI NMEA chip, DEMO chip). Demo: the real Komandan row is editable like any other row (lock
+  removed); fictional NRPs are plain numbers (no "DEMO-").
 - Use the EXISTING demo Supabase project for all demo tables (owner: no new database).
 - Base44 cancelled; keep GitHub + Next.js + Supabase + Vercel.
 
