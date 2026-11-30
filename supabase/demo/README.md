@@ -23,15 +23,19 @@ atau unit selain unit demo. Folder ini sengaja **tidak** berada di `supabase/mig
 | `gen-seed.ts` | Generator seed (Node 22+). Memeriksa nama kolom terhadap `schema.sql`, id bagian 3D terhadap `src/app/vessel3d/data.ts`, dan konsistensi saldo stok sebelum menulis `seed.sql`. |
 | `verify.sql` | Uji izin/tolak (semua di dalam `BEGIN … ROLLBACK`). |
 | `archive.sql` | Pusat Arsip (versi 2.1.4): tabel `archive_documents` (kolom produksi + `is_seed`, `expires_at`; tanpa FK karena `demo_reset()` mengosongkan `units`/`profiles`), RLS aktif tanpa policy, hak hanya `service_role` (select/insert/delete), trigger (file harus ada di `storage.objects`, ukuran/MIME dari penyimpanan, KABUZEN, kedaluwarsa 24 jam, dokumen contoh tidak dapat dihapus, batas 300 baris pengunjung, audit), bucket privat `arsip-kapal` (4 MB, 7 jenis MIME), RPC `demo_archive_usage()`/`demo_archive_expired(p_limit)` dan 7 dokumen contoh (`static:/demo-docs/*.pdf`). Dijaga dan dapat dijalankan ulang. Bagian seed-nya dibuat oleh `gen-demo-docs.mjs`. |
+| `v215.sql` | Versi 2.1.5: tabel `readiness_reports`, `night_orders`, `night_order_acks`, `crew_notices`, `resupply_plans`, `resupply_plan_items`, `liferafts`, `tide_entries` (kolom/CHECK/indeks unik sama dengan migrasi produksi `20261130120000`–`20261130120200`, plus `is_seed`; tanpa FK agar `demo_reset()` tetap jalan) dan `vessel_sensor_readings` (kosong, hanya baca). RLS aktif tanpa policy, hak hanya `service_role` sesuai alur. Trigger demo memakai nama fungsi, SQLSTATE dan pesan produksi dengan aktor KABUZEN (admin, boleh semua langkah), kunci setelah langkah akhir, data contoh tidak dapat dihapus, batas 2000 baris per tabel, audit. RPC `demo_ensure_v215()` (service_role; konten fiktif "(demo)" bila belum ada) dan `demo_reset_v215()` (hanya pemilik). Tidak ada fungsi ingest sensor. Dijaga dan dapat dijalankan ulang. |
 | `gen-demo-docs.mjs` | Generator deterministik 7 PDF contoh fiktif di `src/public/demo-docs/` serta blok seed di `archive.sql` dan `src/app/demo/dataset.ts`. |
 | `test-archive.mjs` | Uji Node arsip demo (`node --experimental-strip-types supabase/demo/test-archive.mjs`): aturan bersama, rantai proxy online, mesin offline. |
 
 ## Menerapkan ke proyek demo yang masih kosong
 
-Urutan wajib: `schema.sql` → `functions.sql` → `seed.sql` → `archive.sql` (Pusat Arsip, versi 2.1.4).
+Urutan wajib: `schema.sql` → `functions.sql` → `seed.sql` → `archive.sql` (Pusat Arsip, versi 2.1.4) → `v215.sql` (versi 2.1.5).
 Periksa sesudahnya: `select category, title, size_bytes, is_seed from public.archive_documents;` (7 baris contoh)
 dan `select public.demo_archive_usage();`. Sebelum `archive.sql` diterapkan, proxy menjawab "Bucket not found" /
 PGRST205 dan tab Dokumen menampilkan "Arsip dokumen belum aktif di database ini."
+Sesudah `v215.sql`: `select public.demo_ensure_v215();` (melaporkan jumlah baris contoh yang dibuat, atau nol bila sudah
+ada). Sebelum `v215.sql` diterapkan, tabel 2.1.5 dijawab 404/PGRST205 dan layar terkait menampilkan "… belum aktif di
+database ini."; kartu sensor menampilkan "—".
 
 - SQL editor Supabase (proyek **rjuldxmnfljslehxzsom**): tempel dan jalankan tiap file berurutan.
 - atau Supabase MCP `apply_migration` dengan `project_id: "rjuldxmnfljslehxzsom"` (selalu tulis
@@ -73,6 +77,7 @@ Dari **SQL editor** proyek demo (sebagai pemilik `postgres`):
 
 ```sql
 select public.demo_reset();
+select public.demo_reset_v215();   -- bila v215.sql sudah diterapkan (data versi 2.1.5)
 ```
 
 Mengosongkan semua tabel demo (TRUNCATE), mengisi ulang dari `private.demo_seed()` dengan

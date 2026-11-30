@@ -2,12 +2,15 @@
 import { useEffect, useMemo, useState } from "react";
 import dynamic from "next/dynamic";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { NavControls, fixState, useNav } from "./NavRuntime";
+import { NavControls, fixState, useNav, useHaluan } from "./NavRuntime";
+import { SensorReadout } from "./SensorReadout";
 import { depLabel, latLonDm, todayWib } from "./displayId";
 import { STOCK_GROUPS, groupOf, groupsForClasses, type StockGroup } from "./stockGroups";
 import { IS_WEB_DEMO } from "./demo/mode";
 import NavMapButton from "./NavMap";
 import { requestArchiveTab } from "./ArchiveCenter";
+import CrewNotices from "./CrewNotices";
+import { ReadinessTile, requestOpsTab } from "./Readiness";
 import "./styles/dashboard.css";
 const VesselModel3D = dynamic(() => import("./VesselModel3D"), { ssr: false, loading: () => <div className="dg-3d-loading">Memuat model 3D…</div> });
 
@@ -34,6 +37,8 @@ type Props = {
   allowedClasses?: string[] | null;
   /** Pesan hasil aksi shell (mis. modal tangki) agar terlihat di Dasbor. */
   notice?: string;
+  /** Mode Peninjau (2.1.5): kartu Pengumuman hanya baca, ubin Kesiapan Kapal disembunyikan. Bawaan: role === "viewer". */
+  viewer?: boolean;
 };
 
 const DEPTS = ["OPS", "SIN", "EKA", "LOG"] as const;
@@ -81,8 +86,10 @@ function Gauge({ pct, tone, label }: { pct: number | null; tone: string; label: 
   );
 }
 
-export default function DashboardHome({ supabase: sb, unitId, userId, role, greetingName, isAdmin, canAccessClassV, supplyRows, onOpen, onEditSupply, komandanPending = 0, onOpenKomandan, allowedClasses, notice }: Props) {
+export default function DashboardHome({ supabase: sb, unitId, userId, role, greetingName, isAdmin, canAccessClassV, supplyRows, onOpen, onEditSupply, komandanPending = 0, onOpenKomandan, allowedClasses, notice, viewer }: Props) {
   const navRt = useNav();
+  /* 2.1.5: haluan dari gyro kapal (≤ 120 s) atau gyro simulasi (DEMO); selain itu "—". COG tidak pernah dipakai. */
+  const haluan = useHaluan();
   const gpsErr = !!navRt.gpsError;
   const sim = navRt.sim;
   const gps: Gps = sim || navRt.gps;
@@ -165,6 +172,9 @@ export default function DashboardHome({ supabase: sb, unitId, userId, role, gree
   const envLabel = IS_WEB_DEMO ? "Demo web (data fiktif)" : env === "production" ? "Produksi" : env === "preview" ? "Pratinjau (Preview)" : env === "development" || process.env.NODE_ENV === "development" ? "Lokal (dev)" : "—";
   const v = (k: string) => (counts[k] === undefined ? "…" : counts[k] === null ? "—" : fmtInt(counts[k] as number));
   const randu = Math.max(0, Math.floor(Number(komandanPending) || 0));
+  /* 2.1.5: ubin "Kesiapan Kapal" untuk Komandan/Admin (bukan peninjau). */
+  const isViewer = viewer ?? role === "viewer";
+  const showReadiness = manager && !isViewer;
 
   /* Demo web: langsung tampilan Telemetri, tanpa kartu sambutan (keputusan pemilik, 30 Nov 2026);
      kunci tetap agar simulasi otomatis tidak memasang ulang model. */
@@ -179,6 +189,7 @@ export default function DashboardHome({ supabase: sb, unitId, userId, role, gree
           <h1 className="dg-h"><span lang="en">{greeting()}</span>, {greetingName}</h1>
           <p>Ringkasan KRI ALAMANG-644 · {longDate()}</p>
         </div>
+        {(randu > 0 || showReadiness) && <div className="dg-ops-tiles">
         {randu > 0 && (
           <div className="dg-glass dg-randu-tile">
             <b className="dg-h dg-randu-count" aria-hidden="true">{fmtInt(randu)}</b>
@@ -189,6 +200,8 @@ export default function DashboardHome({ supabase: sb, unitId, userId, role, gree
             {onOpenKomandan && <button type="button" className="dg-btn dg-btn-accent" onClick={onOpenKomandan} aria-label="Buka tampilan Komandan di Logbook">Buka</button>}
           </div>
         )}
+        {showReadiness && <ReadinessTile supabase={sb} unitId={unitId} onOpen={() => { requestOpsTab("NAVYMAINT", "kesiapan"); onOpen("NAVYMAINT"); }} />}
+        </div>}
       </section>
 
       {notice ? <p className="dg-note dg-notice" role="status">{notice}</p> : null}
@@ -205,7 +218,7 @@ export default function DashboardHome({ supabase: sb, unitId, userId, role, gree
           </div>
           <VesselModel3D supabase={sb} unitId={unitId} userId={userId} role={role} canAccessClassV={canAccessClassV}
             key={key3d} modes={[...modes3d]} initialMode={initial3d} panelCollapsed
-            nav={{ gps: navRt.gps, sim: navRt.sim }} telemetrySlot={<p className="v3d-note">Kontrol Master GPS dan simulasi ada di kartu Telemetri.</p>}
+            nav={{ gps: navRt.gps, sim: navRt.sim, sensors: navRt.sensors }} telemetrySlot={<p className="v3d-note">Kontrol Master GPS dan simulasi ada di kartu Telemetri.</p>}
             onExternalMode={(m, partId) => onOpen(m === "tangki" ? "NAVYSTOCK" : m === "jaga" || m === "putar-ulang" || m === "latihan" ? "NAVYLOG" : "NAVYMAINT", partId)}
             className="dg-3d" />
           <div className="dg-specs">
@@ -225,9 +238,10 @@ export default function DashboardHome({ supabase: sb, unitId, userId, role, gree
             <div className="dg-well dg-span2"><span>{sim ? "Posisi simulasi (DEMO)" : "Posisi"}{gps && !sim ? " · " + timeWib(gps.position_at) : ""}</span><b className="dg-mono">{gps ? `${latLonDm(gps.latitude, "U", "S")}  ${latLonDm(gps.longitude, "T", "B")}` : "—"}</b></div>
             <div className="dg-well"><span>SOG</span><b>{gps?.speed_knots != null ? gps.speed_knots.toLocaleString("id-ID", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + " kn" : "—"}</b></div>
             <div className="dg-well"><span>COG</span><b>{gps?.course_degrees != null ? String(Math.round(gps.course_degrees)).padStart(3, "0") + "°" : "—"}</b></div>
-            <div className="dg-well dg-span2"><span>{sim ? "Haluan · gyro DEMO" : "Haluan"}</span><b>{sim && sim.heading_demo != null ? String(Math.round(sim.heading_demo)).padStart(3, "0") + "°" : "—"}</b></div>
+            <div className="dg-well dg-span2"><span>{haluan.label}</span><b>{haluan.value}</b></div>
           </div>
-          <p className="dg-note">{sim ? "Haluan dari gyro simulasi (DEMO); haluan nyata memerlukan gyro/AHRS. " : "Haluan memerlukan gyro/AHRS; COG bukan haluan. "}{gpsCount === null ? "" : `${fmtInt(gpsCount)} posisi tersimpan`}{!sim && navRt.gps?.source ? `, sumber terakhir: ${sourceLabel(navRt.gps.source)}.` : "."}{sim ? " Nilai di atas berasal dari simulasi, bukan GPS kapal, dan tidak disimpan." : ""}</p>
+          <SensorReadout showHeading={false} />
+          <p className="dg-note">{sim ? "Haluan dari gyro simulasi (DEMO); haluan nyata memerlukan gyro/AHRS. " : haluan.kind === "gyro" ? "Haluan dari gyro kapal (≤ 2 menit); COG terpisah. " : "Haluan memerlukan gyro/AHRS; COG bukan haluan. "}{gpsCount === null ? "" : `${fmtInt(gpsCount)} posisi tersimpan`}{!sim && navRt.gps?.source ? `, sumber terakhir: ${sourceLabel(navRt.gps.source)}.` : "."}{sim ? " Nilai di atas berasal dari simulasi, bukan GPS kapal, dan tidak disimpan." : ""}</p>
           <NavControls />
           <div className="dg-btn-row">
             <NavMapButton className="dg-btn dg-btn-block" label="Buka peta" />
@@ -242,6 +256,11 @@ export default function DashboardHome({ supabase: sb, unitId, userId, role, gree
         <button type="button" className="dg-glass dg-card dg-kpi" onClick={() => onOpen("NAVYLOG")}><span>Log aktivitas</span><b className="dg-h">{v("logs")}</b><small>Hari ini</small></button>
         <button type="button" className="dg-glass dg-card dg-kpi" onClick={() => onOpen("NAVYLOG")}><span>Ceklis</span><b className="dg-h">{v("checklists")}</b><small>templat · {v("runs")} dijalankan hari ini</small></button>
         <button type="button" className="dg-glass dg-card dg-kpi" onClick={() => { requestArchiveTab("dokumen"); onOpen("NAVYDOCS"); }}><span>Arsip dokumen</span><b className="dg-h">{v("docs")}</b><small>surat, laporan &amp; file kapal</small></button>
+      </section>
+
+      {/* 2.1.5: Pengumuman untuk seluruh awak (tabel crew_notices; "—"/pesan bila belum aktif). */}
+      <section className="dg-row">
+        <CrewNotices supabase={sb} unitId={unitId} userId={userId} role={role} viewer={isViewer} />
       </section>
 
       <section className="dg-row">

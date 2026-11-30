@@ -52,6 +52,7 @@ Internal identifiers remain stable to avoid breaking current application logic, 
 6. Do not deploy production until preview build, TypeScript, functional, RLS and regression checks succeed and release is approved.
 
 See docs/ALNAV-DMS-AUDIT.md and docs/ALNAV-DMS-IMPLEMENTATION-LOG.md for detailed audit and work history.
+Onboard sensor ingest (gyro heading HDT, echo-sounder depth, weather) for the hardware bridge: `docs/ALNAV-DMS-SENSOR-INGEST.md` (version 2.1.5). Unit tests: `node src/app/nmea.test.mjs`, `node src/app/rankOrder.test.mjs`.
 
 ## Departmental access model
 See `docs/ALNAV-DMS-DEPARTMENTAL-RBAC.md`. The target model is shared read access for active ship personnel, with create/edit/approval rights scoped by OPS/SIN/EKA/LOG and enforced by Supabase RLS. Current profiles do not yet contain department assignment; no department-scoped access is claimed as complete until a data-bearing development database is available and the RLS matrix passes.

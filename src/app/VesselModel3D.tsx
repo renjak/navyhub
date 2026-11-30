@@ -1,5 +1,7 @@
 "use client";
 import { IS_WEB_DEMO } from "./demo/mode";
+import { haluanView } from "./NavRuntime";
+import { EMPTY_SENSOR_VIEW, type SensorView } from "./nmea";
 import { statusLabel, conditionLabel, legacyText, nfId, todayWib, friendlyError, latLonDm, PRIORITIES } from "./displayId";
 import { reportMaintenanceFault, updateMaintenanceStatus, raisedCondition, conditionNotice, type PriorityId } from "./MaintenanceEditors";
 
@@ -26,7 +28,8 @@ type Props = {
   modes?: Mode[];
   initialMode?: Mode;
   /** App-level navigation runtime (GPS + demo simulation). When given, it replaces the module's own GPS read and demo toggle. */
-  nav?: { gps: NavFix | null; sim: NavFix | null };
+  /** sensors (2.1.5, opsional): pembacaan gyro/kedalaman/cuaca dari NavRuntime; tanpa itu Haluan "—" kecuali simulasi. */
+  nav?: { gps: NavFix | null; sim: NavFix | null; sensors?: SensorView };
   /** Extra controls rendered in the telemetry panel (e.g. Master GPS / simulation buttons). */
   telemetrySlot?: React.ReactNode;
   /** Geladak view: lets the host use the selected room (e.g. as an asset location). */
@@ -132,6 +135,8 @@ export default function VesselModel3D({ supabase, unitId, userId, role, canAcces
   const [deck, setDeck] = useState<"semua" | Deck>("semua"), [room, setRoom] = useState<string | null>(null);
   const [simLocal, setSim] = useState<{ cog: number; sog: number } | null>(null);
   const sim = navRt ? (navRt.sim ? { cog: Math.round(navRt.sim.course_degrees ?? 0), sog: navRt.sim.speed_knots ?? 0 } : null) : simLocal;
+  /* 2.1.5: Haluan = gyro simulasi (DEMO) atau gyro kapal ≤ 120 s; selain itu "—". COG tidak pernah dipakai sebagai haluan. */
+  const haluanTel = haluanView(navRt?.sim ?? null, navRt?.sensors ?? EMPTY_SENSOR_VIEW);
   const [drill, setDrill] = useState<Record<string, Drill>>({}), [drillDeck, setDrillDeck] = useState<Deck>("bawah");
   const [drillT0, setDrillT0] = useState<number | null>(null), [drillAcc, setDrillAcc] = useState(0);
   const [replayDate, setReplayDate] = useState(""), [replayRows, setReplayRows] = useState<TrackPoint[]>([]), [replayLogs, setReplayLogs] = useState<LogPoint[]>([]);
@@ -472,7 +477,7 @@ export default function VesselModel3D({ supabase, unitId, userId, role, canAcces
             <div className="v3d-cell" style={{ gridColumn: "1 / -1" }}><small>Posisi{gps && !sim ? " · " + fmtT(gps.position_at) : ""}</small><b style={{ fontSize: 15 }}>{gps && !sim ? latLonDm(gps.latitude, "U", "S") + "  " + latLonDm(gps.longitude, "T", "B") : sim && navRt?.sim ? latLonDm(navRt.sim.latitude, "U", "S") + "  " + latLonDm(navRt.sim.longitude, "T", "B") : "—"}</b>{sim && navRt?.sim && <small>Posisi simulasi (DEMO), bukan GPS kapal</small>}{gps && !sim && gps.accuracy_m !== null && <small>Akurasi ±{nf(gps.accuracy_m)} m</small>}</div>
             <div className="v3d-cell"><small>SOG · kecepatan</small><b>{sim ? nfId(sim.sog, 1) + " kn" : gps && gps.speed_knots !== null ? nfId(gps.speed_knots, 1) + " kn" : "—"}</b></div>
             <div className="v3d-cell"><small>COG · arah lintasan</small><b>{sim ? deg3(sim.cog) : gps && gps.course_degrees !== null ? deg3(gps.course_degrees) : "—"}</b><small>COG bukan haluan</small></div>
-            <div className="v3d-cell" style={{ gridColumn: "1 / -1" }}><small>{navRt?.sim ? "Haluan · gyro DEMO" : "Haluan"}</small><b>{navRt?.sim?.heading_demo != null ? deg3(navRt.sim.heading_demo) : "—"}</b><small>{navRt?.sim ? "Simulasi, bukan data kapal; haluan asli memerlukan gyro/AHRS" : "Memerlukan gyro/AHRS; belum ada di sistem"}</small></div>
+            <div className="v3d-cell" style={{ gridColumn: "1 / -1" }}><small>{haluanTel.label}</small><b>{haluanTel.value}</b><small>{haluanTel.note}</small></div>
           </div>
           {navRt ? telemetrySlot : <><label className="v3d-sw"><input type="checkbox" checked={!!sim} onChange={e => setSim(e.target.checked ? { cog: gps?.course_degrees !== null && gps?.course_degrees !== undefined ? Math.round(gps.course_degrees) : 45, sog: 12 } : null)} />Simulasi telemetri (DEMO)</label>
           {sim && <>

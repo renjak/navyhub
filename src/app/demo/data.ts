@@ -11,12 +11,17 @@
    Mode "offline": bila proxy menjawab "x-alnav-demo: offline" atau jaringan gagal, tab ini
    beralih ke mesin lokal di memori (dibangun dari buildDemoDataset) sampai halaman dimuat ulang.
    Penulisan yang gagal karena jaringan/timeout TIDAK diulang secara lokal (504), karena mungkin
-   sudah tersimpan di server. "?demo=local" memaksa mode offline (untuk pengujian). */
+   sudah tersimpan di server. "?demo=local" memaksa mode offline (untuk pengujian).
+   Versi 2.1.5: tabel Laporan Kesiapan, Perintah Malam (+ tanda baca), Pengumuman, Rencana Bekal Ulang (+ baris),
+   Rakit Penolong, Pasang Surut & Arus (daftar izin bersama DEMO_V215_SPECS di dataset.ts) lewat proxy saat online,
+   dan di mesin lokal saat offline dengan trigger yang sama seperti supabase/demo/v215.sql. vessel_sensor_readings
+   hanya-baca dan kosong (tidak ada data sensor demo; ingest tidak pernah tersedia). */
 import {
   buildDemoDataset, demoTemplates, DEMO_UNIT_ID, DEMO_USER_ID, type DemoRow,
   DEMO_ARCHIVE_BUCKET, DEMO_ARCHIVE_SEED, DEMO_ARCHIVE_TTL_MS, DEMO_ARCHIVE_UPLOADS_PER_HOUR, DEMO_ARCHIVE_MAX_FILES,
   DEMO_ARCHIVE_MAX_TOTAL_BYTES, DEMO_ARCHIVE_MAX_BYTES, DEMO_ARCHIVE_LINK_TTL_S, DEMO_ARCHIVE_MSG, DEMO_ARCHIVE_MAGIC_LEN,
   DEMO_ARCHIVE_STATIC_RE, demoArchiveCheckFile, demoArchiveCheckRow, demoArchiveMimeFor, demoArchivePathOk,
+  buildDemoV215Dataset, demoReadinessSnapshot, DEMO_V215_TABLES, DEMO_V215_SPECS, DEMO_V215_MSG, type DemoV215Table,
 } from "./dataset";
 
 export { DEMO_UNIT_ID, DEMO_USER_ID };
@@ -361,7 +366,7 @@ function refreshPosition(): Promise<void> {
 /* =====================================================================================
    Mesin lokal (cadangan offline) — meniru PostgREST + trigger/RPC database demo
    ===================================================================================== */
-type Spec = { m: string; unit: boolean; upsert?: string[]; required?: string[]; optional?: string[]; strip?: string[]; stripPatch?: string[]; updatedAt?: boolean };
+type Spec = { m: string; unit: boolean; upsert?: string[]; required?: string[]; optional?: string[]; strip?: string[]; stripPatch?: string[]; updatedAt?: boolean; deleteFilters?: string[] };
 /* Daftar izin & normalisasi SAMA dengan proxy (src/app/api/demo/[...path]/route.ts). */
 const TABLES: Record<string, Spec> = {
   profiles: { m: "GH", unit: true, updatedAt: true },
@@ -382,7 +387,15 @@ const TABLES: Record<string, Spec> = {
   checklist_items: { m: "GH", unit: false },
   checklists: { m: "GH", unit: true },
   archive_documents: { m: "GHPD", unit: true, required: ["uploaded_by"], strip: ["is_seed", "expires_at", "uploaded_by_name", "created_at"] },
+  /* Versi 2.1.5 (aturan bersama dengan proxy: DEMO_V215_SPECS) */
+  ...Object.fromEntries(DEMO_V215_TABLES.map(t => {
+    const v = DEMO_V215_SPECS[t];
+    return [t, { m: v.m, unit: true, required: v.required, optional: v.optional, strip: v.strip, updatedAt: v.updatedAt, deleteFilters: v.deleteFilters } satisfies Spec];
+  })),
 };
+const V215 = new Set<string>(DEMO_V215_TABLES);
+/** Tabel yang boleh DELETE (satu id) di demo. */
+const DELETABLE = new Set<string>(["archive_documents", ...DEMO_V215_TABLES.filter(t => DEMO_V215_SPECS[t].m.includes("D"))]);
 const UNIQUE: Record<string, string[][]> = {
   inventory_items: [["unit_id", "item_code"]],
   maintenance_assets: [["unit_id", "asset_code"]],
@@ -393,8 +406,10 @@ const UNIQUE: Record<string, string[][]> = {
   daily_watch_assignments: [["unit_id", "duty_date"]],
   phst_commander_reviews: [["daily_order_id"]],
   archive_documents: [["storage_path"]],
+  night_order_acks: [["order_id", "user_id"]],
 };
-const NUMERIC = ["quantity", "stock_ready", "stock_unready", "initial_quantity", "minimum_stock", "capacity_liters", "unit_price", "sequence_no", "manufacture_year"];
+const NUMERIC = ["quantity", "stock_ready", "stock_unready", "initial_quantity", "minimum_stock", "capacity_liters", "unit_price", "sequence_no", "manufacture_year",
+  "current_qty", "minimum_qty", "capacity_qty", "requested_qty", "capacity_persons", "height_m", "current_speed_kn", "current_dir_deg"];
 const CLASSES = ["I", "III", "IV", "V", "VIII", "IX"];
 const PURPOSE_CODES = ["PENERIMAAN", "OPS", "LAT", "DIK", "PUS", "PENYESUAIAN"];
 const CONDITIONS = ["Baik", "Perlu Perhatian", "Rusak Ringan", "Rusak Berat"];
@@ -405,7 +420,10 @@ const own = <T,>(map: Record<string, T>, key: string): T | undefined => (Object.
 
 let DB: Record<string, Row[]> | null = null;
 function store(): Record<string, Row[]> {
-  if (!DB) DB = { ...buildDemoDataset(Date.now()), archive_documents: DEMO_ARCHIVE_SEED.map(r => ({ ...r })) };
+  if (!DB) {
+    const now = Date.now(), base = buildDemoDataset(now);
+    DB = { ...base, ...buildDemoV215Dataset(now, base), archive_documents: DEMO_ARCHIVE_SEED.map(r => ({ ...r })) };
+  }
   return DB;
 }
 const rowsOf = (table: string): Row[] => { const s = store(); return (s[table] = s[table] || []); };
@@ -546,6 +564,17 @@ function defaults(table: string): Row {
     case "daily_watch_reports": return { ...base, report_data: {}, additional_notes: "", status: "draft", approval_text: null, approved_by: null, approved_at: null, assignment_id: null, department_code: null };
     case "personnel": return { ...base, roster_period: d.slice(0, 8) + "01", sequence_no: null, rank_title: null, nrp: null, position: null, department_code: null };
     case "archive_documents": return { ...base, doc_number: null, doc_date: null, department_code: null, classification: "biasa", description: null, mime_type: null, uploaded_by_name: null, is_seed: false, expires_at: null };
+    /* Versi 2.1.5 (kolom sama dengan migrasi produksi + is_seed khusus demo) */
+    case "readiness_reports": return { ...base, report_date: d, division: null, summary: null, snapshot: null, status: "draft", created_by_name: null, submitted_by: null, submitted_by_name: null,
+      submitted_at: null, acknowledged_by: null, acknowledged_by_name: null, acknowledged_at: null, commander_note: null, is_seed: false };
+    case "night_orders": return { ...base, order_date: d, status: "draf", created_by_name: null, issued_at: null, issued_by: null, issued_by_name: null, is_seed: false };
+    case "night_order_acks": { const { created_at: _omit, ...b } = base; void _omit; return { ...b, user_name: null, acknowledged_at: t, is_seed: false }; }
+    case "crew_notices": return { ...base, priority: "biasa", posted_by_name: null, expires_at: null, is_seed: false };
+    case "resupply_plans": return { ...base, plan_date: d, title: null, notes: null, status: "draf", created_by_name: null, submitted_by: null, submitted_by_name: null, submitted_at: null,
+      approved_by: null, approved_by_name: null, approved_at: null, commander_note: null, is_seed: false };
+    case "resupply_plan_items": return { ...base, item_id: null, unit_of_measure: null, supply_class: null, current_qty: null, minimum_qty: null, capacity_qty: null, notes: null, is_seed: false };
+    case "liferafts": return { ...base, capacity_persons: null, raft_type: null, last_service_date: null, next_service_date: null, condition: "Baik", notes: null, updated_by: null, updated_by_name: null, is_seed: false };
+    case "tide_entries": return { ...base, entry_time: null, height_m: null, current_speed_kn: null, current_dir_deg: null, notes: null, created_by_name: null, is_seed: false };
     default: return base;
   }
 }
@@ -648,6 +677,7 @@ function beforeInsert(table: string, r: Row) {
   }
   if (table === "profiles") r.can_access_class_v = Array.isArray(r.stock_classes) && r.stock_classes.includes("V");
   if (table === "archive_documents") prepareArchiveLocal(r);
+  if (V215.has(table)) guard215("INSERT", table, null, r);
 }
 /** Sama dengan private.demo_prepare_archive_document (database demo): file harus sudah terunggah, ukuran dan MIME
     dari file, KABUZEN sebagai pengunggah, kedaluwarsa 24 jam; maks. 300 unggahan pengunjung. */
@@ -676,6 +706,7 @@ function beforeUpdate(table: string, old: Row, next: Row) {
     } else { next.approved_by = old.approved_by; next.approved_at = old.approved_at; }
   }
   if (table === "profiles") next.can_access_class_v = Array.isArray(next.stock_classes) && next.stock_classes.includes("V");
+  if (V215.has(table)) guard215("UPDATE", table, old, next);
 }
 /* numeric(14,2) in production: quantities and balances are kept to 2 decimals */
 const round2 = (n: number) => Math.round(n * 100) / 100;
@@ -709,6 +740,356 @@ function uniqueViolation(table: string, r: Row, except?: Row) {
   for (const keys of UNIQUE[table] || []) {
     if (keys.some(k => r[k] == null)) continue;
     if (rowsOf(table).some(x => x !== except && keys.every(k => String(x[k]) === String(r[k])))) throw new PgErr("23505", "Data dengan kunci yang sama sudah ada.");
+  }
+}
+
+/* =====================================================================================
+   Versi 2.1.5 — trigger database demo (supabase/demo/v215.sql) di mesin lokal. Urutan, kode galat dan pesan sama
+   dengan migrasi produksi 20261130120000/20261130120100; pelaku selalu KABUZEN (admin), jadi setiap langkah alur
+   (susun, ajukan, diketahui/disetujui Komandan, terbitkan, tandai dibaca) dapat dicoba. Data contoh (is_seed) tidak
+   dapat dihapus. Tanpa RLS di demo: pemeriksaan peran tetap dijalankan terhadap profil KABUZEN.
+   ===================================================================================== */
+const DEPTS = ["OPS", "SIN", "EKA", "LOG"];
+const ASPECTS = ["siap", "siap_terbatas", "tidak_siap"];
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/;
+const tOrNull = (v: unknown): string | null => (typeof v === "string" && v.trim() ? v.trim() : null);
+const tStr = (v: unknown): string => (v == null ? "" : String(v).trim());
+/** char_length Postgres (titik kode, bukan unit UTF-16). */
+const clen = (v: unknown): number => (typeof v === "string" ? Array.from(v).length : 0);
+const lowerOr = (v: unknown) => String(v ?? "").toLowerCase();
+const roleOf = (p: Row | undefined) => String(p?.role ?? "");
+const OPERATORS = ["commander", "officer", "operator"];
+const me215 = (): Row | undefined => rowsOf("profiles").find(p => p.id === DEMO_USER_ID);
+const canDraftReadiness = (p: Row, dept: string) => !!p.unit_id && (roleOf(p) === "admin"
+  || (p.department_code === dept && (["officer", "operator"].includes(roleOf(p)) || (!!p.is_department_head && OPERATORS.includes(roleOf(p))))));
+const canSubmitReadiness = (p: Row, dept: string) => !!p.unit_id && (roleOf(p) === "admin"
+  || (p.department_code === dept && !!p.is_department_head && OPERATORS.includes(roleOf(p))));
+const canManageResupply = (p: Row, dept: string) => !!p.unit_id && (roleOf(p) === "admin"
+  || (OPERATORS.includes(roleOf(p)) && (p.department_code === "LOG" || (!!p.is_department_head && p.department_code === dept))));
+const canAccessClass = (p: Row | undefined, cls: unknown) => cls == null || cls === "" || ["admin", "commander"].includes(roleOf(p))
+  || (!!p && Array.isArray(p.stock_classes) && p.stock_classes.includes(String(cls)));
+function dateOk(v: unknown, label: string) {
+  if (v == null) return;
+  if (!(typeof v === "string" && DATE_RE.test(v) && !isNaN(Date.parse(v + "T00:00:00Z")))) throw new PgErr("22007", `${label} tidak valid.`);
+}
+function numOk(r: Row, k: string, lo: number, hi: number, msg: string) {
+  if (r[k] == null) return;
+  const n = asNum(r[k]);
+  if (!Number.isFinite(n) || n < lo || n > hi) throw new PgErr("23514", msg);
+  r[k] = n;
+}
+/** Aktif dan terhubung ke unit, atau galat 42501 dengan pesan tabel itu. */
+function activeMe(msg: string, roles?: string[]): Row {
+  const me = me215();
+  if (!me || !me.is_active || !me.unit_id || (roles && !roles.includes(roleOf(me)))) throw new PgErr("42501", msg);
+  return me;
+}
+
+const R_FINAL = "Laporan kesiapan yang sudah diketahui Komandan bersifat final dan tidak dapat diubah atau dihapus.";
+const R_DUP = "Laporan kesiapan departemen ini untuk tanggal dan divisi tersebut sudah ada.";
+function guardReadiness(op: "INSERT" | "UPDATE", old: Row | null, r: Row) {
+  if (op === "UPDATE" && old!.status === "diketahui") throw new PgErr("42501", R_FINAL);
+  const me = activeMe("Akun Anda tidak aktif atau belum terhubung ke unit."), name = rankName(me), now = iso(Date.now());
+  r.division = tOrNull(r.division);
+  r.summary = tOrNull(r.summary);
+  if (clen(r.division) > 60) throw new PgErr("23514", "Divisi maksimal 60 karakter.");
+  if (clen(r.summary) > 4000) throw new PgErr("23514", "Ringkasan laporan maksimal 4000 karakter.");
+  const dup = (except?: Row) => rowsOf("readiness_reports").some(x => x !== except && x.unit_id === r.unit_id && x.report_date === r.report_date
+    && x.department_code === r.department_code && lowerOr(x.division) === lowerOr(r.division));
+  if (op === "INSERT") {
+    r.created_by = r.created_by ?? me.id;
+    if (r.created_by !== me.id) throw new PgErr("42501", "Laporan kesiapan hanya dapat dibuat atas nama akun sendiri.");
+    r.unit_id = r.unit_id ?? me.unit_id;
+    if (r.unit_id !== me.unit_id) throw new PgErr("42501", "Laporan kesiapan hanya dapat dibuat untuk unit Anda sendiri.");
+    r.department_code = tStr(r.department_code).toUpperCase();
+    if ((r.status ?? "draft") !== "draft") throw new PgErr("23514", "Laporan kesiapan baru harus disimpan sebagai draf.");
+    r.status = "draft";
+    if (!canDraftReadiness(me, r.department_code)) throw new PgErr("42501", "Akun Anda tidak berwenang menyusun laporan kesiapan departemen ini.");
+    r.report_date = r.report_date ?? todayKey();
+    dateOk(r.report_date, "Tanggal laporan");
+    if (dup()) throw new PgErr("23505", R_DUP);
+    Object.assign(r, {
+      snapshot: null, submitted_by: null, submitted_by_name: null, submitted_at: null, acknowledged_by: null, acknowledged_by_name: null, acknowledged_at: null,
+      commander_note: null, created_by_name: name, created_at: now, updated_at: now, is_seed: false,
+    });
+    checkReadiness(r);
+    return;
+  }
+  const o = old!;
+  Object.assign(r, { id: o.id, unit_id: o.unit_id, department_code: o.department_code, created_by: o.created_by, created_by_name: o.created_by_name, created_at: o.created_at, is_seed: o.is_seed });
+  if (me.unit_id !== o.unit_id) throw new PgErr("42501", "Laporan kesiapan ini bukan milik unit Anda.");
+  if (o.status === "draft" && (r.status === "draft" || r.status === "diajukan")) {
+    if (r.status === "draft" && !canDraftReadiness(me, o.department_code)) throw new PgErr("42501", "Akun Anda tidak berwenang mengubah laporan kesiapan departemen ini.");
+    if (r.status === "diajukan" && !canSubmitReadiness(me, o.department_code)) throw new PgErr("42501", "Hanya Kepala Departemen atau Admin yang dapat mengajukan laporan kesiapan ke Komandan.");
+    r.report_date = r.report_date ?? o.report_date;
+    dateOk(r.report_date, "Tanggal laporan");
+    if ((r.report_date !== o.report_date || lowerOr(r.division) !== lowerOr(o.division)) && dup(o)) throw new PgErr("23505", R_DUP);
+    Object.assign(r, { snapshot: null, acknowledged_by: null, acknowledged_by_name: null, acknowledged_at: null, commander_note: null });
+    if (r.status === "diajukan") Object.assign(r, { submitted_by: me.id, submitted_by_name: name, submitted_at: now, snapshot: demoReadinessSnapshot(store(), o.unit_id, o.department_code, now) });
+    else Object.assign(r, { submitted_by: null, submitted_by_name: null, submitted_at: null });
+  } else if (o.status === "diajukan" && r.status === "diketahui") {
+    if (!["admin", "commander"].includes(roleOf(me))) throw new PgErr("42501", "Hanya Komandan atau Admin yang dapat menandai laporan Diketahui Komandan.");
+    const same = (k: string) => JSON.stringify(r[k] ?? null) === JSON.stringify(o[k] ?? null);
+    if (!["report_date", "division", "personel_status", "materiil_status", "logistik_status", "summary", "snapshot", "submitted_by", "submitted_by_name", "submitted_at"].every(same)) {
+      throw new PgErr("42501", "Laporan yang sudah diajukan tidak dapat diubah; Komandan hanya dapat menambahkan Catatan Komandan.");
+    }
+    r.commander_note = tOrNull(r.commander_note);
+    if (clen(r.commander_note) > 2000) throw new PgErr("23514", "Catatan Komandan maksimal 2000 karakter.");
+    Object.assign(r, { acknowledged_by: me.id, acknowledged_by_name: name, acknowledged_at: now });
+  } else if (o.status === "draft" && r.status === "diketahui") throw new PgErr("23514", "Laporan kesiapan harus diajukan Kepala Departemen sebelum diketahui Komandan.");
+  else if (o.status === "diajukan" && r.status === "diajukan") throw new PgErr("42501", "Laporan kesiapan yang sudah diajukan tidak dapat diubah.");
+  else if (o.status === "diajukan" && r.status === "draft") throw new PgErr("42501", "Laporan kesiapan yang sudah diajukan tidak dapat dikembalikan ke draf.");
+  else throw new PgErr("23514", "Status laporan kesiapan tidak valid.");
+  r.updated_at = now;
+  checkReadiness(r);
+}
+/** CHECK tabel readiness_reports (setelah trigger, seperti di Postgres). */
+function checkReadiness(r: Row) {
+  if (!DEPTS.includes(r.department_code)) throw new PgErr("23514", "Departemen harus OPS, SIN, EKA, atau LOG.");
+  for (const [k, label] of [["personel_status", "personel"], ["materiil_status", "materiil"], ["logistik_status", "logistik"]] as const) {
+    if (r[k] == null || r[k] === "") throw new PgErr("23502", `Tingkat kesiapan ${label} wajib diisi.`);
+    if (!ASPECTS.includes(r[k])) throw new PgErr("23514", `Tingkat kesiapan ${label} tidak valid.`);
+  }
+}
+
+const N_FINAL = "Perintah Malam yang sudah terbit tidak dapat diubah atau dihapus.";
+function guardNightOrder(op: "INSERT" | "UPDATE", old: Row | null, r: Row) {
+  if (op === "UPDATE" && old!.status === "terbit") throw new PgErr("42501", N_FINAL);
+  const me = activeMe("Hanya Komandan atau Admin yang dapat menulis atau menerbitkan Perintah Malam.", ["admin", "commander"]), name = rankName(me), now = iso(Date.now());
+  r.body = tStr(r.body);
+  if (clen(r.body) < 1 || clen(r.body) > 4000) throw new PgErr("23514", "Isi Perintah Malam wajib diisi (maks. 4000 karakter).");
+  if (op === "INSERT") {
+    r.created_by = r.created_by ?? me.id;
+    if (r.created_by !== me.id) throw new PgErr("42501", "Perintah Malam hanya dapat dibuat atas nama akun sendiri.");
+    r.unit_id = r.unit_id ?? me.unit_id;
+    if (r.unit_id !== me.unit_id) throw new PgErr("42501", "Perintah Malam hanya dapat dibuat untuk unit Anda sendiri.");
+    r.order_date = r.order_date ?? todayKey();
+    r.status = tOrNull(r.status) || "draf";
+    Object.assign(r, { created_by_name: name, created_at: now, is_seed: false });
+  } else {
+    const o = old!;
+    Object.assign(r, { id: o.id, unit_id: o.unit_id, created_by: o.created_by, created_by_name: o.created_by_name, created_at: o.created_at, is_seed: o.is_seed });
+    if (me.unit_id !== o.unit_id) throw new PgErr("42501", "Perintah Malam ini bukan milik unit Anda.");
+    r.order_date = r.order_date ?? o.order_date;
+  }
+  dateOk(r.order_date, "Tanggal Perintah Malam");
+  if (r.status === "terbit") Object.assign(r, { issued_by: me.id, issued_by_name: name, issued_at: now });
+  else if (r.status === "draf") Object.assign(r, { issued_by: null, issued_by_name: null, issued_at: null });
+  else throw new PgErr("23514", "Status Perintah Malam tidak valid.");
+  r.updated_at = now;
+}
+function guardNightAck(r: Row) {
+  const me = me215();
+  r.user_id = r.user_id ?? DEMO_USER_ID;
+  if (r.user_id !== DEMO_USER_ID) throw new PgErr("42501", "Tanda baca hanya dapat dicatat atas nama akun sendiri.");
+  if (!me || !me.is_active || !me.unit_id || !["admin", "commander", "officer", "operator"].includes(roleOf(me))) throw new PgErr("42501", "Akun Anda tidak berwenang menandai Perintah Malam.");
+  const order = rowsOf("night_orders").find(o => o.id === r.order_id && o.unit_id === me.unit_id && o.status === "terbit");
+  if (!order || (r.unit_id != null && r.unit_id !== order.unit_id)) throw new PgErr("22023", "Perintah Malam tidak ditemukan pada unit ini atau belum terbit.");
+  if (rowsOf("night_order_acks").some(a => a.order_id === order.id && a.user_id === me.id)) throw new PgErr("23505", "Anda sudah menandai Perintah Malam ini sebagai dibaca.");
+  Object.assign(r, { unit_id: order.unit_id, user_name: rankName(me), acknowledged_at: iso(Date.now()), is_seed: false });
+}
+function guardNotice(r: Row) {
+  r.posted_by = r.posted_by ?? DEMO_USER_ID;
+  if (r.posted_by !== DEMO_USER_ID) throw new PgErr("42501", "Pengumuman hanya dapat dibuat atas nama akun sendiri.");
+  const me = activeMe("Hanya Admin, Komandan atau Perwira yang dapat membuat pengumuman.", ["admin", "commander", "officer"]);
+  r.unit_id = r.unit_id ?? me.unit_id;
+  if (r.unit_id !== me.unit_id) throw new PgErr("42501", "Pengumuman hanya dapat dibuat untuk unit Anda sendiri.");
+  r.title = tStr(r.title);
+  if (clen(r.title) < 1 || clen(r.title) > 150) throw new PgErr("23514", "Judul pengumuman wajib diisi (maks. 150 karakter).");
+  r.body = tStr(r.body);
+  if (clen(r.body) < 1 || clen(r.body) > 2000) throw new PgErr("23514", "Isi pengumuman wajib diisi (maks. 2000 karakter).");
+  r.priority = tStr(r.priority).toLowerCase() || "biasa";
+  if (!["biasa", "penting"].includes(r.priority)) throw new PgErr("23514", "Prioritas pengumuman harus biasa atau penting.");
+  if (r.expires_at != null) {
+    const ms = Date.parse(String(r.expires_at));
+    if (isNaN(ms)) throw new PgErr("22007", "Batas tayang pengumuman tidak valid.");
+    if (ms <= Date.now()) throw new PgErr("23514", "Batas tayang pengumuman harus setelah waktu sekarang.");
+    r.expires_at = iso(ms);
+  }
+  Object.assign(r, { posted_by_name: rankName(me), created_at: iso(Date.now()), is_seed: false });
+}
+
+const P_FINAL = "Rencana bekal ulang yang sudah disetujui Komandan bersifat final dan tidak dapat diubah atau dihapus.";
+const I_LOCK = "Item rencana bekal ulang hanya dapat diubah selama rencana masih draf.";
+function guardPlan(op: "INSERT" | "UPDATE", old: Row | null, r: Row) {
+  if (op === "UPDATE" && old!.status === "disetujui") throw new PgErr("42501", P_FINAL);
+  const me = activeMe("Akun Anda tidak aktif atau belum terhubung ke unit."), name = rankName(me), now = iso(Date.now());
+  r.title = tOrNull(r.title);
+  r.notes = tOrNull(r.notes);
+  if (clen(r.title) > 150) throw new PgErr("23514", "Judul rencana maksimal 150 karakter.");
+  if (clen(r.notes) > 2000) throw new PgErr("23514", "Catatan rencana maksimal 2000 karakter.");
+  if (op === "INSERT") {
+    r.created_by = r.created_by ?? me.id;
+    if (r.created_by !== me.id) throw new PgErr("42501", "Rencana bekal ulang hanya dapat dibuat atas nama akun sendiri.");
+    r.unit_id = r.unit_id ?? me.unit_id;
+    if (r.unit_id !== me.unit_id) throw new PgErr("42501", "Rencana bekal ulang hanya dapat dibuat untuk unit Anda sendiri.");
+    r.department_code = tStr(r.department_code).toUpperCase();
+    if ((r.status ?? "draf") !== "draf") throw new PgErr("23514", "Rencana bekal ulang baru harus disimpan sebagai draf.");
+    r.status = "draf";
+    if (!canManageResupply(me, r.department_code)) throw new PgErr("42501", "Akun Anda tidak berwenang menyusun rencana bekal ulang departemen ini.");
+    r.plan_date = r.plan_date ?? todayKey();
+    Object.assign(r, {
+      submitted_by: null, submitted_by_name: null, submitted_at: null, approved_by: null, approved_by_name: null, approved_at: null, commander_note: null,
+      created_by_name: name, created_at: now, updated_at: now, is_seed: false,
+    });
+  } else {
+    const o = old!;
+    Object.assign(r, { id: o.id, unit_id: o.unit_id, department_code: o.department_code, created_by: o.created_by, created_by_name: o.created_by_name, created_at: o.created_at, is_seed: o.is_seed });
+    if (me.unit_id !== o.unit_id) throw new PgErr("42501", "Rencana bekal ulang ini bukan milik unit Anda.");
+    if (o.status === "draf" && (r.status === "draf" || r.status === "diajukan")) {
+      if (!canManageResupply(me, o.department_code)) throw new PgErr("42501", "Akun Anda tidak berwenang mengubah rencana bekal ulang departemen ini.");
+      r.plan_date = r.plan_date ?? o.plan_date;
+      Object.assign(r, { approved_by: null, approved_by_name: null, approved_at: null, commander_note: null });
+      if (r.status === "diajukan") {
+        if (!rowsOf("resupply_plan_items").some(i => i.plan_id === o.id)) throw new PgErr("23514", "Rencana bekal ulang belum memiliki item.");
+        Object.assign(r, { submitted_by: me.id, submitted_by_name: name, submitted_at: now });
+      } else Object.assign(r, { submitted_by: null, submitted_by_name: null, submitted_at: null });
+    } else if (o.status === "diajukan" && r.status === "disetujui") {
+      if (!["admin", "commander"].includes(roleOf(me))) throw new PgErr("42501", "Hanya Komandan atau Admin yang dapat menyetujui rencana bekal ulang.");
+      const same = (k: string) => JSON.stringify(r[k] ?? null) === JSON.stringify(o[k] ?? null);
+      if (!["plan_date", "title", "notes", "submitted_by", "submitted_by_name", "submitted_at"].every(same)) {
+        throw new PgErr("42501", "Rencana yang sudah diajukan tidak dapat diubah; Komandan hanya dapat menambahkan catatan.");
+      }
+      r.commander_note = tOrNull(r.commander_note);
+      if (clen(r.commander_note) > 2000) throw new PgErr("23514", "Catatan Komandan maksimal 2000 karakter.");
+      Object.assign(r, { approved_by: me.id, approved_by_name: name, approved_at: now });
+    } else if (o.status === "draf" && r.status === "disetujui") throw new PgErr("23514", "Rencana bekal ulang harus diajukan sebelum disetujui Komandan.");
+    else if (o.status === "diajukan" && r.status === "diajukan") throw new PgErr("42501", "Rencana bekal ulang yang sudah diajukan tidak dapat diubah.");
+    else if (o.status === "diajukan" && r.status === "draf") throw new PgErr("42501", "Rencana bekal ulang yang sudah diajukan tidak dapat dikembalikan ke draf.");
+    else throw new PgErr("23514", "Status rencana bekal ulang tidak valid.");
+    r.updated_at = now;
+  }
+  dateOk(r.plan_date, "Tanggal rencana");
+  if (!DEPTS.includes(r.department_code)) throw new PgErr("23514", "Departemen harus OPS, SIN, EKA, atau LOG.");
+}
+function guardPlanItem(op: "INSERT" | "UPDATE" | "DELETE", old: Row | null, r: Row) {
+  const plan = rowsOf("resupply_plans").find(p => p.id === (op === "INSERT" ? r.plan_id : old!.plan_id));
+  if (op === "DELETE") {
+    if (plan && plan.status !== "draf") throw new PgErr("42501", I_LOCK);
+    return;
+  }
+  if (!plan) throw new PgErr("22023", "Rencana bekal ulang tidak ditemukan.");
+  if (plan.status !== "draf") throw new PgErr("42501", I_LOCK);
+  const me = me215();
+  if (!me || !me.is_active || me.unit_id !== plan.unit_id || !canManageResupply(me, plan.department_code)) {
+    throw new PgErr("42501", "Akun Anda tidak berwenang mengubah rencana bekal ulang departemen ini.");
+  }
+  const now = iso(Date.now());
+  r.plan_id = plan.id;
+  r.unit_id = plan.unit_id;
+  if (op === "UPDATE") { r.id = old!.id; r.created_at = old!.created_at; r.is_seed = old!.is_seed; } else { r.created_at = now; r.is_seed = false; }
+  r.item_name = tStr(r.item_name);
+  if (clen(r.item_name) < 1 || clen(r.item_name) > 200) throw new PgErr("23514", "Nama barang wajib diisi (maks. 200 karakter).");
+  r.unit_of_measure = tOrNull(r.unit_of_measure);
+  if (clen(r.unit_of_measure) > 50) throw new PgErr("23514", "Satuan maksimal 50 karakter.");
+  r.notes = tOrNull(r.notes);
+  if (clen(r.notes) > 500) throw new PgErr("23514", "Keterangan item maksimal 500 karakter.");
+  const q = asNum(r.requested_qty);
+  if (r.requested_qty == null || !Number.isFinite(q) || !(q > 0)) throw new PgErr("23514", "Jumlah yang diminta harus lebih dari 0.");
+  r.requested_qty = q;
+  r.supply_class = tOrNull(r.supply_class)?.toUpperCase() ?? null;
+  if (r.item_id != null) {
+    const it = rowsOf("inventory_items").find(i => i.id === r.item_id && i.unit_id === plan.unit_id && canAccessClass(me, i.supply_class));
+    if (!it) throw new PgErr("22023", "Barang persediaan tidak ditemukan pada unit ini.");
+    r.supply_class = it.supply_class ?? null;
+  }
+  if (!canAccessClass(me, r.supply_class)) throw new PgErr("42501", "Akun Anda tidak berwenang atas kelas bekal ini.");
+  if (r.supply_class != null && !CLASSES.includes(r.supply_class)) throw new PgErr("23514", "Kelas suplai tidak valid.");
+  for (const k of ["current_qty", "minimum_qty", "capacity_qty"]) numOk(r, k, 0, Number.MAX_SAFE_INTEGER, "Jumlah stok tidak boleh negatif.");
+  r.updated_at = now;
+}
+
+function guardLiferaft(op: "INSERT" | "UPDATE", old: Row | null, r: Row) {
+  const me = activeMe("Hanya Admin, Komandan atau Perwira yang dapat mengubah data rakit penolong.", ["admin", "commander", "officer"]), now = iso(Date.now());
+  if (op === "INSERT") { r.unit_id = r.unit_id ?? me.unit_id; r.created_at = now; r.is_seed = false; }
+  else { r.id = old!.id; r.unit_id = old!.unit_id; r.created_at = old!.created_at; r.is_seed = old!.is_seed; }
+  if (r.unit_id !== me.unit_id) throw new PgErr("42501", "Data rakit penolong hanya dapat disimpan untuk unit Anda sendiri.");
+  r.code = tStr(r.code);
+  if (clen(r.code) < 1 || clen(r.code) > 30) throw new PgErr("23514", "Kode rakit wajib diisi (maks. 30 karakter).");
+  r.location = tStr(r.location);
+  if (clen(r.location) < 1 || clen(r.location) > 120) throw new PgErr("23514", "Lokasi rakit wajib diisi (maks. 120 karakter).");
+  r.raft_type = tOrNull(r.raft_type);
+  if (clen(r.raft_type) > 60) throw new PgErr("23514", "Jenis rakit maksimal 60 karakter.");
+  r.notes = tOrNull(r.notes);
+  if (clen(r.notes) > 500) throw new PgErr("23514", "Keterangan rakit maksimal 500 karakter.");
+  r.condition = tOrNull(r.condition) || "Baik";
+  if (!CONDITIONS.includes(r.condition)) throw new PgErr("23514", "Kondisi rakit tidak valid.");
+  if (r.capacity_persons != null) {
+    const n = asNum(r.capacity_persons);
+    if (!Number.isInteger(n) || n < 1 || n > 200) throw new PgErr("23514", "Kapasitas rakit harus 1–200 orang.");
+    r.capacity_persons = n;
+  }
+  dateOk(r.last_service_date, "Tanggal servis terakhir");
+  dateOk(r.next_service_date, "Tanggal servis berikutnya");
+  if (rowsOf("liferafts").some(x => x.unit_id === r.unit_id && String(x.code).toUpperCase() === r.code.toUpperCase() && x.id !== r.id)) throw new PgErr("23505", "Kode rakit sudah dipakai.");
+  Object.assign(r, { updated_by: me.id, updated_by_name: rankName(me), updated_at: now });
+}
+function guardTide(r: Row) {
+  r.created_by = r.created_by ?? DEMO_USER_ID;
+  if (r.created_by !== DEMO_USER_ID) throw new PgErr("42501", "Data pasang surut hanya dapat dicatat atas nama akun sendiri.");
+  const me = activeMe("Hanya Admin, Komandan atau Perwira yang dapat menambah data pasang surut.", ["admin", "commander", "officer"]);
+  r.unit_id = r.unit_id ?? me.unit_id;
+  if (r.unit_id !== me.unit_id) throw new PgErr("42501", "Data pasang surut hanya dapat disimpan untuk unit Anda sendiri.");
+  r.station = tStr(r.station);
+  if (clen(r.station) < 1 || clen(r.station) > 120) throw new PgErr("23514", "Nama stasiun wajib diisi (maks. 120 karakter).");
+  r.source_ref = tStr(r.source_ref);
+  if (clen(r.source_ref) < 1 || clen(r.source_ref) > 200) throw new PgErr("23514", "Sumber data wajib diisi (maks. 200 karakter).");
+  r.notes = tOrNull(r.notes);
+  if (clen(r.notes) > 300) throw new PgErr("23514", "Keterangan maksimal 300 karakter.");
+  r.kind = tStr(r.kind).toLowerCase();
+  if (!["pasang", "surut", "arus"].includes(r.kind)) throw new PgErr("23514", "Jenis data harus pasang, surut, atau arus.");
+  if (r.entry_date == null || r.entry_date === "") throw new PgErr("23502", "Tanggal wajib diisi.");
+  dateOk(r.entry_date, "Tanggal");
+  if (r.entry_time != null && r.entry_time !== "") {
+    const t = String(r.entry_time).trim();
+    if (!TIME_RE.test(t)) throw new PgErr("22007", "Jam tidak valid.");
+    r.entry_time = t.length === 5 ? t + ":00" : t;
+  } else r.entry_time = null;
+  numOk(r, "height_m", -30, 30, "Tinggi air harus antara −30 dan 30 m.");
+  numOk(r, "current_speed_kn", 0, 30, "Kecepatan arus harus 0–30 knot.");
+  numOk(r, "current_dir_deg", 0, 360, "Arah arus harus 0–360°.");
+  Object.assign(r, { created_by_name: rankName(me), created_at: iso(Date.now()), is_seed: false });
+}
+
+/** BEFORE INSERT/UPDATE trigger demo untuk tabel Versi 2.1.5. */
+function guard215(op: "INSERT" | "UPDATE", table: string, old: Row | null, r: Row) {
+  switch (table) {
+    case "readiness_reports": return guardReadiness(op, old, r);
+    case "night_orders": return guardNightOrder(op, old, r);
+    case "night_order_acks":
+      if (op !== "INSERT") throw new PgErr("42501", "Tanda baca Perintah Malam bersifat final dan tidak dapat diubah atau dihapus.");
+      return guardNightAck(r);
+    case "crew_notices":
+      if (op !== "INSERT") throw new PgErr("42501", "Pengumuman tidak dapat diubah; hapus lalu buat pengumuman baru.");
+      return guardNotice(r);
+    case "resupply_plans": return guardPlan(op, old, r);
+    case "resupply_plan_items": return guardPlanItem(op, old, r);
+    case "liferafts": return guardLiferaft(op, old, r);
+    case "tide_entries":
+      if (op !== "INSERT") throw new PgErr("42501", "Data pasang surut tidak dapat diubah; hapus lalu masukkan ulang.");
+      return guardTide(r);
+    default: throw new PgErr("42501", "Data sensor hanya-baca di demo.");
+  }
+}
+/** BEFORE DELETE: data contoh dilindungi (seperti dokumen contoh arsip), lalu kunci alur per tabel. */
+const SEED_PROTECTED = new Set(["readiness_reports", "night_orders", "crew_notices", "resupply_plans", "liferafts", "tide_entries"]);
+function beforeDelete215(table: string, old: Row) {
+  if (SEED_PROTECTED.has(table) && old.is_seed === true) throw new PgErr("42501", DEMO_V215_MSG.seed);
+  switch (table) {
+    case "readiness_reports":
+      if (old.status === "diketahui") throw new PgErr("42501", R_FINAL);
+      if (old.status !== "draft") throw new PgErr("42501", "Laporan kesiapan yang sudah diajukan tidak dapat dihapus.");
+      break;
+    case "night_orders":
+      if (old.status === "terbit") throw new PgErr("42501", N_FINAL);
+      if (rowsOf("night_order_acks").some(a => a.order_id === old.id)) throw new PgErr("23503", "Perintah Malam ini masih memiliki tanda baca.");
+      break;
+    case "resupply_plans":
+      if (old.status === "disetujui") throw new PgErr("42501", P_FINAL);
+      if (old.status !== "draf") throw new PgErr("42501", "Rencana bekal ulang yang sudah diajukan tidak dapat dihapus.");
+      break;
+    case "resupply_plan_items": guardPlanItem("DELETE", old, old); break;
   }
 }
 
@@ -891,7 +1272,7 @@ async function handleLocal(url: URL, method: string, headers: Headers, bodyText:
     const m = p.match(/^\/rest\/v1\/(rpc\/)?([a-z_][a-z0-9_]*)\/?$/);
     if (!m) return errRes(new PgErr("PGRST205", "Sumber data tidak tersedia di demo."));
     const [, rpc, name] = m;
-    if (method === "DELETE" && (rpc || name !== "archive_documents")) return errRes(new PgErr("ALNAV405", "Hapus data tidak tersedia di demo."));
+    if (method === "DELETE" && (rpc || !DELETABLE.has(name))) return errRes(new PgErr("ALNAV405", "Hapus data tidak tersedia di demo."));
 
     if (rpc) {
       const args = (body && typeof body === "object" && !Array.isArray(body) ? body : {}) as Row;
@@ -951,6 +1332,25 @@ async function handleLocal(url: URL, method: string, headers: Headers, bodyText:
         return row;
       }));
       return ret(out, 201);
+    }
+
+    /* DELETE Versi 2.1.5: satu id (+ filter eq yang diizinkan, mis. status=eq.draft); trigger demo; cascade baris rencana */
+    if (method === "DELETE" && V215.has(table)) {
+      const ids = sp.getAll("id");
+      if (ids.length !== 1 || !/^eq\.[0-9a-f-]{36}$/i.test(ids[0])) return errRes(new PgErr("ALNAV400", "Hapus data harus menyebut satu baris (id)."));
+      const extra = DEMO_V215_SPECS[table as DemoV215Table].deleteFilters || [];
+      for (const [k, v] of sp) if (k !== "id" && k !== "select" && k !== "unit_id" && !(extra.includes(k) && /^eq\./.test(v))) return errRes(new PgErr("ALNAV400", "Hapus data hanya dengan satu id."));
+      const out = tx(() => {
+        const targets = filterRows(rowsOf(table), sp);
+        targets.forEach(r => beforeDelete215(table, r));
+        store()[table] = rowsOf(table).filter(r => !targets.includes(r));
+        if (table === "resupply_plans" && targets.length) {
+          const gone = new Set(targets.map(r => r.id));
+          store().resupply_plan_items = rowsOf("resupply_plan_items").filter(i => !gone.has(i.plan_id));
+        }
+        return targets;
+      });
+      return ret(out, 200);
     }
 
     /* DELETE (hanya archive_documents, satu id; dokumen contoh ditolak; file ikut dihapus seperti proxy) */

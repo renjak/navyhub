@@ -12,6 +12,10 @@ import MaintenanceEditors,{newFaultDraft,newAssetDraft,updateMaintenanceStatus a
 import KomandanRandu,{useKomandanQueue} from "./KomandanRandu";
 import DailyWatchArchive from "./DailyWatchArchive";
 import ArchiveCenter from "./ArchiveCenter";
+import {PersonnelPanel} from "./PersonnelEditor";
+import NightOrders,{NightOrderStatus} from "./NightOrders";
+import {KondisiTeknisTabs} from "./Liferafts";
+import {StockTabs} from "./Resupply";
 import {NavRuntimeProvider,NavRunningChips,useNav} from "./NavRuntime";
 import IntroSplash from "./intro/IntroSplash";
 import DashboardHome from "./DashboardHome";
@@ -168,11 +172,7 @@ function parsePhstLines(lines:string[]):ImportedPlan[]{
  }
  return out;
 }
-const titles:Record<string,string>={personnel:"Daftar Personel"};
-const fields:Record<string,string[]>={personnel:["sequence_no","full_name","rank_title","nrp","position","roster_period"]};
-const labels:Record<string,string>={sequence_no:"No.",full_name:"Nama",rank_title:"Pangkat",nrp:"NRP",position:"Jabatan",roster_period:"Periode",department_code:"Departemen",remarks:"Keterangan"};
 const round2=(n:number)=>Math.round(n*100)/100;
-const fmt=(v:any)=>v===null||v===undefined||v===""?"—":typeof v==="boolean"?(v?"Ya":"Tidak"):typeof v==="object"?JSON.stringify(v):String(v);
 function LogShip3D({sb,unitId,userId,role,canAccessClassV,modes}:{sb:any;unitId:string;userId:string;role:string;canAccessClassV:boolean;modes:Array<"jaga"|"putar-ulang"|"latihan">}){const nav=useNav();return <VesselModel3D supabase={sb} unitId={unitId} userId={userId} role={role} canAccessClassV={canAccessClassV} modes={modes} nav={{gps:nav.gps,sim:null}} className="dg-3d"/>}
 export default function Home(){
  const [user,setUser]=useState<User|null>(null),[profile,setProfile]=useState<Profile|null>(null),[loading,setLoading]=useState(true),[email,setEmail]=useState(""),[password,setPassword]=useState(""),[error,setError]=useState(""),[busy,setBusy]=useState(false),[module,setModule]=useState("Dashboard"),[rows,setRows]=useState<RowData[]>([]),[movements,setMovements]=useState<RowData[]>([]),[search,setSearch]=useState(""),[notice,setNotice]=useState("");
@@ -183,7 +183,6 @@ export default function Home(){
  const [assetDraft,setAssetDraft]=useState<RowData|null>(null),[maintSection,setMaintSection]=useState("ALL");
  const [stockEditor,setStockEditor]=useState<{mode:StockEditorMode;itemId?:string;draft?:NewItemDraft}|null>(null);
  const [expandedStockClass,setExpandedStockClass]=useState<string|null>("bahan_bakar");
- const [crewDraft,setCrewDraft]=useState<RowData|null>(null),[crewSaving,setCrewSaving]=useState(false);
  const [docPlans,setDocPlans]=useState<ImportedPlan[]>([]);
  const [docMeta,setDocMeta]=useState<Record<string,string>>({});
  const [docDailyMeta,setDocDailyMeta]=useState<Array<{activity_date:string;meta:Record<string,string>}>>([]);
@@ -242,7 +241,8 @@ export default function Home(){
  }
  /* msg: result text of the action that triggered the reload (kept visible; load errors are appended). */
  const loadModule=useCallback(async(msg?:string)=>{if(!selected?.table||!profile?.unit_id)return;setBusy(true);setNotice(msg||"");const notes:string[]=msg?[msg]:[];
-  let q:any=selected.table==="personnel"?(canManage?sb.from("personnel").select("id,unit_id,roster_period,sequence_no,full_name,rank_title,nrp,position,department_code,created_at,updated_at").eq("unit_id",profile.unit_id)
+  /* personnel: managers also read TMT (seniority order, PersonnelEditor/rankOrder); the directory RPC has no private columns. */
+  let q:any=selected.table==="personnel"?(canManage?sb.from("personnel").select("id,unit_id,roster_period,sequence_no,full_name,rank_title,nrp,position,department_code,tmt_entry,tmt_last_promotion,created_at,updated_at").eq("unit_id",profile.unit_id)
    :sb.rpc("personnel_directory").select("id,unit_id,roster_period,sequence_no,full_name,rank_title,nrp,position,department_code,created_at,updated_at")).limit(500):sb.from(selected.table).select("*").eq("unit_id",profile.unit_id).limit(500);
   /* Class V rows are hidden by RLS ("restrict inventory reads by stock class"); no client filter, it also dropped rows without supply_class. */
   if(selected.table==="personnel")q=q.order("sequence_no",{ascending:true});else if(selected.table==="inventory_items")q=q.order("item_name",{ascending:true});else q=q.order("created_at",{ascending:false});
@@ -314,21 +314,7 @@ export default function Home(){
   }catch(error:any){fail(friendlyError(error,"Perubahan data gagal disimpan."))}
   finally{setSupplySaving(false)}
   }
- async function saveCrew(){
-  if(!profile?.unit_id||!crewDraft){setNotice("Data personel atau unit belum tersedia.");return;}
-  const sequence=Number(crewDraft.sequence_no);
-  const fullName=String(crewDraft.full_name||"").trim();
-  if(!fullName||!Number.isInteger(sequence)||sequence<1){setNotice("Nomor urut (bilangan bulat positif) dan nama personel wajib diisi.");return;}
-  const payload:any={sequence_no:sequence,full_name:fullName,rank_title:String(crewDraft.rank_title||"").trim()||null,position:String(crewDraft.position||"").trim()||null,
-roster_period:String(crewDraft.roster_period||"").trim()||todayWib()};
-  setCrewSaving(true);
-  const result=crewDraft.id?await sb.from("personnel").update(payload).eq("id",crewDraft.id).eq("unit_id",profile.unit_id):await sb.from("personnel").insert({...payload,unit_id:profile.unit_id});
-  if(result.error)setNotice("Data personel gagal disimpan: "+friendlyError(result.error));
-  else{setCrewDraft(null);await loadModule("Data personel berhasil disimpan. Kolom pribadi tidak diubah.");}
-  setCrewSaving(false);
-  }
  async function login(e:React.FormEvent){e.preventDefault();setBusy(true);setError("");const {error}=await sb.auth.signInWithPassword({email:email.trim(),password});if(error)setError("Gagal masuk. Periksa email/kata sandi atau hubungi administrator.");setBusy(false)}
- const filtered=useMemo(()=>{const q=search.toLowerCase();return rows.filter(r=>Object.values(r).some(v=>fmt(v).toLowerCase().includes(q)))},[rows,search]);
  const [jump,setJump]=useState(""),jumpRef=useRef<HTMLInputElement>(null);
  const [clock,setClock]=useState<Date|null>(null);
  useEffect(()=>{setClock(new Date());const t=setInterval(()=>setClock(new Date()),20000);return()=>clearInterval(t)},[]);
@@ -347,8 +333,8 @@ roster_period:String(crewDraft.roster_period||"").trim()||todayWib()};
  const greetName=cleanName?(profile?.rank_title?profile.rank_title+" ":"")+cleanName.split(" ")[0]:displayName;
  const initials=displayName.split(/\s+/).map(w=>w[0]).join("").slice(0,2).toUpperCase();
  const roleLabel=roleNames[profile?.role||""]||profile?.role||"";
- const [logTab,setLogTab]=useState<"darat"|"laut"|"arsip">("darat"),[logRefresh,setLogRefresh]=useState(0);
- /* Logbook view (P1): Paga = Jaga Darat/Laut/Arsip; Komandan = Komandan Randu review (admin/commander only). */
+ const [logTab,setLogTab]=useState<"darat"|"laut"|"malam"|"arsip">("darat"),[logRefresh,setLogRefresh]=useState(0);
+ /* Logbook view (P1): Paga = Jaga Darat/Laut/Perintah Malam/Arsip; Komandan = Komandan Randu review + Perintah Malam status (admin/commander only). */
  const [logView,setLogView]=useState<"paga"|"komandan">("paga");
  const randuQueue=useKomandanQueue(sb,profile?.unit_id,canRandu);
  const randuCount=canRandu?randuQueue.pending.length:0;
@@ -408,7 +394,7 @@ return withLoader(<NavRuntimeProvider supabase={sb} unitId={profile.unit_id} isA
 {isViewer&&<div className="dg-glass dg-viewer"><b>Mode Peninjau · hanya baca</b><span>Anda dapat memantau informasi kapal, tetapi tidak dapat mengubah atau menghapus data.</span></div>}
 {module==="Dashboard"&&<DashboardHome supabase={sb} unitId={unitId} userId={user.id} role={profile.role} greetingName={greetName} isAdmin={isAdmin} canAccessClassV={canAccessClassV} supplyRows={supplyRows}
 onOpen={(id,partId)=>{setFocusPart(partId);openModule(id)}} onEditSupply={item=>{const cur=Number(item.stock_ready||0);setSupplyDraft({...item,target_stock:String(cur),stock_ready_current:cur})}}
-komandanPending={randuCount} onOpenKomandan={openKomandan} allowedClasses={profile.stock_classes} notice={notice}/>}
+komandanPending={randuCount} onOpenKomandan={openKomandan} allowedClasses={profile.stock_classes} notice={notice} viewer={isViewer}/>}
 {isAdmin&&supplyDraft&&<div className="supply-modal" role="presentation" onMouseDown={e=>{if(e.target===e.currentTarget&&!supplySaving)setSupplyDraft(null)}}>
 <section className="supply-modal-dialog" role="dialog" aria-modal="true" aria-labelledby="supply-editor-title"><header><div><small>KONTROL ADMIN · BEKAL KAPAL</small><h3 id="supply-editor-title">
 Perbarui {supplyDraft.category==="Air Tawar"?"Air Tawar":"Bahan Bakar (HSD)"}</h3><p>Perubahan isi dicatat sebagai transaksi penyesuaian saldo agar riwayat persediaan tetap terlacak.</p></div>
@@ -436,19 +422,22 @@ Kapasitas tangki (liter)<input type="number" min="0" step="any" inputMode="decim
 {canRandu&&<div role="group" aria-label="Tampilan logbook" className="dg-seg dg-log-view">{([["paga","Paga"],["komandan","Komandan"]] as const).map(([k,l])=><button type="button" key={k} aria-pressed={logView===k} onClick={()=>{if(k==="komandan"&&logView!=="komandan")setKomandanFocus(null);setLogView(k)}}>
 {l}{k==="komandan"&&randuCount>0&&<><span className="dg-randu-badge" aria-hidden="true">{randuCount}</span><span className="dg-sr">, {randuCount} logbook menunggu Komandan Randu</span></>}</button>)}</div>}
 {notice&&<p className="dg-note dg-notice" role="status">{notice}</p>}
-{canRandu&&logView==="komandan"?<KomandanRandu supabase={sb} unitId={unitId} userId={user.id} role={profile.role} canRandu={canRandu} viewer={isViewer} queue={randuQueue} initialOrderId={komandanFocus} onReviewed={()=>setLogRefresh(n=>n+1)}/>:<>
-<div role="group" aria-label="Jenis jaga" className="dg-seg dg-log-mode">{([["darat","Jaga Darat"],["laut","Jaga Laut"],["arsip","Arsip Logbook"]] as const).map(([k,l])=>
+{canRandu&&logView==="komandan"?<><NightOrderStatus supabase={sb} unitId={unitId} onOpen={()=>{setLogView("paga");setLogTab("malam")}}/>
+<KomandanRandu supabase={sb} unitId={unitId} userId={user.id} role={profile.role} canRandu={canRandu} viewer={isViewer} queue={randuQueue} initialOrderId={komandanFocus} onReviewed={()=>setLogRefresh(n=>n+1)}/></>:<>
+<div role="group" aria-label="Jenis jaga" className="dg-seg dg-log-mode">{([["darat","Jaga Darat"],["laut","Jaga Laut"],["malam","Perintah Malam"],["arsip","Arsip Logbook"]] as const).map(([k,l])=>
 <button type="button" key={k} aria-pressed={logTab===k} onClick={()=>setLogTab(k)}>{l}</button>)}</div>
 {logTab==="darat"&&<JagaDarat supabase={sb} unitId={unitId} userId={user.id} canManage={canManage} canOperate={canOperate} viewer={isViewer} refreshKey={logRefresh} preview={{file:docName,
 busy:docBusy,saving:busy,plans:docPlans,days:docDailyMeta}} onFile={handlePhstUpload} onImport={importPhstPlans} onCancelPreview={()=>{setDocPlans([]);setDocMeta({});setDocDailyMeta([]);
 setDocName("")}} onChange={randuQueue.reload} date={darDate} onDateChange={setDarDate} onOpenKomandan={canRandu?openKomandanAt:undefined}/>}
 {logTab==="laut"&&<JagaLaut supabase={sb} unitId={unitId} userId={user.id} role={profile.role} viewer={isViewer} replay={<LogShip3D sb={sb} unitId={unitId} userId={user.id} role={profile.role} canAccessClassV={canAccessClassV} modes={["putar-ulang","latihan"]}/>}/>}
+{logTab==="malam"&&<NightOrders supabase={sb} unitId={unitId} userId={user.id} role={profile.role} viewer={isViewer}/>}
 {logTab==="arsip"&&<DailyWatchArchive supabase={sb} unitId={unitId} userId={user.id} role={profile.role} viewer={isViewer} title="Arsip Logbook"/>}
 </>}
 </div>}
 {selected?.table && <>
 {module==="NAVYDOCS"&&<ArchiveCenter supabase={sb} unitId={unitId} userId={user.id} role={profile.role} departmentCode={profile.department_code} viewer={isViewer}/>}
-{module==="NAVYSTOCK"&&<StockWorkspace rows={rows} movements={movements} busy={busy} search={search} setSearch={setSearch} canOperate={canOperate} canManage={canManage} allowedClasses={profile.stock_classes||undefined}
+{/* Stok & Logistik (2.1.5): tab Persediaan (StockWorkspace, tidak diubah) + Rencana Bekal Ulang. */}
+{module==="NAVYSTOCK"&&<StockTabs supabase={sb} unitId={unitId} userId={user.id} role={profile.role} departmentCode={profile.department_code} isDepartmentHead={profile.is_department_head} viewer={isViewer} canAccessClassV={canAccessClassV} stock={<StockWorkspace rows={rows} movements={movements} busy={busy} search={search} setSearch={setSearch} canOperate={canOperate} canManage={canManage} allowedClasses={profile.stock_classes||undefined}
 canAccessClassV={canAccessClassV} departmentCode={profile.department_code} supabase={sb} canAdjustTanks={isAdmin} selectedClass={expandedStockClass} setSelectedClass={setExpandedStockClass} onReload={()=>void loadModule()} notice={notice}
 onNewMovement={itemId=>setStockEditor({mode:"movement",itemId})} onNewItem={d=>setStockEditor({mode:"item",draft:d})} onEditItem={r=>setStockEditor({mode:"edit",itemId:r.id})}
  onEditSupply={item=>{const cur=Number(item.stock_ready||0);setSupplyDraft({...item,target_stock:String(cur),stock_ready_current:cur})}}
@@ -463,8 +452,9 @@ onClose={()=>setStockEditor(null)} onSaved={msg=>{setStockEditor(null);setSupply
 value={skiffFuelDraft.target_stock??""} onChange={e=>setSkiffFuelDraft((v:any)=>({...v,target_stock:e.target.value,_err:""}))}/><small>Saldo saat ini: {nfId(skiffFuelDraft.stock_ready_current||0,2)} liter</small></label></div>
 {skiffFuelDraft._err&&<p className="dg-err" role="alert">{skiffFuelDraft._err}</p>}
 <div className="editor-actions"><button className="outline" type="button" onClick={()=>setSkiffFuelDraft(null)} disabled={skiffFuelSaving}>Batal</button><button type="button" onClick={saveSkiffFuelData} disabled={skiffFuelSaving}>
-{skiffFuelSaving?"Menyimpan…":"Simpan liter"}</button></div></section></div>}</>}/>}
-{module==="NAVYMAINT"&&<MaintenanceWorkspace assets={rows} faults={maintenanceRows} busy={busy} section={maintSection as any} setSection={s=>{setMaintSection(s);
+{skiffFuelSaving?"Menyimpan…":"Simpan liter"}</button></div></section></div>}</>}/>}/>}
+{/* Kondisi Teknis (2.1.5): tab Kerusakan & Aset (MaintenanceWorkspace, tidak diubah) + Laporan Kesiapan + Rakit Penolong. */}
+{module==="NAVYMAINT"&&<KondisiTeknisTabs supabase={sb} unitId={unitId} userId={user.id} role={profile.role} departmentCode={profile.department_code} isDepartmentHead={profile.is_department_head} viewer={isViewer} maint={<MaintenanceWorkspace assets={rows} faults={maintenanceRows} busy={busy} section={maintSection as any} setSection={s=>{setMaintSection(s);
 setSearch("")}} search={search} setSearch={setSearch} canOperate={canOperate} canManage={canManage} onReload={()=>void loadModule()} notice={notice}
 onReportFault={()=>setMaintenanceDraft(newFaultDraft())}
 onAddAsset={()=>setAssetDraft(newAssetDraft(maintSection))}
@@ -474,39 +464,11 @@ ship3d={<section id="maint-3d" className="dg-glass dg-card dg-3d-section"><div c
 <h2 className="dg-h dg-card-title">Tandai kerusakan di kapal</h2><div className="dg-sub">Pilih bagian kapal untuk melaporkan kerusakan atau mengubah statusnya. Kondisi aset di Daftar aset naik otomatis sesuai prioritas. {canManage?"Di tampilan Geladak, pilih ruangan untuk mengisi lokasi aset.":""}</div></div></div><VesselModel3D supabase={sb} unitId={unitId} userId={user.id} role={profile.role} canAccessClassV={canAccessClassV} modes={["kerusakan","geladak"]}
 key={"maint3d-"+(focusPart||"")} initialPart={focusPart} onDataChange={loadModule} onRoomPick={canManage?pickAssetRoom:undefined} roomPickLabel="Gunakan sebagai lokasi aset" className="dg-3d"/></section>}
 editors={<MaintenanceEditors supabase={sb} unitId={unitId} userId={user.id} role={profile.role} assets={rows} section={maintSection} faultDraft={maintenanceDraft} setFaultDraft={setMaintenanceDraft}
-assetDraft={assetDraft} setAssetDraft={setAssetDraft} onSaved={msg=>loadModule(msg)}/>}/>}
-{module==="NAVYCREW"&&<section className="panel data-panel">
-<div className="panelhead">
-<div>
-<h3>{titles[selected.table]||selected.nameId}</h3>
-<p>{IS_WEB_DEMO?(demoStatus==="offline"?"Demo web · data fiktif, hanya tersimpan sementara di browser ini":"Demo web · data fiktif, tersimpan bersama untuk semua pengunjung"):"Data langsung dari Supabase · dilindungi RLS"}</p>
-</div>
-
-<div className="panelhead-actions">{canManage&&<button onClick={()=>setCrewDraft({sequence_no:"",full_name:"",rank_title:"",position:"",roster_period:todayWib()})}>+ Tambah personel</button>}
-<button className="outline" onClick={()=>void loadModule()} disabled={busy}>{busy?"Memuat…":"↻ Muat ulang"}</button>
-</div>
-
-</div>
-
-<div className="toolbar">
-<input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Cari personel…" aria-label="Cari personel"/>
-<span>{filtered.length} / {rows.length} data</span>
-</div>
-
-{crewDraft&&<section className="editor-panel"><h3>{crewDraft.id?"Ubah personel":"Tambah personel"}</h3><div className="editor-grid">{[["sequence_no","Nomor urut","number"],
-["full_name","Nama lengkap","text"],["rank_title","Pangkat","text"],["position","Jabatan","text"],["roster_period","Periode roster","date"]].map(([k,l,t])=><label key={k}>
-{l}<input type={t} value={crewDraft[k]??""} onChange={e=>setCrewDraft((v:any)=>({...v,[k]:e.target.value}))}/></label>)}</div><div className="editor-actions"><button className="outline" onClick={()=>
-setCrewDraft(null)}>Batal</button><button disabled={crewSaving} onClick={saveCrew}>{crewSaving?"Menyimpan…":"Simpan personel"}</button></div></section>}
-{notice&&<div className="notice" role="status">{notice}</div>
-}
-{busy?<div className="empty">Memuat data personel…</div>:filtered.length>0?<div className="table-wrap navycrew-table-wrap">
-<table className="navycrew-fit-table"><thead><tr>{(fields[selected.table]||Object.keys(filtered[0])).map(k=><th key={k}>{labels[k]||k.replaceAll("_"," ")}</th>
-)}{canManage&&<th>Aksi</th>}</tr></thead><tbody>{filtered.map((r,i)=><tr key={r.id||i}>
-{(fields[selected.table]||Object.keys(r)).map(k=><td key={k}>{k==="roster_period"&&r[k]?dateId(r[k]):fmt(r[k])}</td>)}{canManage&&<td>
-<button className="outline stock-edit-button" onClick={()=>setCrewDraft({...r})}>Ubah</button></td>}</tr>)}</tbody>
-</table></div>:<div className="empty">Tidak ada data personel, atau akun ini tidak memiliki akses baca.</div>}
-</section>
-}
+assetDraft={assetDraft} setAssetDraft={setAssetDraft} onSaved={msg=>loadModule(msg)}/>}/>}/>}
+{/* Personel (2.1.5): urut pangkat otomatis + dialog Tambah/Ubah (NRP, Periode) untuk Admin/Komandan; akun lain membaca direktori. */}
+{module==="NAVYCREW"&&<PersonnelPanel supabase={sb} unitId={unitId} rows={rows} busy={busy} canManage={canManage&&!isViewer} search={search} setSearch={setSearch} notice={notice}
+sourceNote={IS_WEB_DEMO?(demoStatus==="offline"?"Demo web · data fiktif, hanya tersimpan sementara di browser ini":"Demo web · data fiktif, tersimpan bersama untuk semua pengunjung"):"Data langsung dari Supabase · dilindungi RLS"}
+onReload={msg=>loadModule(msg)}/>}
 
 </>}
 {module==="ADMINISTRATION"&&isAdmin&&<AdminAccess sb={sb} meId={profile.id} unitId={profile.unit_id}/>}

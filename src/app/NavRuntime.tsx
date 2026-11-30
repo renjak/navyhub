@@ -2,6 +2,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { friendlyError } from "./displayId";
+import { EMPTY_SENSOR_VIEW, sensorView, type SensorRow, type SensorView } from "./nmea";
 
 /* App-level navigation runtime. Lives in the authenticated shell, so Admin
    Master GPS and the demo simulation keep running when the user switches
@@ -10,6 +11,10 @@ import { friendlyError } from "./displayId";
      source "admin_device_gps" (a proxy position, not onboard hardware GPS).
    - Simulation is a synthetic track kept in memory only; it is never sent
      to /api/gps or written to the database. COG is never called heading.
+   - Onboard sensors (2.1.5, read-only): latest gyro true heading (fresh ≤ 120 s),
+     echo-sounder depth and weather (fresh ≤ 10 min) from vessel_sensor_readings,
+     written only by the onboard hardware ingest. Missing/stale → null ("—").
+     Before the table exists (migration not applied) this stays empty and quiet.
    UI text is Bahasa Indonesia (owner decision P2). */
 
 export type Fix = {
@@ -25,7 +30,13 @@ type Ctx = {
   canMaster: boolean; tracking: boolean; trackState: TrackState; lastSentAt: string | null; trackError: string;
   startMaster: () => void; stopMaster: () => void;
   sim: Fix | null; startSim: () => void; stopSim: () => void;
+  /** Onboard sensors: only fresh values (gyro ≤ 120 s, depth/weather ≤ 10 min); null = "—". */
+  sensors: SensorView;
+  /** "unavailable" = table not present yet (migration not applied) or not offered (demo); shown as "—" without an error. */
+  sensorsState: SensorsState;
+  reloadSensors: () => void;
 };
+export type SensorsState = "loading" | "ok" | "unavailable" | "error";
 const NavCtx = createContext<Ctx | null>(null);
 export function useNav() {
   const c = useContext(NavCtx);
@@ -35,6 +46,12 @@ export function useNav() {
 
 const n = (v: any) => (v === null || v === undefined || v === "" || !Number.isFinite(Number(v)) ? null : Number(v));
 const toFix = (r: any): Fix => ({ position_at: r.position_at, latitude: Number(r.latitude), longitude: Number(r.longitude), speed_knots: n(r.speed_knots), course_degrees: n(r.course_degrees), source: r.source ?? null, accuracy_m: n(r.accuracy_m) });
+
+const SENSOR_COLS = "reading_at,source,heading_true_deg,depth_m,air_temp_c,humidity_pct,pressure_hpa,wind_speed_kn,wind_dir_deg";
+const SENSOR_POLL_MS = 30000, SENSOR_UNAVAILABLE_POLL_MS = 300000, SENSOR_TICK_MS = 15000;
+/** Missing table/function (42P01, PGRST205/PGRST202) or HTTP 404: the sensor table is not there yet. */
+const sensorTableMissing = (error: { code?: string } | null, status: number) =>
+  status === 404 || (!!error && ["42P01", "PGRST205", "PGRST202"].includes(String(error.code || "")));
 
 /** Live = onboard ≤ 15 min, Admin proxy ≤ 2 min (same thresholds everywhere). */
 export function fixState(f: Fix | null): "live" | "proxy" | "stale" | "none" {
@@ -51,6 +68,9 @@ export function NavRuntimeProvider({ supabase, unitId, isAdmin, autoSim = false,
   const [lastSentAt, setLastSentAt] = useState<string | null>(null), [trackError, setTrackError] = useState("");
   const [sim, setSim] = useState<Fix | null>(null);
   const timer = useRef<number | null>(null), enabled = useRef(false), pending = useRef(false);
+  const [sensorRows, setSensorRows] = useState<SensorRow[]>([]), [sensorsState, setSensorsState] = useState<SensorsState>("loading");
+  const [sensorNow, setSensorNow] = useState(() => Date.now()), [sensors, setSensors] = useState<SensorView>(EMPTY_SENSOR_VIEW);
+  const sensorBusy = useRef(false), sensorLastAt = useRef(0), sensorStateRef = useRef<SensorsState>("loading");
 
   const reload = useCallback(async () => {
     if (!unitId) return;
@@ -59,6 +79,46 @@ export function NavRuntimeProvider({ supabase, unitId, isAdmin, autoSim = false,
     setGpsError(""); setGps(data ? toFix(data) : null);
   }, [supabase, unitId]);
   useEffect(() => { void reload(); const t = window.setInterval(() => void reload(), 60000); return () => window.clearInterval(t); }, [reload]);
+
+  /* onboard sensors — read-only; three small queries (latest gyro heading, latest depth, recent weather) */
+  const loadSensors = useCallback(async () => {
+    if (!unitId || sensorBusy.current) return;
+    sensorBusy.current = true; sensorLastAt.current = Date.now();
+    const done = (state: SensorsState, rows?: SensorRow[]) => {
+      sensorStateRef.current = state; setSensorsState(state);
+      if (rows) setSensorRows(rows);
+      setSensorNow(Date.now());
+    };
+    try {
+      const base = () => supabase.from("vessel_sensor_readings").select(SENSOR_COLS).eq("unit_id", unitId);
+      const [g, d, w] = await Promise.all([
+        base().eq("source", "gyro").not("heading_true_deg", "is", null).order("reading_at", { ascending: false }).limit(1),
+        base().not("depth_m", "is", null).order("reading_at", { ascending: false }).limit(1),
+        base().in("source", ["weather_station", "onboard_sensor"]).order("reading_at", { ascending: false }).limit(60)
+      ]);
+      const failed = [g, d, w].find(r => r.error);
+      if (failed) { if (sensorTableMissing(failed.error, failed.status)) done("unavailable", []); else done("error"); return; }
+      done("ok", [...(g.data || []), ...(d.data || []), ...(w.data || [])] as SensorRow[]);
+    } catch { done("error"); }
+    finally { sensorBusy.current = false; }
+  }, [supabase, unitId]);
+  useEffect(() => {
+    void loadSensors();
+    const poll = window.setInterval(() => {
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+      const wait = sensorStateRef.current === "unavailable" ? SENSOR_UNAVAILABLE_POLL_MS : SENSOR_POLL_MS;
+      if (Date.now() - sensorLastAt.current >= wait - 1000) void loadSensors();
+    }, SENSOR_POLL_MS);
+    const tick = window.setInterval(() => setSensorNow(Date.now()), SENSOR_TICK_MS);
+    const onVisible = () => { if (document.visibilityState === "visible" && sensorStateRef.current !== "unavailable") void loadSensors(); };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => { window.clearInterval(poll); window.clearInterval(tick); document.removeEventListener("visibilitychange", onVisible); };
+  }, [loadSensors]);
+  /* keep the same object while nothing visible changed, so consumers do not re-render on every freshness tick */
+  useEffect(() => {
+    const next = sensorView(sensorRows, sensorNow);
+    setSensors(prev => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
+  }, [sensorRows, sensorNow]);
 
   const publish = useCallback(async (pos: GeolocationPosition) => {
     if (pending.current) return;
@@ -148,9 +208,25 @@ export function NavRuntimeProvider({ supabase, unitId, isAdmin, autoSim = false,
     return () => window.clearInterval(t);
   }, [simOn]);
 
-  const value = useMemo<Ctx>(() => ({ gps, gpsError, reload: () => void reload(), canMaster: isAdmin, tracking, trackState, lastSentAt, trackError, startMaster, stopMaster, sim, startSim, stopSim }),
-    [gps, gpsError, reload, isAdmin, tracking, trackState, lastSentAt, trackError, startMaster, stopMaster, sim, startSim, stopSim]);
+  const value = useMemo<Ctx>(() => ({ gps, gpsError, reload: () => void reload(), canMaster: isAdmin, tracking, trackState, lastSentAt, trackError, startMaster, stopMaster, sim, startSim, stopSim, sensors, sensorsState, reloadSensors: () => void loadSensors() }),
+    [gps, gpsError, reload, isAdmin, tracking, trackState, lastSentAt, trackError, startMaster, stopMaster, sim, startSim, stopSim, sensors, sensorsState, loadSensors]);
   return <NavCtx.Provider value={value}>{children}</NavCtx.Provider>;
+}
+
+const deg3 = (v: number) => String(((Math.round(v) % 360) + 360) % 360).padStart(3, "0") + "°";
+export const timeWibSec = (iso: string) => new Intl.DateTimeFormat("id-ID", { timeZone: "Asia/Jakarta", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false }).format(new Date(iso)) + " WIB";
+
+export type HaluanView = { kind: "demo" | "gyro" | "none"; label: string; value: string; note: string; at: string | null };
+/** Haluan for every telemetry surface: simulation → DEMO (unchanged); a fresh gyro reading (≤ 120 s) →
+    "Gyro"; otherwise "—". Never derived from COG. */
+export function haluanView(sim: Fix | null, sensors: SensorView): HaluanView {
+  if (sim) return { kind: "demo", label: "Haluan · gyro DEMO", value: sim.heading_demo != null ? deg3(sim.heading_demo) : "—", note: "Simulasi, bukan data kapal; haluan asli memerlukan gyro/AHRS.", at: null };
+  if (sensors.heading) return { kind: "gyro", label: "Haluan · Gyro", value: deg3(sensors.heading.value), note: "Gyro kapal · " + timeWibSec(sensors.heading.at), at: sensors.heading.at };
+  return { kind: "none", label: "Haluan", value: "—", note: "Memerlukan gyro/AHRS; COG bukan haluan.", at: null };
+}
+export function useHaluan(): HaluanView {
+  const { sim, sensors } = useNav();
+  return useMemo(() => haluanView(sim, sensors), [sim, sensors]);
 }
 
 /** Header indicator shown on every module while something is running. */

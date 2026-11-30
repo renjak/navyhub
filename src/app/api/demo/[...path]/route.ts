@@ -4,6 +4,7 @@ import {
   DEMO_UNIT_ID, DEMO_USER_ID, DEMO_ARCHIVE_BUCKET, DEMO_ARCHIVE_MAX_BYTES, DEMO_ARCHIVE_TTL_MS, DEMO_ARCHIVE_UPLOADS_PER_HOUR,
   DEMO_ARCHIVE_MAX_FILES, DEMO_ARCHIVE_MAX_TOTAL_BYTES, DEMO_ARCHIVE_LINK_TTL_S, DEMO_ARCHIVE_INLINE_EXT, DEMO_ARCHIVE_MSG,
   DEMO_ARCHIVE_MAGIC_LEN, demoArchiveCheckFile, demoArchiveCheckRow, demoArchiveExt, demoArchiveMimeFor, demoArchivePathOk,
+  DEMO_V215_TABLES, DEMO_V215_SPECS,
 } from "../../../demo/dataset";
 
 /* Proxy demo web bersama (KABUZEN) → proyek Supabase DEMO (bukan produksi).
@@ -24,7 +25,13 @@ import {
    - Menolak berjalan bila DEMO_SUPABASE_URL menunjuk ke produksi, dan memeriksa tabel penanda
      demo_meta sebelum meneruskan. Bila tidak dapat meneruskan: 503 + header x-alnav-demo: offline
      (klien lalu beralih ke mesin lokal di browser).
-   - vessel_gps_positions TIDAK pernah lewat sini (posisi nyata tetap dari /api/demo-position). */
+   - vessel_gps_positions TIDAK pernah lewat sini (posisi nyata tetap dari /api/demo-position).
+   - Versi 2.1.5 (daftar izin bersama DEMO_V215_SPECS di demo/dataset.ts): readiness_reports, night_orders, resupply_plans
+     (GET/HEAD/POST/PATCH/DELETE), resupply_plan_items (+ DELETE), liferafts (+ DELETE), night_order_acks (GET/HEAD/POST),
+     crew_notices dan tide_entries (GET/HEAD/POST/DELETE). Kolom pelaku dipaksa KABUZEN, kolom yang diisi trigger dibuang;
+     DELETE tetap wajib tepat satu id=eq.<uuid>, hanya ditambah filter eq yang dikirim UI (status / plan_id).
+     vessel_sensor_readings hanya GET/HEAD (selalu kosong di demo); fungsi ingest sensor/GPS tidak pernah dibuka.
+     Sebelum baca tabel 2.1.5, proxy memanggil demo_ensure_v215() paling sering sekali per 10 menit per instance. */
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -57,6 +64,8 @@ const PROD_PROJECT_REF = "unrczmuesfcelqeesrnp";
    (dan saat PATCH bila dikirim); optional = diisi DEMO_USER_ID hanya bila dikirim tidak kosong. */
 type TableSpec = {
   m: string; unit: boolean; upsert?: string[]; required?: string[]; optional?: string[]; strip?: string[]; stripPatch?: string[]; maxRows?: number;
+  /** Filter eq tambahan yang boleh menyertai DELETE id=eq.<uuid> (mis. status=eq.draft). */
+  deleteFilters?: string[];
   /** Extra row check after normalisation: returns an Indonesian refusal text, or null. `count` = rows in this request. */
   check?: (row: Record<string, unknown>, count: number) => string | null;
   /** Columns the proxy always sets on POST (after `check`). */
@@ -86,7 +95,14 @@ const TABLES: Record<string, TableSpec> = {
     check: row => demoArchiveCheckRow(row),
     force: () => ({ is_seed: false, expires_at: new Date(Date.now() + DEMO_ARCHIVE_TTL_MS).toISOString() }),
   },
+  /* Versi 2.1.5: alur dijaga trigger database demo (supabase/demo/v215.sql); KABUZEN = admin dapat mencoba setiap langkah. */
+  ...Object.fromEntries(DEMO_V215_TABLES.map(name => {
+    const v = DEMO_V215_SPECS[name];
+    return [name, { m: v.m, unit: true, required: v.required, optional: v.optional, strip: v.strip, maxRows: v.maxRows, deleteFilters: v.deleteFilters } satisfies TableSpec];
+  })),
 };
+/** Tabel 2.1.5 yang isinya dijaga demo_ensure_v215() (tabel sensor tidak: selalu kosong). */
+const V215_ENSURE = new Set<string>(DEMO_V215_TABLES.filter(n => n !== "vessel_sensor_readings"));
 /* ---------- row checks (function declarations: hoisted above TABLES) ---------- */
 const PHST_CATEGORIES = ["A. SITUASI", "B. TUGAS POKOK", "C. UMUM", "D. KHUSUS", "F. LAIN-LAIN", "PHST META"];
 /** Several rows in one request are only accepted in the PHST-import shape (page.tsx importPhstPlans). */
@@ -250,6 +266,29 @@ async function ensureToday(cfg: Cfg): Promise<void> {
   try { await ensureFlight; } finally { ensureFlight = null; }
 }
 
+/* ---------- Versi 2.1.5: demo_ensure_v215() paling sering sekali per 10 menit per instance ----------
+   Menjaga isi contoh harian (laporan kesiapan kemarin/hari ini, Perintah Malam hari ini, pasang surut hari ini/besok)
+   dan memangkas baris contoh > 30 hari. 404 (v215.sql belum dipasang) tidak diulang lebih sering dari 10 menit. */
+const ensured215 = { at: 0, day: "" };
+let ensure215Flight: Promise<void> | null = null;
+async function ensureV215(cfg: Cfg): Promise<void> {
+  const today = wibToday();
+  if (Date.now() - ensured215.at < (ensured215.day === today ? ENSURE_EVERY_MS : ENSURE_RETRY_MS)) return;
+  if (ensure215Flight) return ensure215Flight;
+  ensure215Flight = (async () => {
+    try {
+      const r = await fetch(`${cfg.base}/rest/v1/rpc/demo_ensure_v215`, {
+        method: "POST", headers: upstreamHeaders(cfg, "POST", { "content-type": "application/json" }), body: "{}",
+        cache: "no-store", redirect: "error", signal: AbortSignal.timeout(5_000),
+      });
+      if (r.ok || r.status === 404) ensured215.day = today; else console.error(`demo proxy: demo_ensure_v215 gagal (HTTP ${r.status}).`);
+      try { await r.body?.cancel(); } catch { /* abaikan */ }
+    } catch { console.error("demo proxy: demo_ensure_v215 tidak merespons."); }
+    finally { ensured215.at = Date.now(); }
+  })();
+  try { await ensure215Flight; } finally { ensure215Flight = null; }
+}
+
 /* ---------- batas laju per IP (best effort, per instance; disarankan juga aturan WAF Vercel) ---------- */
 const buckets = new Map<string, { n: number; reset: number }>();
 function clientKey(req: NextRequest): string {
@@ -294,6 +333,8 @@ const ORDER_RE = new RegExp(`^${ORDER_PART}(,${ORDER_PART}){0,7}$`);
 const COLUMNS_RE = /^"?[a-z0-9_]+"?(,"?[a-z0-9_]+"?){0,80}$/;
 const FILTER_RE = /^(not\.)?(eq|neq|gt|gte|lt|lte|is|in|like)\.([\s\S]*)$/;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** Nilai filter eq tambahan pada DELETE: kode status atau uuid. */
+const DELETE_VALUE_RE = /^([a-z_]{1,20}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
 const PREFER_OK = new Set(["return=representation", "return=minimal", "count=exact", "resolution=merge-duplicates", "missing=default"]);
 const ACCEPT_OK = new Set(["application/json", "application/vnd.pgrst.object+json", "application/vnd.pgrst.object+json;nulls=stripped", "application/vnd.pgrst.array+json;nulls=stripped"]);
 
@@ -303,7 +344,8 @@ function validateQuery(t: Target, method: string, sp: URLSearchParams): Query | 
   let hasId = false, columns = false, conflict: string | null = null;
   const isTable = t.kind === "table";
   for (const [k, v] of sp) {
-    if (method === "DELETE" && k !== "select" && k !== "id" && k !== "unit_id") return "Hapus data hanya dengan satu id.";
+    const delFilter = method === "DELETE" && t.kind === "table" && (t.spec.deleteFilters || []).includes(k);
+    if (method === "DELETE" && k !== "select" && k !== "id" && k !== "unit_id" && !delFilter) return "Hapus data hanya dengan satu id.";
     if (k === "select") { if (!SELECT_RE.test(v)) return "Kolom yang diminta tidak diizinkan di demo."; out.append(k, v); continue; }
     if (k === "order") { if (method === "POST" && isTable) return "Parameter order tidak berlaku untuk penyimpanan."; if (!ORDER_RE.test(v)) return "Urutan data tidak diizinkan di demo."; out.append(k, v); continue; }
     if (k === "limit") { const n = Number(v); if (!/^\d{1,4}$/.test(v) || n < 1 || n > 2000) return "Batas jumlah data harus 1–2000."; out.append(k, v); continue; }
@@ -323,6 +365,7 @@ function validateQuery(t: Target, method: string, sp: URLSearchParams): Query | 
     if (op === "in") { if (!/^\(.*\)$/.test(val) || val.split(",").length > 300) return `Filter "${k}" tidak diizinkan di demo.`; }
     if (op === "like" && val.length > 64) return `Filter "${k}" terlalu panjang.`;
     if (k === "id" && !f[1] && op === "eq" && UUID_RE.test(val)) hasId = true;
+    else if (delFilter) { if (f[1] || op !== "eq" || !DELETE_VALUE_RE.test(val)) return `Filter "${k}" tidak diizinkan untuk hapus data.`; }
     else if (method === "DELETE") return "Hapus data harus menyebut satu baris (id).";
     out.append(k, v);
   }
@@ -845,6 +888,7 @@ async function handle(req: NextRequest, path: string[] | undefined): Promise<Res
     return emulateFunction(cfg, t.name, parsed);
   }
   if (t.kind === "table" && t.name.startsWith("phst_")) await ensureToday(cfg);
+  if (t.kind === "table" && (method === "GET" || method === "HEAD") && V215_ENSURE.has(t.name)) await ensureV215(cfg);
 
   const headers: Record<string, string> = { accept: filterAccept(req.headers.get("accept")) };
   if (prefer.length) headers.prefer = prefer.join(",");

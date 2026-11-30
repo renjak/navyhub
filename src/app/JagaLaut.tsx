@@ -1,7 +1,9 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
-import { useNav } from "./NavRuntime";
+import { useNav, useHaluan } from "./NavRuntime";
+import { SensorReadout } from "./SensorReadout";
 import NavMapButton from "./NavMap";
+import TideTable from "./TideTable";
 import { friendlyError, latLonDm, nfId, timeId, todayWib } from "./displayId";
 
 /* Logbook · Jaga Laut. Tiga jaga, masing-masing dua kali sehari (WIB):
@@ -27,6 +29,7 @@ type Rot = { watch_code: Code; division: string; set_by: string; updated_at: str
 
 export default function JagaLaut({ replay, supabase, unitId, userId, role, viewer }: { replay?: React.ReactNode; supabase: any; unitId: string; userId: string; role: string; viewer: boolean }) {
   const { gps } = useNav();
+  const haluan = useHaluan();
   const [day, setDay] = useState(todayWib());
   const [rot, setRot] = useState<Record<string, Rot>>({}), [setter, setSetter] = useState("");
   const [draft, setDraft] = useState<Record<Code, string>>({ "PH-MH": "", "PT-DH": "", "SH-LM": "" });
@@ -102,13 +105,18 @@ export default function JagaLaut({ replay, supabase, unitId, userId, role, viewe
       <div className="dg-laut-tele">
         <div className="dg-well"><span>Kecepatan (SOG)</span><b>{gps?.speed_knots != null ? kn(gps.speed_knots) : "—"}</b></div>
         <div className="dg-well"><span>Arah gerak (COG)</span><b>{gps?.course_degrees != null ? nfId(Math.round(gps.course_degrees)) + "°" : "—"}</b></div>
-        <div className="dg-well"><span>Haluan</span><b>—</b><small>Butuh gyro; COG bukan haluan</small></div>
+        <div className="dg-well"><span>{haluan.label}</span><b>{haluan.value}</b><small>{haluan.note}</small></div>
       </div>
+      {/* 2.1.5: kedalaman & cuaca dari sensor onboard (≤ 10 menit), selain itu "—". */}
+      <SensorReadout showHeading={false} />
     </section>
 
     {replay && <details className="dg-glass dg-card dg-laut-replay">
       <summary><div><div className="dg-eyebrow">Model 3D</div><b className="dg-h">Putar ulang pelayaran &amp; latihan peran</b></div><span className="dg-note">Jejak GPS per tanggal. Latihan tidak disimpan.</span></summary>
       {replay}
     </details>}
+
+    {/* Pasang Surut & Arus (2.1.5): bagian lipat, dibaca saat dibuka */}
+    <TideTable supabase={supabase} unitId={unitId} userId={userId} role={role} viewer={viewer} />
   </div>;
 }

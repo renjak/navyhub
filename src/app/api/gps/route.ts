@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { timingSafeEqual } from "node:crypto";
-import { createClient } from "@supabase/supabase-js";
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { buildSensorBatch, sensorRpcArgs, type SensorIssue, type SensorSource } from "../../nmea";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -13,6 +14,48 @@ function sameSecret(a: string, b: string) {
   const left = Buffer.from(a);
   const right = Buffer.from(b);
   return left.length === right.length && timingSafeEqual(left, right);
+}
+
+/* Sensor onboard (Versi 2.1.5) — hanya jalur perangkat keras onboard (token), setelah posisi GPS diterima.
+   Body boleh memuat "sensors" {heading_true, depth_m, air_temp_c, humidity_pct, pressure_hpa, wind_speed_kn,
+   wind_dir_deg, reading_at?} dan/atau "nmea" [≤ 20 kalimat: $--HDT, $--DPT/$--DBT, $--MDA, $--MWV]; diurai oleh
+   src/app/nmea.ts lalu disimpan lewat public.ingest_vessel_sensor dengan token yang sama seperti ingest_vessel_gps.
+   Kegagalan sensor TIDAK pernah menggagalkan penulisan GPS: status, kunci dan nilai respons GPS tetap sama, dan
+   hanya bila sensor dikirim ada tambahan kunci opsional "sensors" pada respons sukses. Jalur posisi perangkat
+   Admin tidak pernah menulis sensor. Lihat docs/ALNAV-DMS-SENSOR-INGEST.md. */
+type SensorReport = {
+  ok: boolean;
+  stored: Array<{ source: SensorSource; reading_id: number | null }>;
+  failed: Array<{ source: SensorSource | null; error: string }>;
+  rejected: SensorIssue[];
+  ignored: SensorIssue[];
+};
+
+async function ingestSensors(rpcClient: SupabaseClient, token: string, body: Record<string, unknown>): Promise<SensorReport | null> {
+  try {
+    const batch = buildSensorBatch(body);
+    if (!batch.requested) return null;
+    const report: SensorReport = { ok: false, stored: [], failed: [], rejected: batch.rejected, ignored: batch.ignored };
+    type Outcome = { source: SensorSource; reading_id: number | null } | { source: SensorSource; error: string };
+    const results = await Promise.all(batch.readings.map(async (reading): Promise<Outcome> => {
+      try {
+        const { data, error } = await rpcClient.rpc("ingest_vessel_sensor", { p_token: token, ...sensorRpcArgs(reading, batch.readingAt) });
+        if (error) return { source: reading.source, error: error.message || "Data sensor gagal disimpan." };
+        const id = data && typeof data === "object" && "reading_id" in data ? Number((data as { reading_id: unknown }).reading_id) : NaN;
+        return { source: reading.source, reading_id: Number.isFinite(id) ? id : null };
+      } catch {
+        return { source: reading.source, error: "Data sensor gagal disimpan." };
+      }
+    }));
+    for (const r of results) {
+      if ("error" in r) report.failed.push({ source: r.source, error: r.error });
+      else report.stored.push({ source: r.source, reading_id: r.reading_id });
+    }
+    report.ok = report.stored.length > 0 && report.failed.length === 0 && report.rejected.length === 0;
+    return report;
+  } catch {
+    return { ok: false, stored: [], failed: [{ source: null, error: "Data sensor gagal diproses." }], rejected: [], ignored: [] };
+  }
 }
 
 export async function POST(request: NextRequest) {
@@ -97,5 +140,8 @@ export async function POST(request: NextRequest) {
   });
 
   if (error) return NextResponse.json({ error: error.message }, { status: error.code === "42501" ? 403 : 400 });
-  return NextResponse.json({ ok: true, result: data, received_at: new Date().toISOString() });
+  const receivedAt = new Date().toISOString();
+  const sensors = await ingestSensors(rpcClient, ingestToken, body);
+  if (!sensors) return NextResponse.json({ ok: true, result: data, received_at: receivedAt });
+  return NextResponse.json({ ok: true, result: data, received_at: receivedAt, sensors });
 }
