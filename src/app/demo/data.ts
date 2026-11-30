@@ -24,7 +24,11 @@
    Versi 2.1.7: Papan Komando (command_board: OPERASI/BINPANG + Perintah Khusus Komandan) — GET/HEAD dan PATCH saja
    (aturan bersama DEMO_V217_SPECS di dataset.ts, sama dengan proxy): PATCH hanya operation_mode/operation_name/
    special_order, boleh dengan id=eq.<uuid> atau hanya unit (satu baris per unit), tanpa POST/DELETE; trigger
-   guard_command_board ditiru di sini (pesan dan kode galat sama dengan migrasi produksi dan supabase/demo/v217.sql). */
+   guard_command_board ditiru di sini (pesan dan kode galat sama dengan migrasi produksi dan supabase/demo/v217.sql).
+   Versi 2.1.8: RPC admin_update_account_identity (ubah nama akun dan pangkat; pengguna web aktif = KABUZEN, admin)
+   ditiru di sini dengan bentuk argumen, urutan pemeriksaan, normalisasi, SQLSTATE dan pesan yang sama dengan proxy,
+   supabase/demo/v218.sql dan migrasi produksi (aturan bersama di dataset.ts). Hanya full_name, rank_title dan
+   updated_at yang berubah. */
 import {
   buildDemoDataset, demoTemplates, DEMO_UNIT_ID, DEMO_USER_ID, type DemoRow,
   DEMO_ARCHIVE_BUCKET, DEMO_ARCHIVE_SEED, DEMO_ARCHIVE_TTL_MS, DEMO_ARCHIVE_UPLOADS_PER_HOUR, DEMO_ARCHIVE_MAX_FILES,
@@ -32,6 +36,7 @@ import {
   DEMO_ARCHIVE_STATIC_RE, demoArchiveCheckFile, demoArchiveCheckRow, demoArchiveMimeFor, demoArchivePathOk,
   buildDemoV215Dataset, demoReadinessSnapshot, DEMO_V215_TABLES, DEMO_V215_SPECS, DEMO_V215_MSG, type DemoV215Table,
   buildDemoV217Dataset, DEMO_V217_TABLES, DEMO_V217_SPECS, DEMO_COMMAND_BOARD_MSG, demoPatchColumnMsg,
+  DEMO_ACCOUNT_IDENTITY_RPC, DEMO_ACCOUNT_IDENTITY_MSG, demoAccountIdentityArgsError, demoAccountIdentityValues,
 } from "./dataset";
 import { DEPARTMENT_DIVISIONS, divisionsFor } from "../orgDivisions";
 
@@ -1140,6 +1145,18 @@ function rpcAdminUpdate(a: Row) {
   beforeUpdate("profiles", target, next);
   Object.assign(target, next);
 }
+/** Versi 2.1.8: sama dengan public.admin_update_account_identity (pelaku = KABUZEN; bentuk argumen sudah diperiksa). */
+function rpcAccountIdentity(a: Row) {
+  const M = DEMO_ACCOUNT_IDENTITY_MSG;
+  const me = rowsOf("profiles").find(p => p.id === DEMO_USER_ID);
+  if (!me || !me.is_active || roleOf(me) !== "admin" || !me.unit_id) throw new PgErr("42501", M.role);
+  const id = typeof a.p_profile_id === "string" ? a.p_profile_id.toLowerCase() : null;
+  const target = id === null ? undefined : rowsOf("profiles").find(p => String(p.id).toLowerCase() === id);
+  if (!target || target.unit_id !== me.unit_id) throw new PgErr("P0002", M.notFound);
+  const v = demoAccountIdentityValues(a.p_full_name, a.p_rank_title);
+  if (!v.ok) throw new PgErr(v.code, v.message);
+  Object.assign(target, { full_name: v.full_name, rank_title: v.rank_title, updated_at: iso(Date.now()) });
+}
 function personnelDirectory(): Row[] {
   return rowsOf("personnel").filter(p => p.unit_id === UNIT).map(p => ({
     id: p.id, unit_id: p.unit_id, roster_period: p.roster_period, sequence_no: p.sequence_no, full_name: p.full_name, rank_title: p.rank_title,
@@ -1238,6 +1255,14 @@ async function handleLocal(url: URL, method: string, headers: Headers, bodyText:
       if (method !== "POST") return errRes(new PgErr("ALNAV405", "Metode tidak tersedia di demo."));
       if (name === "report_maintenance_fault") return jsonRes(tx(() => rpcReportFault(args)));
       if (name === "admin_update_account") { tx(() => rpcAdminUpdate(args)); return new Response(null, { status: 204 }); }
+      if (name === DEMO_ACCOUNT_IDENTITY_RPC) {
+        /* bentuk argumen seperti proxy (400, tidak sampai ke "database"), lalu aturan fungsi database */
+        if (body !== null && (typeof body !== "object" || Array.isArray(body))) return errRes(new PgErr("ALNAV400", "Argumen fungsi harus berupa objek."));
+        const bad = demoAccountIdentityArgsError(body ?? {});
+        if (bad) return jsonRes({ code: bad.code, details: null, hint: null, message: bad.message }, 400);
+        tx(() => rpcAccountIdentity(args));
+        return new Response(null, { status: 204 });
+      }
       return errRes(new PgErr("PGRST202", "Fungsi tidak tersedia di demo."));
     }
 

@@ -5,6 +5,7 @@ import {
   DEMO_ARCHIVE_MAX_FILES, DEMO_ARCHIVE_MAX_TOTAL_BYTES, DEMO_ARCHIVE_LINK_TTL_S, DEMO_ARCHIVE_INLINE_EXT, DEMO_ARCHIVE_MSG,
   DEMO_ARCHIVE_MAGIC_LEN, demoArchiveCheckFile, demoArchiveCheckRow, demoArchiveExt, demoArchiveMimeFor, demoArchivePathOk,
   DEMO_V215_TABLES, DEMO_V215_SPECS, DEMO_V217_TABLES, DEMO_V217_SPECS, demoPatchColumnMsg,
+  DEMO_ACCOUNT_IDENTITY_RPC, DEMO_ACCOUNT_IDENTITY_ARGS, demoAccountIdentityArgsError,
 } from "../../../demo/dataset";
 
 /* Proxy demo web bersama (KABUZEN) → proyek Supabase DEMO (bukan produksi).
@@ -45,7 +46,13 @@ import {
      operation_mode, operation_name, special_order (kolom yang diisi trigger dibuang, kolom lain 400); unit selalu
      dipaksa ke unit demo; PATCH boleh dengan id=eq.<uuid> atau hanya filter unit (tabel berisi satu baris per unit).
      Validasi dan pelaku (KABUZEN) diputuskan trigger guard_command_board di database demo (supabase/demo/v217.sql).
-     Sebelum baca, proxy memanggil demo_ensure_v215() (batas sama) yang juga memastikan baris papan unit demo ada. */
+     Sebelum baca, proxy memanggil demo_ensure_v215() (batas sama) yang juga memastikan baris papan unit demo ada.
+   - Versi 2.1.8: RPC admin_update_account_identity (ubah nama akun dan pangkat; pemilik: "di web oleh user yang aktif
+     pakai web nya" = KABUZEN, admin di data demo). Hanya POST, tepat tiga argumen (p_profile_id uuid|null, p_full_name
+     teks|null, p_rank_title teks|null; bentuk lain 400 tanpa diteruskan, demoAccountIdentityArgsError di dataset.ts).
+     Pemanggil, unit, normalisasi dan validasi diputuskan fungsi database demo (supabase/demo/v218.sql) dengan pesan
+     yang sama dengan migrasi produksi; galatnya diteruskan apa adanya. Bila fungsi belum ada di database demo,
+     PostgREST menjawab PGRST202 dan UI menampilkan "Ubah nama dan pangkat belum aktif di database ini." */
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -163,7 +170,11 @@ function checkWatchReport(row: Record<string, unknown>): string | null {
   }
   return null;
 }
-type RpcSpec = { m: string; write: boolean; args: string[]; required: string[] };
+type RpcSpec = {
+  m: string; write: boolean; args: string[]; required: string[];
+  /** Versi 2.1.8: pemeriksaan bentuk argumen tambahan (setelah daftar argumen); { code, message } → 400, tidak diteruskan. */
+  check?: (args: Record<string, unknown>) => { code: string; message: string } | null;
+};
 const RPCS: Record<string, RpcSpec> = {
   personnel_directory: { m: "GHP", write: false, args: [], required: [] },
   admin_update_account: {
@@ -175,6 +186,11 @@ const RPCS: Record<string, RpcSpec> = {
     m: "P", write: true,
     args: ["p_issue", "p_priority", "p_asset_id", "p_part_code", "p_part_name", "p_category", "p_location", "p_report_date"],
     required: ["p_issue"],
+  },
+  /* Versi 2.1.8: ubah nama akun dan pangkat (aturan bersama di dataset.ts; fungsi database demo: supabase/demo/v218.sql). */
+  [DEMO_ACCOUNT_IDENTITY_RPC]: {
+    m: "P", write: true, args: [...DEMO_ACCOUNT_IDENTITY_ARGS], required: [...DEMO_ACCOUNT_IDENTITY_ARGS],
+    check: args => demoAccountIdentityArgsError(args),
   },
 };
 const FUNCTIONS = ["admin-invite-user", "admin-manage-user"] as const;
@@ -905,6 +921,7 @@ async function handle(req: NextRequest, path: string[] | undefined): Promise<Res
       if (!isRow(args)) return fail(400, "Argumen fungsi harus berupa objek.");
       const keys = Object.keys(args);
       if (keys.some(k => !t.spec.args.includes(k)) || t.spec.required.some(k => !(k in args))) return fail(400, "Argumen fungsi tidak sesuai.", "PGRST202");
+      if (t.spec.check) { const e = t.spec.check(args); if (e) return fail(400, e.message, e.code); }
       if (t.spec.write && !take("n:" + ip, 1, rowLimit(), ROW_WINDOW_MS)) return fail(429, ROWS_REFUSED);
       payload = JSON.stringify(args);
     }

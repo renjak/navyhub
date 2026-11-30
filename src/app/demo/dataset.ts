@@ -872,3 +872,64 @@ export function buildDemoV217Dataset(nowMs: number, base: Record<string, DemoRow
     }],
   };
 }
+
+/* =====================================================================================
+   Versi 2.1.8 (demo): ubah nama akun dan pangkat — RPC public.admin_update_account_identity(p_profile_id, p_full_name,
+   p_rank_title). Pemilik (30 Nov 2026): "Di web maupun di aplikasi, nama akun dan pangkat dapat di edit oleh admin, kalau
+   di web oleh user yang aktif pakai web nya". Di web demo pengguna aktif = KABUZEN (admin di data demo), jadi RPC yang
+   sama berlaku lewat proxy /api/demo (database demo: supabase/demo/v218.sql) dan mesin offline (?demo=local); data demo
+   bersama seperti ubahan demo lain. Aturan, urutan pemeriksaan, SQLSTATE dan pesan sama dengan migrasi produksi
+   supabase/migrations/20261130160000_v218_account_identity.sql:
+     42501 bukan Admin aktif (dengan unit) → P0002 akun bukan di unit yang sama → 22023 nama (2–120 karakter setelah
+     dirapikan) → 22023 pangkat (≤ 60; kosong → null). Hanya full_name, rank_title, updated_at yang berubah.
+   Proxy dan mesin offline juga memeriksa BENTUK argumen (demoAccountIdentityArgsError) sebelum aturan di atas.
+   ===================================================================================== */
+export const DEMO_ACCOUNT_IDENTITY_RPC = "admin_update_account_identity";
+export const DEMO_ACCOUNT_IDENTITY_ARGS = ["p_profile_id", "p_full_name", "p_rank_title"] as const;
+/** Pesan fungsi database (sama persis di migrasi produksi, supabase/demo/v218.sql dan mesin offline). */
+export const DEMO_ACCOUNT_IDENTITY_MSG = {
+  role: "Hanya Admin aktif yang dapat mengubah nama dan pangkat akun.",
+  notFound: "Akun tidak ditemukan di satuan ini.",
+  name: "Nama akun wajib diisi (2–120 karakter).",
+  rank: "Pangkat maksimal 60 karakter.",
+} as const;
+/** Pesan bentuk argumen (proxy dan mesin offline; tidak pernah sampai ke database). */
+export const DEMO_ACCOUNT_IDENTITY_ARGS_MSG = {
+  keys: "Argumen fungsi tidak sesuai.",
+  shape: "Argumen ubah nama dan pangkat tidak valid.",
+} as const;
+/** \s pada regexp PostgreSQL di database ALNAV (UTF8, en_US.UTF-8; diperiksa di produksi 30 Nov 2026): spasi, tab, LF,
+    VT, FF, CR, U+0085, U+00A0, U+1680, U+2000–U+200A, U+2028, U+2029, U+202F, U+205F, U+3000 — BUKAN U+FEFF. */
+const PG_SPACE_RUN = /[\t\n\v\f\r \u0085   -     　]+/g;
+/** btrim(regexp_replace(coalesce(v, ''), '\s+', ' ', 'g')) — rangkaian spasi menjadi satu, spasi tepi dibuang. */
+export function demoNormalizeIdentityText(v: string | null | undefined): string {
+  return String(v ?? "").replace(PG_SPACE_RUN, " ").replace(/^ +| +$/g, "");
+}
+/** char_length PostgreSQL (titik kode, bukan unit UTF-16). */
+const cpLength = (s: string) => Array.from(s).length;
+const IDENTITY_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Bentuk argumen: objek dengan TEPAT tiga argumen (kunci lain/kurang → PGRST202 seperti PostgREST);
+    p_profile_id = uuid (teks) atau null; p_full_name dan p_rank_title = teks atau null (angka/boolean/objek ditolak).
+    Mengembalikan null bila sesuai, atau { code, message } untuk HTTP 400. */
+export function demoAccountIdentityArgsError(args: unknown): { code: string; message: string } | null {
+  if (!args || typeof args !== "object" || Array.isArray(args)) return { code: "PGRST202", message: DEMO_ACCOUNT_IDENTITY_ARGS_MSG.keys };
+  const a = args as Record<string, unknown>, keys = Object.keys(a);
+  const names: readonly string[] = DEMO_ACCOUNT_IDENTITY_ARGS;
+  if (keys.length !== names.length || keys.some(k => !names.includes(k))) return { code: "PGRST202", message: DEMO_ACCOUNT_IDENTITY_ARGS_MSG.keys };
+  const id = a.p_profile_id;
+  if (id !== null && !(typeof id === "string" && IDENTITY_UUID_RE.test(id))) return { code: "22023", message: DEMO_ACCOUNT_IDENTITY_ARGS_MSG.shape };
+  if (![a.p_full_name, a.p_rank_title].every(v => v === null || typeof v === "string")) return { code: "22023", message: DEMO_ACCOUNT_IDENTITY_ARGS_MSG.shape };
+  return null;
+}
+
+/** Normalisasi + validasi isi seperti fungsi database (setelah pemeriksaan pemanggil dan akun tujuan). */
+export function demoAccountIdentityValues(fullName: string | null | undefined, rankTitle: string | null | undefined):
+  { ok: true; full_name: string; rank_title: string | null } | { ok: false; code: "22023"; message: string } {
+  const full_name = demoNormalizeIdentityText(fullName);
+  const rank_title = demoNormalizeIdentityText(rankTitle) || null;
+  const n = cpLength(full_name);
+  if (n < 2 || n > 120) return { ok: false, code: "22023", message: DEMO_ACCOUNT_IDENTITY_MSG.name };
+  if (rank_title !== null && cpLength(rank_title) > 60) return { ok: false, code: "22023", message: DEMO_ACCOUNT_IDENTITY_MSG.rank };
+  return { ok: true, full_name, rank_title };
+}

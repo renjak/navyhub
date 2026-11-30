@@ -23,7 +23,13 @@ BEGIN;
 -- operator, viewer, inactive Admin, Admin without unit, Admin of another unit, cross-unit target, missing/null target,
 -- anon, no JWT subject, service_role without a person; check order; direct UPDATE still refused), P privilege columns
 -- and real profiles untouched, Z documented rollback statement (inside a subtransaction) restores every fingerprint.
--- Verification: see the header of the migration and the report of the agent that ran it (count in the result row).
+-- 73 cases. Verification:
+--   30 Nov 2026, production project unrczmuesfcelqeesrnp (BEFORE the migration is applied), as ONE execute_sql batch
+--     of this file without whole-line comments: 73/73 passed, everything rolled back. Follow-up query: function absent,
+--     no fixture auth.users/profiles/units, no audit_logs row with action 'admin_update_account_identity', audit_logs
+--     (353), profiles (3) and units (1) counts unchanged.
+-- After the migration has been applied the S-00 precondition (function absent) and the inline migration no longer fit;
+-- re-run only the F/A/U/V/D/P cases against the applied function (wrap in BEGIN ... ROLLBACK the same way).
 set local lock_timeout = '5s';
 set local statement_timeout = '120s';
 
