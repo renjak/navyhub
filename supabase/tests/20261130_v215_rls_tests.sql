@@ -18,16 +18,24 @@ BEGIN;
 -- ROLLBACK cannot undo.
 -- Token shorthand in the test SQL (expanded by pg_temp.q before running): {A}/{B} = unit ids,
 -- {a01}..{a12}/{b01}/{b02} = account ids, {x:NNNN} = fixture row ids.
--- 373 cases: S structure/grants/additive-only fingerprints, R readiness chain (draft -> diajukan ->
--- diketahui, snapshot under the submitter's RLS, lock), N night orders + acknowledgements, C crew notices,
--- P resupply plans + lines (Class V protection, approve lock, inventory delete still works), L liferafts,
--- T tide entries, V sensor ingest (token valid/invalid, ranges, no client writes), X cross-cutting, INFO.
--- Production verification (30 Nov 2026, project unrczmuesfcelqeesrnp, everything rolled back): the same
--- statements were run in three self-contained BEGIN..ROLLBACK parts because one MCP call cannot carry the
--- whole script: A = migration 1 + R/N (149/149), B = all migrations + S/C (46/46), C = migrations 2-3 +
--- P/L/T/V (180/180); every per-function source hash and the structural hash matched the local run of the
--- same statements, and a follow-up query confirmed nothing persisted. Aggregate hashes sort with
--- COLLATE "C" so they do not depend on the database collation.
+-- 487 cases: S structure/grants/additive-only fingerprints, R readiness chain (draft -> diajukan ->
+-- diketahui, snapshot under the submitter's RLS, lock; DELTA 30 Nov 2026: fixed divisions per department
+-- with case folding and the readiness_reports_division_check constraint [R-V*, S-09], and "Tarik kembali"
+-- withdraw diajukan -> draft by admin / the report department's head only, content change refused, snapshot
+-- recomputed on resubmit, audit row [R-W*]), N night orders + acknowledgements, C crew notices, P resupply
+-- plans + lines (Class V protection, approve lock, inventory delete still works; DELTA: withdraw diajukan ->
+-- draf by the plan managers only, lines editable again [P-W*]), L liferafts, T tide entries, V sensor ingest
+-- (token valid/invalid, ranges, no client writes), X cross-cutting, INFO.
+-- Production verification (project unrczmuesfcelqeesrnp, everything rolled back), the same statements in
+-- self-contained BEGIN..ROLLBACK parts because one MCP call cannot carry the whole script:
+--   30 Nov 2026 (before the delta): A = migration 1 + R/N (149/149), B = all migrations + S/C (46/46),
+--     C = migrations 2-3 + P/L/T/V (180/180).
+--   30 Nov 2026 (after the delta, only the changed objects): D1 = readiness section of migration 1 +
+--     fixtures + R + S-08/S-09 (159/159), D2 = resupply section of migration 2 + fixtures + P (131/131).
+--     Night orders, crew notices, liferafts, tide entries and sensor ingest are unchanged by the delta.
+-- Every per-function source hash matched the local run of the same statements, and a follow-up query
+-- confirmed nothing persisted. Aggregate hashes sort with COLLATE "C" so they do not depend on the
+-- database collation.
 set local lock_timeout = '5s';
 set local statement_timeout = '180s';
 
