@@ -1,15 +1,26 @@
-import { createHash } from "node:crypto";
+import { createHash, createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import type { NextRequest } from "next/server";
-import { DEMO_UNIT_ID, DEMO_USER_ID } from "../../../demo/dataset";
+import {
+  DEMO_UNIT_ID, DEMO_USER_ID, DEMO_ARCHIVE_BUCKET, DEMO_ARCHIVE_MAX_BYTES, DEMO_ARCHIVE_TTL_MS, DEMO_ARCHIVE_UPLOADS_PER_HOUR,
+  DEMO_ARCHIVE_MAX_FILES, DEMO_ARCHIVE_MAX_TOTAL_BYTES, DEMO_ARCHIVE_LINK_TTL_S, DEMO_ARCHIVE_INLINE_EXT, DEMO_ARCHIVE_MSG,
+  DEMO_ARCHIVE_MAGIC_LEN, demoArchiveCheckFile, demoArchiveCheckRow, demoArchiveExt, demoArchiveMimeFor, demoArchivePathOk,
+} from "../../../demo/dataset";
 
 /* Proxy demo web bersama (KABUZEN) → proyek Supabase DEMO (bukan produksi).
-   - Browser (demo/data.ts) mengirim /rest/v1/* dan /functions/v1/* ke /api/demo/<path yang sama>.
+   - Browser (demo/data.ts) mengirim /rest/v1/*, /functions/v1/* dan /storage/v1/* ke /api/demo/<path yang sama>.
    - Kunci service demo hanya dibaca di server dari DEMO_SUPABASE_SERVICE_ROLE_KEY; header
      apikey/Authorization dari browser tidak pernah diteruskan (identitas klien diabaikan;
      setiap pengunjung adalah akun demo KABUZEN).
-   - Hanya tabel/RPC dalam daftar izin; PATCH wajib id=eq.<uuid>; DELETE ditolak; body ≤ 64 KB;
+   - Hanya tabel/RPC dalam daftar izin; PATCH wajib id=eq.<uuid>; DELETE hanya archive_documents
+     dengan id=eq.<uuid> (dokumen contoh ditolak); body ≤ 64 KB (unggahan arsip ≤ 4 MB);
      batas laju per IP; penulisan hanya dari halaman yang sama (same-origin) dan dapat dimatikan
      dengan DEMO_WRITES_ENABLED=false.
+   - Storage: HANYA bucket arsip-kapal (Pusat Arsip): unggah (POST /storage/v1/object/arsip-kapal/<path>),
+     hapus (DELETE /storage/v1/object/arsip-kapal {prefixes}) dan tautan bertanda
+     (POST /storage/v1/object/sign/arsip-kapal/<path>) → /api/demo/file/<token> (HMAC, 60 detik, same-origin,
+     header aman). Unggahan: ≤ 4 MB, PDF/Word/Excel/JPG/PNG (MIME + ekstensi + magic bytes), path
+     '<unit demo>/<uuid>/<nama>', 20 unggahan per IP per jam, maks. 300 file pengunjung; terhapus otomatis
+     setelah 24 jam (pembersihan oportunistik paling sering sekali per 10 menit per instance).
    - Menolak berjalan bila DEMO_SUPABASE_URL menunjuk ke produksi, dan memeriksa tabel penanda
      demo_meta sebelum meneruskan. Bila tidak dapat meneruskan: 503 + header x-alnav-demo: offline
      (klien lalu beralih ke mesin lokal di browser).
@@ -17,9 +28,15 @@ import { DEMO_UNIT_ID, DEMO_USER_ID } from "../../../demo/dataset";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-export const maxDuration = 15;
+export const maxDuration = 30;
 
 const MAX_BODY = 64 * 1024;
+/** Unggahan arsip: file ≤ 4 MB + ruang untuk pembungkus multipart. */
+const MAX_UPLOAD_BODY = DEMO_ARCHIVE_MAX_BYTES + 64 * 1024;
+const STORAGE_TIMEOUT_MS = 12_000;
+const CLEANUP_EVERY_MS = 10 * 60_000;
+const ARCHIVE_TABLE = "archive_documents";
+const FILE_ROUTE = "/api/demo/file/";
 const MAX_STRING = 10_000;
 const UPSTREAM_TIMEOUT_MS = 8_000;
 const SENTINEL_OK_TTL_MS = 10 * 60_000;
@@ -36,12 +53,14 @@ const MAX_CHECK_ITEMS = 60;
 const PROD_PROJECT_REF = "unrczmuesfcelqeesrnp";
 
 /* ---------- daftar izin ---------- */
-/* m: G=GET H=HEAD P=POST U=PATCH. required = kolom pelaku yang selalu diisi DEMO_USER_ID saat POST
+/* m: G=GET H=HEAD P=POST U=PATCH D=DELETE. required = kolom pelaku yang selalu diisi DEMO_USER_ID saat POST
    (dan saat PATCH bila dikirim); optional = diisi DEMO_USER_ID hanya bila dikirim tidak kosong. */
 type TableSpec = {
   m: string; unit: boolean; upsert?: string[]; required?: string[]; optional?: string[]; strip?: string[]; stripPatch?: string[]; maxRows?: number;
   /** Extra row check after normalisation: returns an Indonesian refusal text, or null. `count` = rows in this request. */
   check?: (row: Record<string, unknown>, count: number) => string | null;
+  /** Columns the proxy always sets on POST (after `check`). */
+  force?: () => Record<string, unknown>;
 };
 const TABLES: Record<string, TableSpec> = {
   profiles: { m: "GH", unit: true },
@@ -61,6 +80,12 @@ const TABLES: Record<string, TableSpec> = {
   checklist_responses: { m: "GH", unit: false },
   checklist_items: { m: "GH", unit: false },
   checklists: { m: "GH", unit: true },
+  /* Pusat Arsip: unggahan pengunjung selalu is_seed = false dan kedaluwarsa 24 jam (database demo juga memaksanya). */
+  archive_documents: {
+    m: "GHPD", unit: true, required: ["uploaded_by"], strip: ["is_seed", "expires_at", "uploaded_by_name", "created_at"],
+    check: row => demoArchiveCheckRow(row),
+    force: () => ({ is_seed: false, expires_at: new Date(Date.now() + DEMO_ARCHIVE_TTL_MS).toISOString() }),
+  },
 };
 /* ---------- row checks (function declarations: hoisted above TABLES) ---------- */
 const PHST_CATEGORIES = ["A. SITUASI", "B. TUGAS POKOK", "C. UMUM", "D. KHUSUS", "F. LAIN-LAIN", "PHST META"];
@@ -120,9 +145,11 @@ type Target =
   | { kind: "health" }
   | { kind: "table"; name: string; spec: TableSpec }
   | { kind: "rpc"; name: string; spec: RpcSpec }
-  | { kind: "fn"; name: FnName };
+  | { kind: "fn"; name: FnName }
+  | { kind: "storage"; op: "object" | "remove" | "sign"; path: string }
+  | { kind: "file"; token: string };
 
-const LETTER: Record<string, string> = { GET: "G", HEAD: "H", POST: "P", PATCH: "U" };
+const LETTER: Record<string, string> = { GET: "G", HEAD: "H", POST: "P", PATCH: "U", DELETE: "D" };
 /** Hanya kunci milik daftar itu sendiri (bukan "__proto__", "constructor", "toString", … dari Object.prototype). */
 const own = <T,>(map: Record<string, T>, key: string): T | undefined => (Object.prototype.hasOwnProperty.call(map, key) ? map[key] : undefined);
 
@@ -136,7 +163,12 @@ function reply(status: number, body: Json | undefined, extra: Record<string, str
 const fail = (status: number, message: string, code = `ALNAV${status}`, extra: Record<string, string> = {}) =>
   reply(status, { code, message, details: null, hint: null }, extra);
 const offline = () => fail(503, "Demo bersama sedang tidak tersedia.", "ALNAV503", { "x-alnav-demo": "offline" });
-const ALLOW = "GET, HEAD, POST, PATCH";
+const ALLOW = "GET, HEAD, POST, PATCH, DELETE";
+/** Galat bergaya Storage API ({statusCode, error, message}; storage-js membaca message). */
+const sfail = (status: number, message: string, error = "Error", extra: Record<string, string> = {}) =>
+  reply(status, { statusCode: String(status), error, message }, extra);
+/** Bucket/tabel arsip belum dibuat di database demo: pesan yang dikenali UI sebagai "belum aktif". */
+const archiveInactive = () => sfail(404, "Bucket not found", "Bucket not found");
 
 /* ---------- konfigurasi & pengaman produksi ---------- */
 type Cfg = { base: string; key: string; jwt: boolean };
@@ -271,6 +303,7 @@ function validateQuery(t: Target, method: string, sp: URLSearchParams): Query | 
   let hasId = false, columns = false, conflict: string | null = null;
   const isTable = t.kind === "table";
   for (const [k, v] of sp) {
+    if (method === "DELETE" && k !== "select" && k !== "id" && k !== "unit_id") return "Hapus data hanya dengan satu id.";
     if (k === "select") { if (!SELECT_RE.test(v)) return "Kolom yang diminta tidak diizinkan di demo."; out.append(k, v); continue; }
     if (k === "order") { if (method === "POST" && isTable) return "Parameter order tidak berlaku untuk penyimpanan."; if (!ORDER_RE.test(v)) return "Urutan data tidak diizinkan di demo."; out.append(k, v); continue; }
     if (k === "limit") { const n = Number(v); if (!/^\d{1,4}$/.test(v) || n < 1 || n > 2000) return "Batas jumlah data harus 1–2000."; out.append(k, v); continue; }
@@ -290,10 +323,12 @@ function validateQuery(t: Target, method: string, sp: URLSearchParams): Query | 
     if (op === "in") { if (!/^\(.*\)$/.test(val) || val.split(",").length > 300) return `Filter "${k}" tidak diizinkan di demo.`; }
     if (op === "like" && val.length > 64) return `Filter "${k}" terlalu panjang.`;
     if (k === "id" && !f[1] && op === "eq" && UUID_RE.test(val)) hasId = true;
+    else if (method === "DELETE") return "Hapus data harus menyebut satu baris (id).";
     out.append(k, v);
   }
   if (t.kind === "table" && t.spec.unit && method !== "POST") out.append("unit_id", `eq.${DEMO_UNIT_ID}`);
   if (method === "PATCH" && !hasId) return "Perubahan data harus menyebut satu baris (id).";
+  if (method === "DELETE" && (!hasId || out.getAll("id").length !== 1)) return "Hapus data harus menyebut satu baris (id).";
   return { params: out, columns, conflict };
 }
 function filterPrefer(raw: string | null): string[] {
@@ -398,9 +433,317 @@ async function emulateFunction(cfg: Cfg, name: FnName, body: unknown): Promise<R
   return reply(200, { success: false, error: msg || (name === "admin-invite-user" ? "Akun demo gagal dibuat." : "Akun demo gagal diubah.") });
 }
 
+/* =====================================================================================
+   Pusat Arsip: emulasi Storage (bucket arsip-kapal saja) + file bertanda same-origin
+   ===================================================================================== */
+function storageHeaders(cfg: Cfg, extra: Record<string, string> = {}): Record<string, string> {
+  const h: Record<string, string> = { apikey: cfg.key, ...extra };
+  if (cfg.jwt) h.authorization = `Bearer ${cfg.key}`;
+  return h;
+}
+const objectUrl = (cfg: Cfg, route: string, path: string) =>
+  `${cfg.base}/storage/v1/${route}/${DEMO_ARCHIVE_BUCKET}/${path.split("/").map(encodeURIComponent).join("/")}`;
+/** Salinan Buffer sebagai Uint8Array<ArrayBuffer> (tipe body fetch/Response). */
+const toBody = (b: Buffer): Uint8Array<ArrayBuffer> => { const u = new Uint8Array(b.byteLength); u.set(b); return u; };
+const inList = (values: string[]) => `in.(${values.map(v => `"${v}"`).join(",")})`;
+const SLOW = "Server demo tidak merespons. Coba lagi sebentar lagi.";
+
+/** Baca baris archive_documents unit demo (service role). null = server demo tidak merespons. */
+async function archiveRows(cfg: Cfg, params: URLSearchParams): Promise<{ status: number; rows: Record<string, unknown>[] } | null> {
+  params.set("unit_id", `eq.${DEMO_UNIT_ID}`);
+  try {
+    const r = await fetch(`${cfg.base}/rest/v1/${ARCHIVE_TABLE}?${params}`, {
+      headers: upstreamHeaders(cfg, "GET"), cache: "no-store", redirect: "error", signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
+    });
+    let j: unknown = null;
+    try { j = await r.json(); } catch { j = null; }
+    return { status: r.status, rows: r.ok && Array.isArray(j) ? j.filter(isRow) : [] };
+  } catch { return null; }
+}
+/** Hapus objek bucket arsip-kapal (service role). */
+async function removeObjects(cfg: Cfg, paths: string[]): Promise<{ ok: boolean; removed: Record<string, unknown>[] }> {
+  if (!paths.length) return { ok: true, removed: [] };
+  try {
+    const r = await fetch(`${cfg.base}/storage/v1/object/${DEMO_ARCHIVE_BUCKET}`, {
+      method: "DELETE", headers: storageHeaders(cfg, { "content-type": "application/json" }), body: JSON.stringify({ prefixes: paths }),
+      cache: "no-store", redirect: "error", signal: AbortSignal.timeout(STORAGE_TIMEOUT_MS),
+    });
+    let j: unknown = null;
+    try { j = await r.json(); } catch { j = null; }
+    return { ok: r.ok, removed: r.ok && Array.isArray(j) ? j.filter(isRow) : [] };
+  } catch { return { ok: false, removed: [] }; }
+}
+/** Isi bucket (batas global). "missing" = fungsi/bucket arsip belum dibuat di database demo. */
+async function archiveUsage(cfg: Cfg): Promise<{ files: number; bytes: number } | "missing" | null> {
+  const res = await callRpc(cfg, "demo_archive_usage", {});
+  if (!res) return null;
+  if (res.status === 404) return "missing";
+  if (res.status !== 200 || !isRow(res.json)) return null;
+  const files = Number(res.json.files), bytes = Number(res.json.bytes);
+  return Number.isFinite(files) && Number.isFinite(bytes) ? { files, bytes } : null;
+}
+
+/* ---------- pembersihan oportunistik: unggahan > 24 jam dan objek yatim (paling sering 1×/10 menit/instance) ---------- */
+let cleanedAt = 0;
+let cleanupFlight: Promise<void> | null = null;
+async function cleanupArchive(cfg: Cfg): Promise<void> {
+  if (cleanupFlight) return cleanupFlight;
+  if (Date.now() - cleanedAt < CLEANUP_EVERY_MS || !writesEnabled()) return;
+  cleanedAt = Date.now();
+  cleanupFlight = (async () => {
+    try {
+      const res = await callRpc(cfg, "demo_archive_expired", { p_limit: 50 });
+      if (!res || res.status !== 200 || !Array.isArray(res.json)) return;
+      const list = res.json.filter(isRow).filter(x => demoArchivePathOk(x.storage_path));
+      if (!list.length) return;
+      /* objek Storage lebih dulu, lalu barisnya (bila gagal, dicoba lagi pada putaran berikutnya) */
+      const rm = await removeObjects(cfg, list.map(x => String(x.storage_path)));
+      if (!rm.ok) { console.error("demo proxy: pembersihan arsip belum dapat menghapus file."); return; }
+      const withRow = list.filter(x => x.has_row === true).map(x => String(x.storage_path));
+      if (!withRow.length) return;
+      const p = new URLSearchParams({ unit_id: `eq.${DEMO_UNIT_ID}`, is_seed: "eq.false", expires_at: `lte.${new Date().toISOString()}`, storage_path: inList(withRow) });
+      const d = await fetch(`${cfg.base}/rest/v1/${ARCHIVE_TABLE}?${p}`, {
+        method: "DELETE", headers: upstreamHeaders(cfg, "DELETE", { prefer: "return=minimal" }), cache: "no-store", redirect: "error", signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
+      });
+      if (!d.ok) console.error(`demo proxy: pembersihan baris arsip gagal (HTTP ${d.status}).`);
+    } catch { console.error("demo proxy: pembersihan arsip tidak merespons."); }
+  })();
+  try { await cleanupFlight; } finally { cleanupFlight = null; }
+}
+
+/* ---------- tautan file bertanda: HMAC dari kunci turunan (kunci service tidak pernah dikirim) ---------- */
+const fileKey = (cfg: Cfg) => createHmac("sha256", cfg.key).update("alnav-demo-arsip-file-link-v1").digest();
+function makeFileToken(cfg: Cfg, path: string, ttlS: number): string {
+  const payload = Buffer.from(JSON.stringify({ p: path, e: Math.floor(Date.now() / 1000) + ttlS })).toString("base64url");
+  return `${payload}.${createHmac("sha256", fileKey(cfg)).update("file." + payload).digest("base64url")}`;
+}
+const TOKEN_RE = /^[A-Za-z0-9_-]{16,600}\.[A-Za-z0-9_-]{43}$/;
+function readFileToken(cfg: Cfg, token: string): { path: string; expired: boolean } | null {
+  if (!TOKEN_RE.test(token)) return null;
+  const [payload, sig] = token.split(".");
+  const want = createHmac("sha256", fileKey(cfg)).update("file." + payload).digest();
+  const got = Buffer.from(sig, "base64url");
+  if (got.length !== want.length || !timingSafeEqual(got, want)) return null;
+  let j: unknown;
+  try { j = JSON.parse(Buffer.from(payload, "base64url").toString("utf8")); } catch { return null; }
+  if (!isRow(j)) return null;
+  const p = j.p, e = j.e;
+  if (!demoArchivePathOk(p) || typeof e !== "number" || !Number.isInteger(e)) return null;
+  return { path: p, expired: e < Math.floor(Date.now() / 1000) };
+}
+
+/* ---------- penyajian file: jenis dari daftar izin, nosniff, CSP sandbox, inline hanya PDF/gambar ---------- */
+const FILE_HEADERS: Record<string, string> = {
+  "cache-control": "private, no-store",
+  "x-content-type-options": "nosniff",
+  "content-security-policy": "sandbox; default-src 'none'",
+  "referrer-policy": "no-referrer",
+  "cross-origin-resource-policy": "same-origin",
+  "x-robots-tag": "noindex, nofollow",
+};
+const textReply = (status: number, message: string) =>
+  new Response(message + "\n", { status, headers: { ...FILE_HEADERS, "content-type": "text/plain; charset=utf-8" } });
+/** Nama unduhan dari parameter download (storage-js), aman untuk header; ekstensi selalu sesuai isi file. */
+function downloadName(raw: string | null, fallback: string): string {
+  let s = (raw ?? "").trim();
+  if (/%[0-9a-f]{2}/i.test(s)) { try { s = decodeURIComponent(s); } catch { /* biarkan */ } }
+  s = s.replace(/[\u0000-\u001f\u007f"\\/:*?<>|]+/g, "_").replace(/^[.\s]+/, "").slice(0, 150).trim();
+  if (!s) return fallback;
+  if (demoArchiveMimeFor(s) !== demoArchiveMimeFor(fallback)) s += "." + demoArchiveExt(fallback);
+  return s;
+}
+function disposition(kind: "inline" | "attachment", name: string): string {
+  const ascii = name.replace(/[^\x20-\x7e]/g, "_").replace(/["\\%;]/g, "_");
+  const star = encodeURIComponent(name).replace(/['()*]/g, c => "%" + c.charCodeAt(0).toString(16).toUpperCase());
+  return `${kind}; filename="${ascii}"; filename*=UTF-8''${star}`;
+}
+async function serveFile(req: NextRequest, method: string, token: string): Promise<Response> {
+  if (method !== "GET" && method !== "HEAD") return textReply(405, "Metode tidak tersedia.");
+  if (!allow("r:" + clientKey(req), READ_LIMIT, READ_WINDOW_MS)) return textReply(429, "Terlalu banyak permintaan. Coba lagi sebentar lagi.");
+  const cfg = config();
+  if (!cfg) return textReply(503, "Demo bersama sedang tidak tersedia.");
+  const t = readFileToken(cfg, token);
+  if (!t) return textReply(403, DEMO_ARCHIVE_MSG.badLink);
+  if (t.expired) return textReply(410, DEMO_ARCHIVE_MSG.expired);
+  if (!(await sentinel(cfg))) return textReply(503, "Demo bersama sedang tidak tersedia.");
+  let res: Response;
+  try {
+    res = await fetch(objectUrl(cfg, "object/authenticated", t.path), {
+      headers: storageHeaders(cfg), cache: "no-store", redirect: "error", signal: AbortSignal.timeout(STORAGE_TIMEOUT_MS),
+    });
+  } catch { return textReply(504, SLOW); }
+  const drop = async () => { try { await res.body?.cancel(); } catch { /* abaikan */ } };
+  if (!res.ok) {
+    await drop();
+    const gone = res.status === 400 || res.status === 404;
+    return textReply(gone ? 404 : 502, gone ? DEMO_ARCHIVE_MSG.notFound : "Penyimpanan demo menolak permintaan.");
+  }
+  const len = Number(res.headers.get("content-length") || "");
+  if (!res.headers.get("content-encoding") && Number.isFinite(len) && len > DEMO_ARCHIVE_MAX_BYTES) { await drop(); return textReply(502, DEMO_ARCHIVE_MSG.size); }
+  const name = t.path.split("/").pop() || "dokumen";
+  const sp = req.nextUrl.searchParams;
+  const attach = sp.has("download") || !DEMO_ARCHIVE_INLINE_EXT.includes(demoArchiveExt(name));
+  const headers: Record<string, string> = {
+    ...FILE_HEADERS,
+    "content-type": demoArchiveMimeFor(name) || "application/octet-stream",
+    "content-disposition": disposition(attach ? "attachment" : "inline", attach ? downloadName(sp.get("download"), name) : name),
+  };
+  if (method === "HEAD") { await drop(); return new Response(null, { status: 200, headers }); }
+  return new Response(res.body, { status: 200, headers });
+}
+
+/* ---------- endpoint Storage yang dipakai storage-js ---------- */
+type UploadBody = { ok: true; mime: string; bytes: Buffer } | { ok: false; status: number; message: string };
+/** Body unggahan: mentah (Content-Type = MIME file; dari demo/data.ts) atau multipart (bawaan storage-js). */
+async function readUpload(req: NextRequest): Promise<UploadBody> {
+  const tooBig: UploadBody = { ok: false, status: 413, message: DEMO_ARCHIVE_MSG.size };
+  const declared = Number(req.headers.get("content-length") || "0");
+  if (Number.isFinite(declared) && declared > MAX_UPLOAD_BODY) return tooBig;
+  const chunks: Buffer[] = [];
+  let size = 0;
+  if (req.body) {
+    const reader = req.body.getReader();
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > MAX_UPLOAD_BODY) { try { await reader.cancel(); } catch { /* abaikan */ } return tooBig; }
+      chunks.push(Buffer.from(value));
+    }
+  }
+  const buf = Buffer.concat(chunks);
+  const ct = (req.headers.get("content-type") || "").trim();
+  if (!/^multipart\/form-data/i.test(ct)) return { ok: true, mime: ct, bytes: buf };
+  const files: File[] = [];
+  try {
+    const fd = await new Response(toBody(buf), { headers: { "content-type": ct } }).formData();
+    fd.forEach(v => { if (typeof v !== "string") files.push(v); });
+  } catch { return { ok: false, status: 400, message: "Data unggahan tidak valid." }; }
+  if (files.length !== 1) return { ok: false, status: 400, message: files.length ? "Satu file per unggahan." : DEMO_ARCHIVE_MSG.empty };
+  return { ok: true, mime: files[0].type, bytes: Buffer.from(await files[0].arrayBuffer()) };
+}
+function storageUpstreamError(status: number, j: unknown): Response {
+  const msg = isRow(j) ? String(j.message ?? j.error ?? "") : "";
+  const code = isRow(j) ? String(j.statusCode ?? "") : "";
+  if (/bucket not found/i.test(msg)) return archiveInactive();
+  if (status === 409 || code === "409" || /already exists|duplicate/i.test(msg)) return sfail(409, DEMO_ARCHIVE_MSG.exists, "Duplicate");
+  if (status === 413 || code === "413" || /too large|maximum allowed size/i.test(msg)) return sfail(413, DEMO_ARCHIVE_MSG.size);
+  if (status === 415 || code === "415" || /mime type/i.test(msg)) return sfail(415, DEMO_ARCHIVE_MSG.type);
+  console.error(`demo proxy: Storage demo menolak permintaan (HTTP ${status}).`);
+  return sfail(502, "Penyimpanan demo menolak permintaan. Coba lagi nanti.");
+}
+async function storageUpload(req: NextRequest, cfg: Cfg, ip: string, path: string): Promise<Response> {
+  if ((req.headers.get("x-upsert") || "").trim().toLowerCase() === "true") return sfail(400, DEMO_ARCHIVE_MSG.upsert);
+  if (!demoArchivePathOk(path)) return sfail(400, /^[^/]+\/[^/]+\/[^/]+$/.test(path) && demoArchiveMimeFor(path) === null ? DEMO_ARCHIVE_MSG.type : DEMO_ARCHIVE_MSG.path);
+  const up = await readUpload(req);
+  if (!up.ok) return sfail(up.status, up.message);
+  const bad = demoArchiveCheckFile({ path, mime: up.mime, size: up.bytes.length, head: new Uint8Array(up.bytes.subarray(0, DEMO_ARCHIVE_MAGIC_LEN)) });
+  if (bad) return sfail(bad === DEMO_ARCHIVE_MSG.size ? 413 : bad === DEMO_ARCHIVE_MSG.empty || bad === DEMO_ARCHIVE_MSG.path ? 400 : 415, bad);
+  if (!(await sentinel(cfg))) return offline();
+  await cleanupArchive(cfg);
+  const usage = await archiveUsage(cfg);
+  if (usage === "missing") return archiveInactive();
+  if (!usage) return sfail(504, SLOW);
+  if (usage.files >= DEMO_ARCHIVE_MAX_FILES || usage.bytes + up.bytes.length > DEMO_ARCHIVE_MAX_TOTAL_BYTES) return sfail(507, DEMO_ARCHIVE_MSG.full);
+  if (!take("u:" + ip, 1, DEMO_ARCHIVE_UPLOADS_PER_HOUR, ROW_WINDOW_MS)) return sfail(429, DEMO_ARCHIVE_MSG.budget);
+  let res: Response;
+  try {
+    res = await fetch(objectUrl(cfg, "object", path), {
+      method: "POST", body: toBody(up.bytes), cache: "no-store", redirect: "error", signal: AbortSignal.timeout(STORAGE_TIMEOUT_MS),
+      headers: storageHeaders(cfg, { "content-type": demoArchiveMimeFor(path) || "application/octet-stream", "x-upsert": "false", "cache-control": "max-age=60" }),
+    });
+  } catch { return sfail(504, "Server demo tidak merespons. Periksa daftar arsip sebelum mengunggah ulang."); }
+  let j: unknown = null;
+  try { j = await res.json(); } catch { j = null; }
+  if (!res.ok) return storageUpstreamError(res.status, j);
+  const id = isRow(j) && typeof j.Id === "string" ? j.Id : isRow(j) && typeof j.id === "string" ? j.id : randomUUID();
+  return reply(200, { Key: `${DEMO_ARCHIVE_BUCKET}/${path}`, Id: id });
+}
+async function storageRemove(req: NextRequest, cfg: Cfg): Promise<Response> {
+  const b = await readBody(req);
+  if (!b.ok) return sfail(b.status, b.message);
+  const v = b.value;
+  const prefixes = isRow(v) && Array.isArray(v.prefixes) ? v.prefixes : null;
+  if (!prefixes || !prefixes.length || prefixes.length > 20 || !prefixes.every(p => typeof p === "string")) return sfail(400, "Daftar file yang dihapus tidak valid.");
+  const paths = Array.from(new Set((prefixes as string[]).filter(p => !p.startsWith("static:"))));   // file contoh statis: tidak ada objek
+  if (paths.some(p => !demoArchivePathOk(p))) return sfail(400, DEMO_ARCHIVE_MSG.path);
+  if (!paths.length) return reply(200, []);
+  if (!(await sentinel(cfg))) return offline();
+  /* file yang masih terdaftar di arsip tidak dihapus langsung: hapus barisnya lebih dulu (contoh tidak bisa) */
+  const rows = await archiveRows(cfg, new URLSearchParams({ select: "storage_path", storage_path: inList(paths) }));
+  if (!rows) return sfail(504, SLOW);
+  if (rows.status === 404) return archiveInactive();
+  if (rows.status !== 200) return sfail(502, "Penyimpanan demo menolak permintaan. Coba lagi nanti.");
+  const listed = new Set(rows.rows.map(r => r.storage_path));
+  const free = paths.filter(p => !listed.has(p));
+  if (!free.length) return reply(200, []);
+  const rm = await removeObjects(cfg, free);
+  if (!rm.ok) return sfail(502, "File belum dapat dihapus dari penyimpanan demo. Coba lagi nanti.");
+  return reply(200, rm.removed.map(o => ({ name: o.name ?? null, bucket_id: DEMO_ARCHIVE_BUCKET, id: o.id ?? null })));
+}
+async function storageSign(req: NextRequest, cfg: Cfg, path: string): Promise<Response> {
+  const b = await readBody(req);
+  if (!b.ok) return sfail(b.status, b.message);
+  if (path.startsWith("static:")) return sfail(400, DEMO_ARCHIVE_MSG.static);
+  if (!demoArchivePathOk(path)) return sfail(400, DEMO_ARCHIVE_MSG.path);
+  const want = isRow(b.value) ? Number(b.value.expiresIn) : NaN;
+  const ttl = Number.isFinite(want) && want >= 1 ? Math.min(Math.floor(want), DEMO_ARCHIVE_LINK_TTL_S) : DEMO_ARCHIVE_LINK_TTL_S;
+  if (!(await sentinel(cfg))) return offline();
+  /* hanya file yang terdaftar di arsip dan belum kedaluwarsa */
+  const rows = await archiveRows(cfg, new URLSearchParams({ select: "id,expires_at", storage_path: `eq.${path}`, limit: "1" }));
+  if (!rows) return sfail(504, SLOW);
+  if (rows.status === 404) return archiveInactive();
+  const row = rows.rows[0];
+  const exp = row && typeof row.expires_at === "string" ? Date.parse(row.expires_at) : NaN;
+  if (!row || (Number.isFinite(exp) && exp <= Date.now())) return sfail(404, DEMO_ARCHIVE_MSG.notFound, "not_found");
+  /* storage-js menyusun signedUrl = <url storage klien> + signedURL (+ "&download=…"); demo/data.ts
+     resolveDemoFileUrl() memetakannya kembali ke /api/demo/file/<token> di origin ini. */
+  return reply(200, { signedURL: `${FILE_ROUTE}${makeFileToken(cfg, path, ttl)}?v=1` });
+}
+async function handleArchiveStorage(req: NextRequest, method: string, t: Extract<Target, { kind: "storage" }>): Promise<Response> {
+  const op = t.op === "object" ? (method === "POST" ? "upload" : null) : t.op === "remove" ? (method === "DELETE" ? "remove" : null) : method === "POST" ? "sign" : null;
+  if (!op) return sfail(405, "Metode tidak tersedia untuk penyimpanan demo.", "Error", { allow: t.op === "remove" ? "DELETE" : "POST" });
+  const cfg = config();
+  if (!cfg) return offline();
+  const write = op !== "sign";
+  const ip = clientKey(req);
+  if (!(write ? allow("w:" + ip, writeLimit(), WRITE_WINDOW_MS) : allow("r:" + ip, READ_LIMIT, READ_WINDOW_MS))) return sfail(429, "Terlalu banyak permintaan. Coba lagi sebentar lagi.");
+  if (write && !writesEnabled()) return sfail(403, "Demo sedang dalam mode baca saja.");
+  if (!sameOrigin(req)) return sfail(403, "Permintaan ditolak: penyimpanan hanya dari halaman demo ALNAV DMS.");
+  if (op === "upload") return storageUpload(req, cfg, ip, t.path);
+  if (op === "remove") return storageRemove(req, cfg);
+  return storageSign(req, cfg, t.path);
+}
+
+/** DELETE archive_documents?id=eq.<uuid>: dokumen contoh ditolak; setelah baris terhapus, file Storage ikut dihapus
+    (upaya terbaik; klien juga memanggil remove, dan sisa yatim dibersihkan otomatis setelah 24 jam). */
+async function deleteArchiveRow(cfg: Cfg, params: URLSearchParams, headers: Record<string, string>): Promise<Response> {
+  const id = (params.get("id") || "").replace(/^eq\./, "");
+  const pre = await archiveRows(cfg, new URLSearchParams({ select: "id,is_seed,storage_path", id: `eq.${id}` }));
+  if (!pre) return fail(504, "Server demo tidak merespons. Periksa kembali apakah dokumen terhapus sebelum mengulang.");
+  if (pre.status === 404) return fail(404, "Arsip dokumen belum aktif di database ini.", "PGRST205");
+  const row = pre.rows[0];
+  if (row && row.is_seed === true) return fail(403, DEMO_ARCHIVE_MSG.seed, "42501");
+  params.set("is_seed", "eq.false");
+  const res = await forward(cfg, "DELETE", `rest/v1/${ARCHIVE_TABLE}`, params, headers, undefined, true);
+  const path = row ? row.storage_path : null;
+  if (res.ok && demoArchivePathOk(path)) {
+    const rm = await removeObjects(cfg, [path]);
+    if (!rm.ok) console.error("demo proxy: file arsip belum terhapus (akan dibersihkan otomatis).");
+  }
+  return res;
+}
+
 /* ---------- penanganan utama ---------- */
 function parseTarget(path: string[]): Target | { notFound: string } {
   if (path.length === 1 && path[0] === "health") return { kind: "health" };
+  if (path.length === 2 && path[0] === "file") return { kind: "file", token: path[1] };
+  if (path[0] === "storage") {
+    const rest = path[1] === "v1" && path[2] === "object" ? path.slice(3) : [];
+    if (rest[0] === "sign" && rest[1] === DEMO_ARCHIVE_BUCKET && rest.length > 2) return { kind: "storage", op: "sign", path: rest.slice(2).join("/") };
+    if (rest[0] === DEMO_ARCHIVE_BUCKET) return rest.length === 1 ? { kind: "storage", op: "remove", path: "" } : { kind: "storage", op: "object", path: rest.slice(1).join("/") };
+    return { notFound: "STORAGE" };
+  }
   if (path.length === 3 && path[0] === "rest" && path[1] === "v1") {
     const spec = own(TABLES, path[2]);
     return spec ? { kind: "table", name: path[2], spec } : { notFound: "PGRST205" };
@@ -415,19 +758,25 @@ function parseTarget(path: string[]): Target | { notFound: string } {
 
 async function handle(req: NextRequest, path: string[] | undefined): Promise<Response> {
   const method = req.method.toUpperCase();
-  if (method === "DELETE") return fail(405, "Hapus data tidak tersedia di demo.", "ALNAV405", { allow: ALLOW });
   if (!own(LETTER, method)) return fail(405, "Metode tidak tersedia di demo.", "ALNAV405", { allow: ALLOW });
 
   const t = parseTarget(path || []);
-  if ("notFound" in t) return fail(404, t.notFound === "PGRST202" ? "Fungsi tidak tersedia di demo." : "Sumber data tidak tersedia di demo.", t.notFound);
+  if ("notFound" in t) {
+    if (t.notFound === "STORAGE") return sfail(400, DEMO_ARCHIVE_MSG.bucket);   // bucket lain (mis. navyhub-files) tidak tersedia di demo
+    return fail(404, t.notFound === "PGRST202" ? "Fungsi tidak tersedia di demo." : "Sumber data tidak tersedia di demo.", t.notFound);
+  }
+  if (t.kind === "file") return serveFile(req, method, t.token);
+  if (t.kind === "storage") return handleArchiveStorage(req, method, t);
   const allowed = t.kind === "health" ? "GH" : t.kind === "fn" ? "P" : t.spec.m;
-  if (!allowed.includes(LETTER[method])) return fail(405, "Metode tidak tersedia untuk sumber data ini di demo.", "ALNAV405", { allow: ALLOW });
+  if (!allowed.includes(LETTER[method])) {
+    return fail(405, method === "DELETE" ? "Hapus data tidak tersedia di demo." : "Metode tidak tersedia untuk sumber data ini di demo.", "ALNAV405", { allow: ALLOW });
+  }
 
   const cfg = config();
   if (!cfg) return offline();
   if (t.kind === "health") return (await sentinel(cfg)) ? reply(200, { ok: true, writes: writesEnabled() }) : offline();
 
-  const write = t.kind === "fn" || (t.kind === "rpc" ? t.spec.write : method === "POST" || method === "PATCH");
+  const write = t.kind === "fn" || (t.kind === "rpc" ? t.spec.write : method === "POST" || method === "PATCH" || method === "DELETE");
   const ip = clientKey(req);
   if (!(write ? allow("w:" + ip, writeLimit(), WRITE_WINDOW_MS) : allow("r:" + ip, READ_LIMIT, READ_WINDOW_MS))) {
     return fail(429, "Terlalu banyak permintaan. Coba lagi sebentar lagi.");
@@ -469,6 +818,7 @@ async function handle(req: NextRequest, path: string[] | undefined): Promise<Res
         const n = normalizeRow(spec, r, method as "POST" | "PATCH");
         if (typeof n === "string") return fail(400, n);
         if (spec.check) { const e = spec.check(n, rows.length); if (e) return fail(400, e); }
+        if (method === "POST" && spec.force) Object.assign(n, spec.force());
         norm.push(n);
       }
       if (method === "PATCH" && !Object.keys(norm[0]).length) return fail(400, "Tidak ada kolom yang dapat diubah.");
@@ -499,6 +849,13 @@ async function handle(req: NextRequest, path: string[] | undefined): Promise<Res
   const headers: Record<string, string> = { accept: filterAccept(req.headers.get("accept")) };
   if (prefer.length) headers.prefer = prefer.join(",");
   if (payload !== undefined) headers["content-type"] = "application/json";
+  if (t.kind === "table" && t.name === ARCHIVE_TABLE) {
+    if (method === "DELETE") return deleteArchiveRow(cfg, q.params, headers);
+    if (method === "GET" || method === "HEAD") {
+      await cleanupArchive(cfg);
+      q.params.append("or", `(expires_at.is.null,expires_at.gt."${new Date().toISOString()}")`);   // unggahan kedaluwarsa tidak tampil
+    }
+  }
   const upstreamPath = t.kind === "table" ? `rest/v1/${t.name}` : `rest/v1/rpc/${t.name}`;
   return forward(cfg, method, upstreamPath, q.params, headers, payload, write);
 }

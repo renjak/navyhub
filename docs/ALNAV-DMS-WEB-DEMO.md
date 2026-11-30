@@ -66,7 +66,8 @@ dan `verify.sql` lulus. Preview tanpa variabel ini otomatis berjalan dengan mesi
   `checklist_responses`, `checklist_items`, `checklists`; baca + simpan — `personnel`,
   `inventory_items`, `stock_movements` (tanpa PATCH), `maintenance_assets`, `maintenance_records`,
   `activity_logs`, `phst_daily_orders`, `phst_checklist_items`, `sea_watch_rotations` (tanpa PATCH),
-  `daily_watch_reports`; `phst_commander_reviews` hanya GET/HEAD/POST (Randu final).
+  `daily_watch_reports`; `phst_commander_reviews` hanya GET/HEAD/POST (Randu final);
+  `archive_documents` GET/HEAD/POST + DELETE satu `id` (lihat "Pusat Arsip" di bawah).
   Ditolak (404): `vessel_gps_positions`, `audit_logs`, `units`, `departments`, `demo_meta` dan tabel lain.
 - **RPC:** `personnel_directory` (baca), `admin_update_account`, `report_maintenance_fault`
   (argumen harus sesuai tanda tangan). `demo_reset`, `demo_ensure_today` dan RPC lain tidak bisa
@@ -78,7 +79,8 @@ dan `verify.sql` lulus. Preview tanpa variabel ini otomatis berjalan dengan mesi
 - **Aturan query:** hanya filter `eq neq gt gte lt lte is in like` (dengan `not.`), `select` tanpa
   embed/alias/cast, `order`, `limit` 1–2000, `on_conflict` hanya kunci upsert tabel
   (`unit_id,activity_date`, `daily_order_id,sequence_no`, `unit_id,duty_date,watch_code`).
-  `or`, `and`, `offset` ditolak. **PATCH wajib `id=eq.<uuid>`** (400). **DELETE selalu 405.**
+  `or`, `and`, `offset` ditolak. **PATCH wajib `id=eq.<uuid>`** (400). **DELETE hanya untuk
+  `archive_documents` dengan tepat satu `id=eq.<uuid>`** (filter lain 400); tabel lain 405.
 - **Body ≤ 64 KB** (413), setiap string ≤ 10.000 karakter, jumlah baris per simpan dibatasi per
   tabel (mis. `activity_logs` 1000). Klien memecah insert massal (impor PHST) menjadi beberapa
   POST ≤ 56 KB secara otomatis.
@@ -94,6 +96,53 @@ dan `verify.sql` lulus. Preview tanpa variabel ini otomatis berjalan dengan mesi
   beralih ke lokal); simpan → 504 "Server demo tidak merespons. Periksa kembali apakah data tersimpan…"
   (tidak diulang lokal karena mungkin sudah tersimpan).
 - `GET /api/demo/health` → `{ok:true, writes}` atau 503 offline (untuk pemeriksaan operasional).
+
+## Pusat Arsip (dokumen kapal) di demo
+Versi 2.1.4. Pengunjung dapat mengunggah, membuka, mengunduh dan menghapus dokumen di Pusat Arsip
+(tab "Dokumen"). Semua data dan file demo bersifat fiktif dan terbuka untuk semua pengunjung.
+
+- **Batas unggahan pengunjung:** maks. **4 MB** per file (batas body Vercel 4,5 MB); hanya **PDF,
+  Word (doc/docx), Excel (xls/xlsx), JPG, PNG**. Server memeriksa MIME **dan** ekstensi **dan** magic
+  bytes (`%PDF-`, `\x89PNG`, `FFD8FF`, ZIP `PK\x03\x04` untuk docx/xlsx, OLE2 `D0CF11E0` untuk
+  doc/xls). Path wajib `<unit demo>/<uuid>/<nama aman>`; `x-upsert: true` (timpa) ditolak.
+  **20 unggahan per IP per jam**; **maks. 300 file pengunjung** dan total 750 MB di bucket demo.
+- **Terhapus otomatis setelah 24 jam:** baris pengunjung selalu `is_seed = false` dan
+  `expires_at = sekarang + 24 jam` (dipaksa proxy **dan** trigger database). Baris kedaluwarsa tidak
+  tampil; proxy membersihkan file kedaluwarsa dan file yatim > 24 jam paling sering sekali per 10 menit
+  per instance (file Storage dulu, lalu barisnya) lewat `demo_archive_expired()`.
+- **Dokumen contoh (7, fiktif):** `src/public/demo-docs/*.pdf` (PDF 1.4 kecil, teks saja, bertanda
+  "DOKUMEN DEMO — FIKTIF"), dibuat oleh `node supabase/demo/gen-demo-docs.mjs` (deterministik; juga
+  menulis blok seed di `supabase/demo/archive.sql` dan `DEMO_ARCHIVE_SEED` di `src/app/demo/dataset.ts`).
+  `storage_path = 'static:/demo-docs/<nama>.pdf'`, `is_seed = true`, tidak kedaluwarsa, **tidak dapat
+  dihapus** ("Dokumen contoh tidak dapat dihapus di demo."; proxy, mesin offline dan trigger database).
+- **Hapus:** di demo akun KABUZEN dianggap DEPLOG hanya untuk unggahan pengunjung (departemen tersimpan
+  tidak diubah). Proxy menolak dokumen contoh, meneruskan `DELETE archive_documents?id=eq.<uuid>`, lalu
+  ikut menghapus filenya (upaya terbaik; `remove()` klien sesudahnya tetap sukses). `remove()` langsung
+  hanya berlaku untuk file yang **tidak** lagi terdaftar di arsip (mis. file yatim setelah simpan baris gagal).
+- **Storage yang diemulasikan (hanya bucket `arsip-kapal`; bucket lain → "Dokumen tidak tersedia di demo."):**
+  `POST /storage/v1/object/arsip-kapal/<path>` → `{Key, Id}`; `DELETE /storage/v1/object/arsip-kapal`
+  `{prefixes}` → daftar objek terhapus; `POST /storage/v1/object/sign/arsip-kapal/<path>` →
+  `{signedURL: "/api/demo/file/<token>?v=1"}` (hanya untuk file yang terdaftar dan belum kedaluwarsa).
+  Unggah/hapus/tanda tangan hanya dari halaman yang sama dan ikut mode baca-saja.
+- **Tautan file:** token HMAC-SHA256 (kunci turunan dari kunci service demo; tidak pernah dikirim ke
+  browser) berisi path + kedaluwarsa **60 detik**. `GET /api/demo/file/<token>` mengalirkan file dari
+  bucket demo dengan `Content-Type` dari daftar izin (bukan dari Storage), `X-Content-Type-Options: nosniff`,
+  `Content-Security-Policy: sandbox; default-src 'none'`, `Cache-Control: private, no-store`,
+  `Content-Disposition` inline hanya untuk PDF/JPG/PNG (Word/Excel dan `?download=` → attachment, nama
+  file RFC 5987, ekstensi selalu sesuai isi). Token diubah → 403; kedaluwarsa → 410.
+- **Klien:** storage-js menyusun `signedUrl` dari URL Supabase palsu klien demo
+  (`https://demo.supabase.co/storage/v1` + `signedURL`). UI demo memanggil
+  `resolveDemoFileUrl(signedUrl)` (`src/app/demo/data.ts`) yang memetakannya ke `/api/demo/file/…` di
+  origin aplikasi (offline: object URL Blob; dokumen contoh: `/demo-docs/<nama>.pdf`).
+- **Database demo:** `supabase/demo/archive.sql` (dijalankan setelah `schema.sql`, `functions.sql`,
+  `seed.sql`; idempoten, dengan blok penjaga produksi): tabel `archive_documents` (kolom produksi +
+  `is_seed`, `expires_at`; tanpa foreign key agar `demo_reset()` tetap jalan), RLS aktif tanpa policy,
+  hak hanya `service_role` (select/insert/delete), trigger siapkan baris (file harus sudah ada di Storage;
+  ukuran dan MIME diambil dari Storage), tolak hapus contoh lewat API, batas 300 baris pengunjung, audit;
+  bucket privat `arsip-kapal` (4 MB, 7 MIME); RPC `demo_archive_usage()` dan `demo_archive_expired(p_limit)`
+  khusus `service_role`. `demo_reset()` tidak menyentuh tabel arsip.
+- **Offline:** mesin lokal menyimpan file sebagai Blob di memori tab (batas dan pesan sama, 24 jam,
+  dokumen contoh dari `DEMO_ARCHIVE_SEED`); hilang saat halaman dimuat ulang.
 
 ## Mode offline (mesin lokal)
 - Pemicu: jawaban proxy dengan header `x-alnav-demo: offline` (server tidak meneruskan, jadi aman
@@ -124,7 +173,8 @@ Tidak ada tombol reset publik. Pemilik menjalankan `select public.demo_reset();`
 proyek demo (fungsi ini ditolak untuk peran API, termasuk proxy). Lihat `supabase/demo/README.md`.
 
 ## Dinonaktifkan di demo
-Master GPS "Aktifkan" (tanpa sesi asli), auto-logout idle, unduhan dokumen. Tombol keluar menjadi
+Master GPS "Aktifkan" (tanpa sesi asli), auto-logout idle, bucket Storage selain `arsip-kapal`
+(dokumen Pusat Arsip tersedia dengan batas di atas). Tombol keluar menjadi
 "masuk ke aplikasi asli".
 
 ## Batasan yang diketahui
@@ -134,6 +184,11 @@ Master GPS "Aktifkan" (tanpa sesi asli), auto-logout idle, unduhan dokumen. Tomb
 - Data bersama dapat diubah pengunjung lain; batas 5000 baris per tabel di database demo; reset
   hanya oleh pemilik.
 - Emulasi edge function menjawab 200 + `success:false` untuk galat validasi (fungsi asli: 4xx).
+- Arsip: batas 20 unggahan/jam per IP dan pembersihan 10 menit berlaku per instance (best effort);
+  batas 300 file dicek sebelum unggah (balapan dapat sedikit melampauinya; trigger database tetap
+  membatasi 300 baris). Header file tambahan dari `next.config.ts` (`source: "/:path*"`) berlaku lebih dulu:
+  Next.js tidak menimpa header yang sudah ada, jadi `Content-Security-Policy` sandbox dari route hanya
+  berlaku bila `next.config.ts` menambahkan aturan khusus `/api/demo/file/:path*` (lihat catatan rilis).
 
 ## Pemeriksaan
 - Proxy: uji izin/tolak dengan upstream tiruan (GET/HEAD/POST/PATCH diteruskan dengan kunci service
@@ -144,6 +199,10 @@ Master GPS "Aktifkan" (tanpa sesi asli), auto-logout idle, unduhan dokumen. Tomb
   `DEMO_WRITES_ENABLED=false` → 403; `content-range` diteruskan).
 - Klien: semua bentuk panggilan supabase-js aplikasi lolos validasi proxy; mode offline diuji lewat
   `?demo=local`.
+- Pusat Arsip: `node --experimental-strip-types supabase/demo/test-archive.mjs` (aturan bersama,
+  rantai supabase-js → `demoFetch` → proxy → Supabase tiruan lokal, dan mesin offline; tanpa jaringan
+  luar). `archive.sql` diuji dua kali pada Postgres 16 lokal dengan tiruan skema Supabase (idempoten,
+  trigger, hak, batas 300, `demo_archive_expired`).
 - Setelah database demo terisi dan variabel Vercel dipasang: centang ceklis lalu buka di browser lain
   (tersimpan bersama), Randu hari yang lengkap, laporkan kerusakan (kondisi aset naik), catat mutasi
   (saldo berubah), undang/hapus/pulihkan akun, impor PHST.

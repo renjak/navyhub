@@ -417,3 +417,159 @@ export function buildDemoDataset(nowMs: number): Record<string, DemoRow[]> {
     phst_execution_records: [], phst_verifications: [], audit_logs: [],
   };
 }
+
+/* =====================================================================================
+   Pusat Arsip (demo): aturan bersama untuk proxy /api/demo (server), mesin offline demo/data.ts
+   (browser) dan uji supabase/demo/test-archive.ts. Murni TypeScript (tanpa DOM/Node API).
+   Demo saja: unggahan pengunjung maks. 4 MB, hanya PDF/Word/Excel/JPG/PNG (MIME + ekstensi + magic
+   bytes), path '<DEMO_UNIT_ID>/<uuid>/<nama aman>', terhapus otomatis setelah 24 jam. Dokumen contoh
+   (is_seed) berupa file statis /demo-docs/*.pdf dan tidak dapat dihapus.
+   ===================================================================================== */
+export const DEMO_ARCHIVE_BUCKET = "arsip-kapal";
+export const DEMO_ARCHIVE_MAX_BYTES = 4 * 1024 * 1024;
+export const DEMO_ARCHIVE_TTL_MS = 24 * 3600e3;
+/** Unggahan per IP (proxy) atau per tab (offline) per jam. */
+export const DEMO_ARCHIVE_UPLOADS_PER_HOUR = 20;
+/** Batas global file pengunjung di bucket demo (dan total ukurannya, agar kuota Storage demo aman). */
+export const DEMO_ARCHIVE_MAX_FILES = 300;
+export const DEMO_ARCHIVE_MAX_TOTAL_BYTES = 750 * 1024 * 1024;
+/** Masa berlaku tautan file bertanda (detik). */
+export const DEMO_ARCHIVE_LINK_TTL_S = 60;
+/** Ekstensi → MIME baku (satu-satunya jenis yang diterima di demo). */
+export const DEMO_ARCHIVE_MIME: Readonly<Record<string, string>> = {
+  pdf: "application/pdf",
+  doc: "application/msword",
+  docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  xls: "application/vnd.ms-excel",
+  xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  png: "image/png",
+};
+/** Jenis yang boleh tampil di tab baru (selain itu selalu diunduh). */
+export const DEMO_ARCHIVE_INLINE_EXT = ["pdf", "jpg", "jpeg", "png"];
+export const DEMO_ARCHIVE_CATEGORIES = ["surat_masuk", "surat_keluar", "nota_dinas", "surat_perintah", "telegram",
+  "laporan_kerusakan", "surat_pengajuan", "laporan", "phst_logbook", "lain_lain"] as const;
+export const DEMO_ARCHIVE_CLASSIFICATIONS = ["biasa", "terbatas", "rahasia"] as const;
+export const DEMO_ARCHIVE_MSG = {
+  empty: "File kosong tidak dapat diunggah.",
+  size: "Ukuran file melebihi batas demo 4 MB.",
+  type: "Jenis file tidak diizinkan di demo (hanya PDF, Word, Excel, JPG, PNG).",
+  mime: "Jenis file tidak sesuai dengan ekstensinya.",
+  magic: "Isi file tidak sesuai dengan jenisnya (bukan PDF, Word, Excel, JPG atau PNG yang valid).",
+  path: "Lokasi file arsip tidak valid.",
+  budget: "Batas unggahan demo untuk perangkat ini tercapai (20 file per jam). Coba lagi nanti.",
+  full: "Kapasitas arsip demo sedang penuh. Coba lagi setelah unggahan lama terhapus otomatis (24 jam).",
+  exists: "File dengan lokasi yang sama sudah ada.",
+  upsert: "File arsip tidak dapat ditimpa di demo.",
+  missingFile: "File belum terunggah; unggah file sebelum menyimpan dokumen.",
+  seed: "Dokumen contoh tidak dapat dihapus di demo.",
+  notFound: "Dokumen tidak ditemukan atau sudah terhapus.",
+  expired: "Tautan dokumen sudah kedaluwarsa. Buka lagi dari Pusat Arsip.",
+  badLink: "Tautan dokumen tidak valid.",
+  static: "Dokumen contoh dibuka langsung dari aplikasi.",
+  bucket: "Dokumen tidak tersedia di demo.",
+} as const;
+
+const ARCHIVE_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const ARCHIVE_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,119}$/;
+/** storage_path dokumen contoh: file statis di src/public/demo-docs. */
+export const DEMO_ARCHIVE_STATIC_RE = /^static:\/demo-docs\/[a-z0-9][a-z0-9-]{0,80}\.pdf$/;
+const hasOwn = (o: object, k: string) => Object.prototype.hasOwnProperty.call(o, k);
+
+/** Ekstensi huruf kecil setelah titik terakhir ("" bila tidak ada). */
+export function demoArchiveExt(name: string): string {
+  const base = String(name).split("/").pop() || "";
+  const dot = base.lastIndexOf(".");
+  return dot > 0 ? base.slice(dot + 1).toLowerCase() : "";
+}
+/** MIME baku untuk ekstensi yang diizinkan, atau null. */
+export function demoArchiveMimeFor(name: string): string | null {
+  const ext = demoArchiveExt(name);
+  return /^[a-z]{3,4}$/.test(ext) && hasOwn(DEMO_ARCHIVE_MIME, ext) ? DEMO_ARCHIVE_MIME[ext] : null;
+}
+/** Path unggahan pengunjung: '<DEMO_UNIT_ID>/<uuid>/<nama aman berakhiran ekstensi yang diizinkan>'. */
+export function demoArchivePathOk(path: unknown): path is string {
+  if (typeof path !== "string" || path.length > 200) return false;
+  const parts = path.split("/");
+  if (parts.length !== 3 || parts[0] !== DEMO_UNIT_ID || !ARCHIVE_UUID_RE.test(parts[1])) return false;
+  const name = parts[2];
+  return ARCHIVE_NAME_RE.test(name) && !name.includes("..") && demoArchiveMimeFor(name) !== null;
+}
+/** MIME yang dikirim harus sama dengan MIME baku ekstensinya (alias JPEG lama diterima). */
+export function demoArchiveMimeOk(name: string, mime: unknown): boolean {
+  const want = demoArchiveMimeFor(name);
+  if (!want || typeof mime !== "string") return false;
+  const m = mime.split(";")[0].trim().toLowerCase();
+  return m === want || (want === "image/jpeg" && (m === "image/jpg" || m === "image/pjpeg"));
+}
+const SIG: Record<string, number[]> = {
+  pdf: [0x25, 0x50, 0x44, 0x46, 0x2d],                         // %PDF-
+  png: [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a],       // \x89PNG\r\n\x1a\n
+  jpg: [0xff, 0xd8, 0xff], jpeg: [0xff, 0xd8, 0xff],
+  docx: [0x50, 0x4b, 0x03, 0x04], xlsx: [0x50, 0x4b, 0x03, 0x04],               // ZIP (OOXML)
+  doc: [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1], xls: [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1], // OLE2
+};
+/** Jumlah byte awal yang perlu dibaca untuk memeriksa magic bytes. */
+export const DEMO_ARCHIVE_MAGIC_LEN = 8;
+export function demoArchiveMagicOk(name: string, head: Uint8Array): boolean {
+  const ext = demoArchiveExt(name);
+  const sig = hasOwn(SIG, ext) ? SIG[ext] : null;
+  return !!sig && head.length >= sig.length && sig.every((b, i) => head[i] === b);
+}
+/** Pemeriksaan file unggahan demo. Mengembalikan pesan penolakan (Bahasa Indonesia) atau null. */
+export function demoArchiveCheckFile(f: { path: unknown; mime: unknown; size: number; head: Uint8Array }): string | null {
+  if (typeof f.path !== "string") return DEMO_ARCHIVE_MSG.path;
+  const name = f.path.split("/").pop() || "";
+  if (!demoArchivePathOk(f.path)) return demoArchiveMimeFor(name) === null && /^[^/]+\/[^/]+\/[^/]+$/.test(f.path) ? DEMO_ARCHIVE_MSG.type : DEMO_ARCHIVE_MSG.path;
+  if (!Number.isInteger(f.size) || f.size <= 0) return DEMO_ARCHIVE_MSG.empty;
+  if (f.size > DEMO_ARCHIVE_MAX_BYTES) return DEMO_ARCHIVE_MSG.size;
+  if (!demoArchiveMimeOk(name, f.mime)) return DEMO_ARCHIVE_MSG.mime;
+  if (!demoArchiveMagicOk(name, f.head)) return DEMO_ARCHIVE_MSG.magic;
+  return null;
+}
+
+/* Kolom yang boleh dikirim saat menyimpan baris arsip pengunjung (setelah normalisasi proxy). */
+const ARCHIVE_ROW_KEYS = new Set(["unit_id", "title", "category", "doc_number", "doc_date", "department_code", "classification",
+  "description", "storage_path", "file_name", "mime_type", "size_bytes", "uploaded_by"]);
+const optStr = (v: unknown, max: number) => v === undefined || v === null || (typeof v === "string" && v.length <= max);
+function validDate(v: unknown): boolean {
+  if (v === undefined || v === null || v === "") return true;
+  if (typeof v !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return false;
+  const t = Date.parse(v + "T00:00:00Z");
+  return !isNaN(t) && new Date(t).toISOString().slice(0, 10) === v;
+}
+/** Pemeriksaan baris archive_documents dari pengunjung demo. Pesan penolakan atau null. */
+export function demoArchiveCheckRow(row: Record<string, unknown>): string | null {
+  for (const k of Object.keys(row)) if (!ARCHIVE_ROW_KEYS.has(k)) return `Kolom "${k.slice(0, 40)}" tidak dapat disimpan pada arsip demo.`;
+  if (row.unit_id !== DEMO_UNIT_ID) return "Dokumen arsip hanya dapat disimpan pada unit demo.";
+  if (row.uploaded_by !== DEMO_USER_ID) return "Dokumen arsip demo selalu atas nama KABUZEN.";
+  const title = typeof row.title === "string" ? row.title.trim() : "";
+  if (title.length < 1 || title.length > 200) return "Judul dokumen wajib diisi (maks. 200 karakter).";
+  if (typeof row.category !== "string" || !(DEMO_ARCHIVE_CATEGORIES as readonly string[]).includes(row.category)) return "Kategori dokumen tidak valid.";
+  if (!optStr(row.doc_number, 100)) return "Nomor surat maksimal 100 karakter.";
+  if (!validDate(row.doc_date)) return "Tanggal dokumen tidak valid.";
+  if (!(row.department_code === undefined || row.department_code === null || row.department_code === ""
+    || (typeof row.department_code === "string" && ["OPS", "SIN", "EKA", "LOG"].includes(row.department_code)))) return "Departemen tidak valid.";
+  if (!(row.classification === undefined || (typeof row.classification === "string" && (DEMO_ARCHIVE_CLASSIFICATIONS as readonly string[]).includes(row.classification)))) return "Sifat dokumen tidak valid.";
+  if (!optStr(row.description, 2000)) return "Keterangan maksimal 2000 karakter.";
+  if (!demoArchivePathOk(row.storage_path)) return DEMO_ARCHIVE_MSG.path;
+  if (typeof row.file_name !== "string" || !row.file_name.trim() || row.file_name.length > 255 || /[\u0000-\u001f\u007f]/.test(row.file_name)) return "Nama file tidak valid.";
+  if (!(row.mime_type === undefined || row.mime_type === null || demoArchiveMimeOk(row.storage_path, row.mime_type))) return DEMO_ARCHIVE_MSG.mime;
+  const size = row.size_bytes;
+  if (typeof size !== "number" || !Number.isInteger(size) || size <= 0) return DEMO_ARCHIVE_MSG.empty;
+  if (size > DEMO_ARCHIVE_MAX_BYTES) return DEMO_ARCHIVE_MSG.size;
+  return null;
+}
+
+/* >>> ARSIP SEED: dibuat otomatis oleh supabase/demo/gen-demo-docs.mjs; jangan diedit manual. */
+export const DEMO_ARCHIVE_SEED: ReadonlyArray<Readonly<DemoRow>> = [
+  { id: "6440d3a0-0014-4000-8000-000000000001", unit_id: DEMO_UNIT_ID, title: "Surat Masuk: Pemberitahuan Jadwal Docking Tahunan (demo)", category: "surat_masuk", doc_number: "SM/031/XI/2026-DEMO", doc_date: "2026-11-03", department_code: null, classification: "biasa", description: "Contoh surat masuk dari fasilitas pemeliharaan (fiktif).", storage_path: "static:/demo-docs/surat-masuk-jadwal-docking-demo.pdf", file_name: "surat-masuk-jadwal-docking-demo.pdf", mime_type: "application/pdf", size_bytes: 3438, uploaded_by: DEMO_USER_ID, uploaded_by_name: "KABUZEN", created_at: "2026-11-03T02:12:00.000Z", is_seed: true, expires_at: null },
+  { id: "6440d3a0-0014-4000-8000-000000000002", unit_id: DEMO_UNIT_ID, title: "Surat Keluar: Permintaan Dukungan Air Tawar (demo)", category: "surat_keluar", doc_number: "SK/112/XI/2026-DEMO", doc_date: "2026-11-07", department_code: "LOG", classification: "biasa", description: "Contoh surat keluar Departemen Logistik (fiktif).", storage_path: "static:/demo-docs/surat-keluar-dukungan-air-tawar-demo.pdf", file_name: "surat-keluar-dukungan-air-tawar-demo.pdf", mime_type: "application/pdf", size_bytes: 3276, uploaded_by: DEMO_USER_ID, uploaded_by_name: "KABUZEN", created_at: "2026-11-07T03:05:00.000Z", is_seed: true, expires_at: null },
+  { id: "6440d3a0-0014-4000-8000-000000000003", unit_id: DEMO_UNIT_ID, title: "Nota Dinas: Pelaksanaan Latihan Peran Kebakaran (demo)", category: "nota_dinas", doc_number: "ND/045/XI/2026-DEMO", doc_date: "2026-11-10", department_code: "OPS", classification: "biasa", description: "Contoh nota dinas Departemen Operasi (fiktif).", storage_path: "static:/demo-docs/nota-dinas-latihan-peran-kebakaran-demo.pdf", file_name: "nota-dinas-latihan-peran-kebakaran-demo.pdf", mime_type: "application/pdf", size_bytes: 3359, uploaded_by: DEMO_USER_ID, uploaded_by_name: "KABUZEN", created_at: "2026-11-10T01:40:00.000Z", is_seed: true, expires_at: null },
+  { id: "6440d3a0-0014-4000-8000-000000000004", unit_id: DEMO_UNIT_ID, title: "Laporan Kerusakan: Pompa Pendingin Mesin Induk Kanan (demo)", category: "laporan_kerusakan", doc_number: "LK/019/XI/2026-DEMO", doc_date: "2026-11-14", department_code: "SIN", classification: "biasa", description: "Contoh laporan kerusakan Departemen Mesin (fiktif).", storage_path: "static:/demo-docs/laporan-kerusakan-pompa-pendingin-demo.pdf", file_name: "laporan-kerusakan-pompa-pendingin-demo.pdf", mime_type: "application/pdf", size_bytes: 3409, uploaded_by: DEMO_USER_ID, uploaded_by_name: "KABUZEN", created_at: "2026-11-14T07:25:00.000Z", is_seed: true, expires_at: null },
+  { id: "6440d3a0-0014-4000-8000-000000000005", unit_id: DEMO_UNIT_ID, title: "Surat Pengajuan: Suku Cadang Radio VHF (demo)", category: "surat_pengajuan", doc_number: "SP/027/XI/2026-DEMO", doc_date: "2026-11-18", department_code: "EKA", classification: "biasa", description: "Contoh surat pengajuan Departemen Elektronika (fiktif).", storage_path: "static:/demo-docs/surat-pengajuan-suku-cadang-radio-demo.pdf", file_name: "surat-pengajuan-suku-cadang-radio-demo.pdf", mime_type: "application/pdf", size_bytes: 3287, uploaded_by: DEMO_USER_ID, uploaded_by_name: "KABUZEN", created_at: "2026-11-18T04:10:00.000Z", is_seed: true, expires_at: null },
+  { id: "6440d3a0-0014-4000-8000-000000000006", unit_id: DEMO_UNIT_ID, title: "Telegram: Perubahan Jadwal Patroli (demo)", category: "telegram", doc_number: "TG/0088/XI/2026-DEMO", doc_date: "2026-11-21", department_code: "OPS", classification: "terbatas", description: "Contoh telegram dengan sifat Terbatas (fiktif).", storage_path: "static:/demo-docs/telegram-perubahan-jadwal-patroli-demo.pdf", file_name: "telegram-perubahan-jadwal-patroli-demo.pdf", mime_type: "application/pdf", size_bytes: 3112, uploaded_by: DEMO_USER_ID, uploaded_by_name: "KABUZEN", created_at: "2026-11-21T09:45:00.000Z", is_seed: true, expires_at: null },
+  { id: "6440d3a0-0014-4000-8000-000000000007", unit_id: DEMO_UNIT_ID, title: "Laporan Bulanan Logistik Oktober 2026 (demo)", category: "laporan", doc_number: "LAP/010/XI/2026-DEMO", doc_date: "2026-11-02", department_code: "LOG", classification: "biasa", description: "Contoh laporan bulanan Departemen Logistik (fiktif).", storage_path: "static:/demo-docs/laporan-bulanan-logistik-demo.pdf", file_name: "laporan-bulanan-logistik-demo.pdf", mime_type: "application/pdf", size_bytes: 3346, uploaded_by: DEMO_USER_ID, uploaded_by_name: "KABUZEN", created_at: "2026-11-02T06:30:00.000Z", is_seed: true, expires_at: null },
+];
+/* <<< ARSIP SEED */

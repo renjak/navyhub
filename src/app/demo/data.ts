@@ -2,14 +2,22 @@
    Mode "online" (normal): /rest/v1/* dan /functions/v1/* diteruskan ke proxy same-origin
    /api/demo/<path yang sama>, yang menyimpan ke database DEMO bersama (proyek Supabase demo,
    bukan produksi; semua pengunjung melihat data yang sama). Data demo seluruhnya fiktif.
-   Tetap lokal di browser: sesi login KABUZEN (/auth/v1/*), penyimpanan dokumen (ditolak) dan
+   Storage: hanya bucket "arsip-kapal" (Pusat Arsip) — unggah/hapus/tautan bertanda lewat proxy
+   (online) atau disimpan sebagai Blob di memori tab ini (offline); bucket lain tetap ditolak.
+   Tautan bertanda harus dipetakan dengan resolveDemoFileUrl() sebelum dibuka (lihat di bawah).
+   Tetap lokal di browser: sesi login KABUZEN (/auth/v1/*) dan
    posisi kapal (vessel_gps_positions → /api/demo-position: posisi nyata terakhir, hanya-baca;
    simulasi tidak pernah disimpan sebagai telemetri).
    Mode "offline": bila proxy menjawab "x-alnav-demo: offline" atau jaringan gagal, tab ini
    beralih ke mesin lokal di memori (dibangun dari buildDemoDataset) sampai halaman dimuat ulang.
    Penulisan yang gagal karena jaringan/timeout TIDAK diulang secara lokal (504), karena mungkin
    sudah tersimpan di server. "?demo=local" memaksa mode offline (untuk pengujian). */
-import { buildDemoDataset, demoTemplates, DEMO_UNIT_ID, DEMO_USER_ID, type DemoRow } from "./dataset";
+import {
+  buildDemoDataset, demoTemplates, DEMO_UNIT_ID, DEMO_USER_ID, type DemoRow,
+  DEMO_ARCHIVE_BUCKET, DEMO_ARCHIVE_SEED, DEMO_ARCHIVE_TTL_MS, DEMO_ARCHIVE_UPLOADS_PER_HOUR, DEMO_ARCHIVE_MAX_FILES,
+  DEMO_ARCHIVE_MAX_TOTAL_BYTES, DEMO_ARCHIVE_MAX_BYTES, DEMO_ARCHIVE_LINK_TTL_S, DEMO_ARCHIVE_MSG, DEMO_ARCHIVE_MAGIC_LEN,
+  DEMO_ARCHIVE_STATIC_RE, demoArchiveCheckFile, demoArchiveCheckRow, demoArchiveMimeFor, demoArchivePathOk,
+} from "./dataset";
 
 export { DEMO_UNIT_ID, DEMO_USER_ID };
 
@@ -52,16 +60,16 @@ function goOffline() {
    Penerus ke proxy /api/demo
    ===================================================================================== */
 const PROXY_BASE = "/api/demo";
-const PASS_HEADERS = ["accept", "prefer", "content-type", "accept-profile", "content-profile"];
-const READ_TIMEOUT_MS = 12_000, WRITE_TIMEOUT_MS = 20_000;
+const PASS_HEADERS = ["accept", "prefer", "content-type", "accept-profile", "content-profile", "x-upsert"];
+const READ_TIMEOUT_MS = 12_000, WRITE_TIMEOUT_MS = 20_000, UPLOAD_TIMEOUT_MS = 120_000;
 const MSG_TIMEOUT = "Server demo tidak merespons. Periksa kembali apakah data tersimpan sebelum mengulang.";
 
-async function forward(url: URL, method: string, headers: Headers, body: string | null, callerSignal: AbortSignal | null | undefined): Promise<Response | null> {
+async function forward(url: URL, method: string, headers: Headers, body: BodyInit | null, callerSignal: AbortSignal | null | undefined, timeoutMs?: number): Promise<Response | null> {
   const read = method === "GET" || method === "HEAD";
   const out = new Headers();                                   // apikey, Authorization, x-client-info tidak diteruskan
   for (const k of PASS_HEADERS) { const v = headers.get(k); if (v) out.set(k, v); }
   const ctl = new AbortController();
-  const timer = setTimeout(() => ctl.abort(), read ? READ_TIMEOUT_MS : WRITE_TIMEOUT_MS);
+  const timer = setTimeout(() => ctl.abort(), timeoutMs ?? (read ? READ_TIMEOUT_MS : WRITE_TIMEOUT_MS));
   const onAbort = () => ctl.abort();
   callerSignal?.addEventListener("abort", onAbort);
   let res: Response;
@@ -122,14 +130,185 @@ export async function demoFetch(input: RequestInfo | URL, init?: RequestInit): P
   const url = new URL(req ? req.url : String(input));
   const method = (init?.method || req?.method || "GET").toUpperCase();
   const headers = new Headers(init?.headers || req?.headers);
-  const bodyText = typeof init?.body === "string" ? init.body : req && method !== "GET" && method !== "HEAD" ? await req.text() : null;
   const p = url.pathname;
-  const localOnly = p.startsWith("/auth/v1/") || p.startsWith("/storage/v1/") || /^\/rest\/v1\/vessel_gps_positions(\/|$)/.test(p);
+  if (p.startsWith("/storage/v1/")) return demoStorage(url, method, headers, init?.body ?? (req && method !== "GET" && method !== "HEAD" ? await req.blob() : null), init?.signal ?? req?.signal);
+  const bodyText = typeof init?.body === "string" ? init.body : req && method !== "GET" && method !== "HEAD" ? await req.text() : null;
+  const localOnly = p.startsWith("/auth/v1/") || /^\/rest\/v1\/vessel_gps_positions(\/|$)/.test(p);
   if (!localOnly && status === "online" && (p.startsWith("/rest/v1/") || p.startsWith("/functions/v1/"))) {
     const r = await forwardChunked(url, method, headers, bodyText, init?.signal ?? req?.signal);
     if (r) return r;
   }
   return handleLocal(url, method, headers, bodyText);
+}
+
+/* =====================================================================================
+   Pusat Arsip: Storage bucket arsip-kapal (proxy saat online; Blob di memori tab saat offline)
+   Batas & pesan sama dengan proxy (aturan bersama di dataset.ts): 4 MB, PDF/Word/Excel/JPG/PNG
+   (MIME + ekstensi + magic bytes), path '<unit demo>/<uuid>/<nama>', 20 unggahan/jam, maks. 300 file,
+   terhapus otomatis setelah 24 jam. Dokumen contoh (static:/demo-docs/…) tidak dapat dihapus.
+   ===================================================================================== */
+const FILE_PREFIX = "/api/demo/file/";
+const STORAGE_OBJECT = "/storage/v1/object/";
+type StorageOp = { kind: "upload" | "remove" | "sign" | "static-sign"; path: string } | { kind: "refused" };
+function storageOp(pathname: string, method: string): StorageOp {
+  if (!pathname.startsWith(STORAGE_OBJECT)) return { kind: "refused" };
+  let rest: string;
+  try { rest = decodeURIComponent(pathname.slice(STORAGE_OBJECT.length)); } catch { return { kind: "refused" }; }
+  const bucket = DEMO_ARCHIVE_BUCKET + "/", sign = "sign/" + bucket;
+  if (method === "POST" && rest.startsWith(sign)) {
+    const path = rest.slice(sign.length);
+    return { kind: path.startsWith("static:") ? "static-sign" : "sign", path };
+  }
+  if (method === "DELETE" && rest === DEMO_ARCHIVE_BUCKET) return { kind: "remove", path: "" };
+  if (method === "POST" && rest.startsWith(bucket)) return { kind: "upload", path: rest.slice(bucket.length) };
+  return { kind: "refused" };
+}
+/** Galat bergaya Storage API ({statusCode, error, message}). */
+const storageErr = (status: number, message: string, error = "Error") => jsonRes({ statusCode: String(status), error, message }, status);
+const fileErrStatus = (msg: string) => (msg === DEMO_ARCHIVE_MSG.size ? 413 : msg === DEMO_ARCHIVE_MSG.empty || msg === DEMO_ARCHIVE_MSG.path ? 400 : 415);
+/** File dari body unggahan storage-js (FormData berisi File, atau Blob/ArrayBuffer mentah). */
+function bodyBlob(body: unknown): Blob | null {
+  if (typeof FormData !== "undefined" && body instanceof FormData) {
+    const found: Blob[] = [];
+    body.forEach(v => { if (typeof v !== "string") found.push(v); });
+    return found.length === 1 ? found[0] : null;
+  }
+  if (typeof Blob !== "undefined" && body instanceof Blob) return body;
+  if (body instanceof ArrayBuffer || ArrayBuffer.isView(body)) return new Blob([body as BlobPart]);
+  return null;
+}
+/** MIME yang dilaporkan browser bila ada (diperiksa terhadap ekstensi), selain itu MIME baku ekstensi. */
+function declaredMime(blob: Blob, path: string): string {
+  const t = (blob.type || "").trim().toLowerCase();
+  return t && t !== "application/octet-stream" ? t : demoArchiveMimeFor(path) || "application/octet-stream";
+}
+
+async function demoStorage(url: URL, method: string, headers: Headers, body: unknown, signal: AbortSignal | null | undefined): Promise<Response> {
+  const op = storageOp(url.pathname, method);
+  if (op.kind === "refused") return storageErr(400, DEMO_ARCHIVE_MSG.bucket);    // bucket lain (navyhub-files) tidak tersedia di demo
+  if (op.kind === "static-sign") {                                               // file contoh statis: tanpa proxy
+    if (!DEMO_ARCHIVE_STATIC_RE.test(op.path)) return storageErr(400, DEMO_ARCHIVE_MSG.path);
+    return jsonRes({ signedURL: `${FILE_PREFIX}static.${op.path.slice("static:/demo-docs/".length)}?v=1` });
+  }
+  const upsert = (headers.get("x-upsert") || "").trim().toLowerCase() === "true";
+  if (op.kind === "upload") {
+    const blob = bodyBlob(body);
+    if (!blob) return storageErr(400, DEMO_ARCHIVE_MSG.empty);
+    if (status === "online" && !upsert && demoArchivePathOk(op.path) && blob.size <= DEMO_ARCHIVE_MAX_BYTES) {
+      /* body mentah: Content-Type = MIME file (server memeriksa MIME + ekstensi + magic bytes) */
+      const h = new Headers({ "content-type": declaredMime(blob, op.path), "x-upsert": "false" });
+      const r = await forward(url, "POST", h, blob, signal, UPLOAD_TIMEOUT_MS);
+      if (r) return r;
+    }
+    return localUpload(op.path, blob, upsert);
+  }
+  const text = typeof body === "string" ? body : null;
+  if (status === "online") {
+    const r = await forward(url, method, headers, text, signal);
+    if (r) return r;
+  }
+  return op.kind === "remove" ? localRemove(text) : localSign(op.path, text);
+}
+
+/* ---------- mesin offline: file sebagai Blob di memori tab ini ---------- */
+type LocalFile = { blob: Blob; size: number; mime: string; at: number; id: string; url?: string };
+const localFiles = new Map<string, LocalFile>();
+const localLinks = new Map<string, { path: string; exp: number }>();
+const localUploads: number[] = [];
+function dropLocalFile(path: unknown) {
+  if (typeof path !== "string") return;
+  const f = localFiles.get(path);
+  if (f?.url) { try { URL.revokeObjectURL(f.url); } catch { /* abaikan */ } }
+  localFiles.delete(path);
+}
+/** Unggahan pengunjung yang kedaluwarsa (24 jam) dan file tanpa baris arsip yang lebih tua dari 24 jam dibuang. */
+function sweepArchiveLocal(now = Date.now()) {
+  const rows = rowsOf("archive_documents");
+  const expired = rows.filter(r => !r.is_seed && r.expires_at && Date.parse(r.expires_at) <= now);
+  if (expired.length) {
+    store().archive_documents = rows.filter(r => !expired.includes(r));
+    expired.forEach(r => dropLocalFile(r.storage_path));
+  }
+  const listed = new Set(rowsOf("archive_documents").map(r => r.storage_path));
+  for (const [path, f] of localFiles) if (!listed.has(path) && now - f.at > DEMO_ARCHIVE_TTL_MS) dropLocalFile(path);
+  for (const [t, l] of localLinks) if (l.exp < now) localLinks.delete(t);
+}
+async function localUpload(path: string, blob: Blob, upsert: boolean): Promise<Response> {
+  sweepArchiveLocal();
+  if (upsert) return storageErr(400, DEMO_ARCHIVE_MSG.upsert);
+  let head: Uint8Array;
+  try { head = new Uint8Array(await blob.slice(0, DEMO_ARCHIVE_MAGIC_LEN).arrayBuffer()); } catch { return storageErr(400, DEMO_ARCHIVE_MSG.empty); }
+  const bad = demoArchiveCheckFile({ path, mime: declaredMime(blob, path), size: blob.size, head });
+  if (bad) return storageErr(fileErrStatus(bad), bad);
+  if (localFiles.has(path)) return storageErr(409, DEMO_ARCHIVE_MSG.exists, "Duplicate");
+  const now = Date.now();
+  while (localUploads.length && now - localUploads[0] > 3600e3) localUploads.shift();
+  let total = 0;
+  for (const f of localFiles.values()) total += f.size;
+  if (localFiles.size >= DEMO_ARCHIVE_MAX_FILES || total + blob.size > DEMO_ARCHIVE_MAX_TOTAL_BYTES) return storageErr(507, DEMO_ARCHIVE_MSG.full);
+  if (localUploads.length >= DEMO_ARCHIVE_UPLOADS_PER_HOUR) return storageErr(429, DEMO_ARCHIVE_MSG.budget);
+  localUploads.push(now);
+  const mime = demoArchiveMimeFor(path) || "application/octet-stream", id = uuid();
+  localFiles.set(path, { blob: new Blob([blob], { type: mime }), size: blob.size, mime, at: now, id });
+  return jsonRes({ Key: `${DEMO_ARCHIVE_BUCKET}/${path}`, Id: id });
+}
+function localRemove(text: string | null): Response {
+  sweepArchiveLocal();
+  let v: unknown = null;
+  try { v = text ? JSON.parse(text) : null; } catch { v = null; }
+  const prefixes = v && typeof v === "object" && !Array.isArray(v) && Array.isArray((v as Row).prefixes) ? ((v as Row).prefixes as unknown[]) : null;
+  if (!prefixes || !prefixes.length || prefixes.length > 20 || !prefixes.every(p => typeof p === "string")) return storageErr(400, "Daftar file yang dihapus tidak valid.");
+  const paths = Array.from(new Set((prefixes as string[]).filter(p => !p.startsWith("static:"))));
+  if (paths.some(p => !demoArchivePathOk(p))) return storageErr(400, DEMO_ARCHIVE_MSG.path);
+  /* file yang masih terdaftar di arsip tidak dihapus langsung (sama dengan proxy) */
+  const listed = new Set(rowsOf("archive_documents").map(r => r.storage_path));
+  const out: Row[] = [];
+  for (const p of paths) {
+    const f = localFiles.get(p);
+    if (!f || listed.has(p)) continue;
+    out.push({ name: p, bucket_id: DEMO_ARCHIVE_BUCKET, id: f.id });
+    dropLocalFile(p);
+  }
+  return jsonRes(out);
+}
+function localSign(path: string, text: string | null): Response {
+  sweepArchiveLocal();
+  if (!demoArchivePathOk(path)) return storageErr(400, DEMO_ARCHIVE_MSG.path);
+  let want = NaN;
+  try { want = Number(JSON.parse(text || "{}").expiresIn); } catch { want = NaN; }
+  const ttl = Number.isFinite(want) && want >= 1 ? Math.min(Math.floor(want), DEMO_ARCHIVE_LINK_TTL_S) : DEMO_ARCHIVE_LINK_TTL_S;
+  if (!rowsOf("archive_documents").some(r => r.storage_path === path) || !localFiles.has(path)) return storageErr(404, DEMO_ARCHIVE_MSG.notFound, "not_found");
+  const token = "local." + uuid();
+  localLinks.set(token, { path, exp: Date.now() + ttl * 1000 });
+  return jsonRes({ signedURL: `${FILE_PREFIX}${token}?v=1` });
+}
+
+/** Ubah `signedUrl` hasil createSignedUrl() di demo menjadi URL yang dapat dibuka di origin aplikasi.
+    storage-js menyusun "<url storage klien demo (https://demo.supabase.co/storage/v1)>" + signedURL
+    (+ "&download=…"); host demo palsu itu tidak dapat dibuka, jadi bagian "/api/demo/file/…" dipakai
+    relatif terhadap origin ini. Token "local." (mode offline) → object URL Blob di tab ini; "static." →
+    file contoh /demo-docs/<nama>.pdf. Melempar Error (Bahasa Indonesia) bila tautan lokal tidak berlaku.
+    URL lain dikembalikan apa adanya. */
+export function resolveDemoFileUrl(signedUrl: string): string {
+  let u: URL;
+  try { u = new URL(signedUrl, typeof location !== "undefined" ? location.href : "http://localhost/"); } catch { return signedUrl; }
+  const i = u.pathname.indexOf(FILE_PREFIX);
+  if (i < 0) return signedUrl;
+  const token = u.pathname.slice(i + FILE_PREFIX.length);
+  if (token.startsWith("static.")) {
+    const name = token.slice("static.".length);
+    if (!DEMO_ARCHIVE_STATIC_RE.test("static:/demo-docs/" + name)) throw new Error(DEMO_ARCHIVE_MSG.badLink);
+    return "/demo-docs/" + name;
+  }
+  if (token.startsWith("local.")) {
+    const l = localLinks.get(token);
+    if (!l || l.exp < Date.now()) throw new Error(DEMO_ARCHIVE_MSG.expired);
+    const f = localFiles.get(l.path);
+    if (!f) throw new Error(DEMO_ARCHIVE_MSG.notFound);
+    if (!f.url) f.url = URL.createObjectURL(f.blob);
+    return f.url;
+  }
+  return u.pathname.slice(i) + u.search;
 }
 
 /* =====================================================================================
@@ -202,6 +381,7 @@ const TABLES: Record<string, Spec> = {
   checklist_responses: { m: "GH", unit: false },
   checklist_items: { m: "GH", unit: false },
   checklists: { m: "GH", unit: true },
+  archive_documents: { m: "GHPD", unit: true, required: ["uploaded_by"], strip: ["is_seed", "expires_at", "uploaded_by_name", "created_at"] },
 };
 const UNIQUE: Record<string, string[][]> = {
   inventory_items: [["unit_id", "item_code"]],
@@ -212,6 +392,7 @@ const UNIQUE: Record<string, string[][]> = {
   daily_watch_reports: [["unit_id", "duty_date"]],
   daily_watch_assignments: [["unit_id", "duty_date"]],
   phst_commander_reviews: [["daily_order_id"]],
+  archive_documents: [["storage_path"]],
 };
 const NUMERIC = ["quantity", "stock_ready", "stock_unready", "initial_quantity", "minimum_stock", "capacity_liters", "unit_price", "sequence_no", "manufacture_year"];
 const CLASSES = ["I", "III", "IV", "V", "VIII", "IX"];
@@ -224,7 +405,7 @@ const own = <T,>(map: Record<string, T>, key: string): T | undefined => (Object.
 
 let DB: Record<string, Row[]> | null = null;
 function store(): Record<string, Row[]> {
-  if (!DB) DB = buildDemoDataset(Date.now());
+  if (!DB) DB = { ...buildDemoDataset(Date.now()), archive_documents: DEMO_ARCHIVE_SEED.map(r => ({ ...r })) };
   return DB;
 }
 const rowsOf = (table: string): Row[] => { const s = store(); return (s[table] = s[table] || []); };
@@ -364,6 +545,7 @@ function defaults(table: string): Row {
     case "phst_commander_reviews": return { ...base, commander_note: null };
     case "daily_watch_reports": return { ...base, report_data: {}, additional_notes: "", status: "draft", approval_text: null, approved_by: null, approved_at: null, assignment_id: null, department_code: null };
     case "personnel": return { ...base, roster_period: d.slice(0, 8) + "01", sequence_no: null, rank_title: null, nrp: null, position: null, department_code: null };
+    case "archive_documents": return { ...base, doc_number: null, doc_date: null, department_code: null, classification: "biasa", description: null, mime_type: null, uploaded_by_name: null, is_seed: false, expires_at: null };
     default: return base;
   }
 }
@@ -465,6 +647,23 @@ function beforeInsert(table: string, r: Row) {
     throw new PgErr("P0001", "Laporan tidak dapat disetujui saat dibuat.");
   }
   if (table === "profiles") r.can_access_class_v = Array.isArray(r.stock_classes) && r.stock_classes.includes("V");
+  if (table === "archive_documents") prepareArchiveLocal(r);
+}
+/** Sama dengan private.demo_prepare_archive_document (database demo): file harus sudah terunggah, ukuran dan MIME
+    dari file, KABUZEN sebagai pengunggah, kedaluwarsa 24 jam; maks. 300 unggahan pengunjung. */
+function prepareArchiveLocal(r: Row) {
+  const f = typeof r.storage_path === "string" ? localFiles.get(r.storage_path) : undefined;
+  if (!f) throw new PgErr("23503", DEMO_ARCHIVE_MSG.missingFile);
+  if (rowsOf("archive_documents").filter(x => !x.is_seed).length >= DEMO_ARCHIVE_MAX_FILES) throw new PgErr("P0001", DEMO_ARCHIVE_MSG.full);
+  const trimOrNull = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : null);
+  const me = rowsOf("profiles").find(p => p.id === DEMO_USER_ID);
+  const now = Date.now();
+  Object.assign(r, {
+    unit_id: UNIT, uploaded_by: DEMO_USER_ID, is_seed: false, title: String(r.title ?? "").trim(), doc_number: trimOrNull(r.doc_number),
+    description: trimOrNull(r.description), department_code: trimOrNull(r.department_code), doc_date: trimOrNull(r.doc_date),
+    classification: trimOrNull(r.classification) || "biasa", file_name: String(r.file_name ?? "").trim(), size_bytes: f.size, mime_type: f.mime,
+    uploaded_by_name: (me && rankName(me)) || "KABUZEN", created_at: iso(now), expires_at: iso(now + DEMO_ARCHIVE_TTL_MS),
+  });
 }
 function beforeUpdate(table: string, old: Row, next: Row) {
   if (table === "phst_commander_reviews") throw new PgErr("42501", "Komandan Randu bersifat final dan tidak dapat diubah atau dihapus.");
@@ -658,7 +857,7 @@ function manageUser(p: Row): Row {
 
 /* ---------- penanganan permintaan lokal ---------- */
 const parseBody = (text: string | null): unknown => { if (!text) return null; try { return JSON.parse(text); } catch { return undefined; } };
-const LETTER: Record<string, string> = { GET: "G", HEAD: "H", POST: "P", PATCH: "U" };
+const LETTER: Record<string, string> = { GET: "G", HEAD: "H", POST: "P", PATCH: "U", DELETE: "D" };
 
 async function handleLocal(url: URL, method: string, headers: Headers, bodyText: string | null): Promise<Response> {
   const p = url.pathname, sp = url.searchParams;
@@ -671,7 +870,6 @@ async function handleLocal(url: URL, method: string, headers: Headers, bodyText:
   if (p.startsWith("/auth/v1/user")) return jsonRes(AUTH_USER);
   if (p.startsWith("/auth/v1/logout")) return new Response(null, { status: 204 });
   if (p.startsWith("/auth/v1/")) return jsonRes({ access_token: DEMO_JWT(), token_type: "bearer", expires_in: 3600 * 24 * 365, refresh_token: "demo", user: AUTH_USER });
-  if (p.startsWith("/storage/v1/")) return jsonRes({ error: "Dokumen tidak tersedia di demo.", message: "Dokumen tidak tersedia di demo." }, 400);
 
   /* posisi kapal: hanya-baca */
   if (/^\/rest\/v1\/vessel_gps_positions(\/|$)/.test(p)) {
@@ -693,7 +891,7 @@ async function handleLocal(url: URL, method: string, headers: Headers, bodyText:
     const m = p.match(/^\/rest\/v1\/(rpc\/)?([a-z_][a-z0-9_]*)\/?$/);
     if (!m) return errRes(new PgErr("PGRST205", "Sumber data tidak tersedia di demo."));
     const [, rpc, name] = m;
-    if (method === "DELETE") return errRes(new PgErr("ALNAV405", "Hapus data tidak tersedia di demo."));
+    if (method === "DELETE" && (rpc || name !== "archive_documents")) return errRes(new PgErr("ALNAV405", "Hapus data tidak tersedia di demo."));
 
     if (rpc) {
       const args = (body && typeof body === "object" && !Array.isArray(body) ? body : {}) as Row;
@@ -708,13 +906,14 @@ async function handleLocal(url: URL, method: string, headers: Headers, bodyText:
     if (!spec) return errRes(new PgErr("PGRST205", "Sumber data tidak tersedia di demo."));
     if (!own(LETTER, method) || !spec.m.includes(LETTER[method])) return errRes(new PgErr("ALNAV405", "Metode tidak tersedia untuk sumber data ini di demo."));
     if (name.startsWith("phst_")) ensureTodayLocal();
+    if (name === "archive_documents") sweepArchiveLocal();
     const table = name;
 
     if (method === "GET" || method === "HEAD") return readRes(rowsOf(table), method, sp, single);
 
     const representation = prefer.includes("return=representation");
     const ret = (rows: Row[], status: number): Response => {
-      if (!representation) return new Response(null, { status: method === "PATCH" ? 204 : 201 });
+      if (!representation) return new Response(null, { status: method === "POST" ? 201 : 204 });
       const out = project(rows, sp.get("select"));
       if (single) return out.length === 1 ? jsonRes(out[0], status) : errRes(new PgErr("PGRST116", "Data yang diminta harus tepat satu baris."));
       return jsonRes(out, status);
@@ -731,6 +930,7 @@ async function handleLocal(url: URL, method: string, headers: Headers, bodyText:
       const out = tx(() => list.map(input => {
         const r = normalize(table, input, "POST");
         coerce(r);
+        if (table === "archive_documents") { const e = demoArchiveCheckRow(r); if (e) throw new PgErr("23514", e); }
         if (keys) {
           const hit = rowsOf(table).find(x => keys.every(k => x[k] != null && String(x[k]) === String(r[k])));
           if (hit) {
@@ -751,6 +951,18 @@ async function handleLocal(url: URL, method: string, headers: Headers, bodyText:
         return row;
       }));
       return ret(out, 201);
+    }
+
+    /* DELETE (hanya archive_documents, satu id; dokumen contoh ditolak; file ikut dihapus seperti proxy) */
+    if (method === "DELETE") {
+      const ids = sp.getAll("id");
+      if (ids.length !== 1 || !/^eq\.[0-9a-f-]{36}$/i.test(ids[0])) return errRes(new PgErr("ALNAV400", "Hapus data harus menyebut satu baris (id)."));
+      for (const [k] of sp) if (k !== "id" && k !== "select" && k !== "unit_id") return errRes(new PgErr("ALNAV400", "Hapus data hanya dengan satu id."));
+      const targets = filterRows(rowsOf(table), sp);
+      if (targets.some(r => r.is_seed)) return errRes(new PgErr("42501", DEMO_ARCHIVE_MSG.seed));
+      store()[table] = rowsOf(table).filter(r => !targets.includes(r));
+      targets.forEach(r => dropLocalFile(r.storage_path));
+      return ret(targets, 200);
     }
 
     /* PATCH */
