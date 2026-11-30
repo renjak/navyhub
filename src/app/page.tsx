@@ -359,7 +359,7 @@ Administrasi kapal dan logbook operasional terpadu</p><div className="ship">KRI 
 {error&&<div className="error" role="alert">{error}</div>}<button disabled={busy}>{busy?"Memeriksa…":"Masuk ke ALNAV DMS"}</button></form><footer>Akses terbatas untuk pengguna yang berwenang.</footer></section></main>);
  if(!profile?.unit_id||!profile.is_active)return withLoader(<main className="login"><section className="loginbox">
 <img className="alnav-brand-logo alnav-login-logo" src="/branding/alnav-dms-logo.jpg" alt="Logo resmi ALNAV DMS"/><small>AKSES AKUN</small><h1>ALNAV DMS</h1><p>Akun berhasil masuk,
-tetapi belum diaktifkan atau belum ditautkan ke unit.</p><button onClick={()=>sb.auth.signOut()}>Keluar</button></section></main>);
+tetapi belum diaktifkan atau belum ditautkan ke unit.</p><button onClick={()=>sb.auth.signOut({scope:"local"})}>Keluar</button></section></main>);
  const unitId=profile.unit_id;
 return withLoader(<NavRuntimeProvider supabase={sb} unitId={profile.unit_id} isAdmin={isAdmin&&!IS_WEB_DEMO} autoSim={IS_WEB_DEMO} autoMaster={isAdmin&&!IS_WEB_DEMO}><IntroSplash/>{!IS_WEB_DEMO&&<IdleGuard sb={sb} email={user.email||""}/>}<div className="dg-app">
 <aside className="dg-glass dg-side">
@@ -371,7 +371,7 @@ return withLoader(<NavRuntimeProvider supabase={sb} unitId={profile.unit_id} isA
 <div className="dg-user">
 <div className="dg-avatar" aria-hidden="true">{initials}</div>
 <div className="dg-user-text"><b>{displayName}</b>{roleLabel&&<small lang="en">{roleLabel}</small>}</div>
-<button type="button" className="dg-icon-btn" aria-label={IS_WEB_DEMO?"Masuk ke aplikasi resmi":"Keluar"} title={IS_WEB_DEMO?"Demo · masuk ke aplikasi resmi":"Keluar"} onClick={()=>IS_WEB_DEMO?openRealSignIn():sb.auth.signOut()}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M15 4h3a2 2 0 012 2v12a2 2 0 01-2 2h-3M10 16l-4-4 4-4M6 12h10"/></svg></button>
+<button type="button" className="dg-icon-btn" aria-label={IS_WEB_DEMO?"Masuk ke aplikasi resmi":"Keluar"} title={IS_WEB_DEMO?"Demo · masuk ke aplikasi resmi":"Keluar"} onClick={()=>IS_WEB_DEMO?openRealSignIn():sb.auth.signOut({scope:"local"})}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M15 4h3a2 2 0 012 2v12a2 2 0 01-2 2h-3M10 16l-4-4 4-4M6 12h10"/></svg></button>
 </div>
 </aside>
 <main className="dg-main">

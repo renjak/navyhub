@@ -353,12 +353,13 @@ const fallbackFix = (): Row => ({
 let positions: Row[] = [fallbackFix()];
 let posLoaded = 0;
 let posFlight: Promise<void> | null = null;
-/** Ambil posisi nyata paling sering sekali per ~55 s (poll NavRuntime 60 s selalu dapat data baru).
+/** Ambil posisi nyata paling sering sekali per ~25 s (poll NavRuntime 30 s selalu dapat data baru; 2.1.8: web demo
+    mengikuti posisi GPS Admin yang dikirim tiap 30 s).
     Pembaca yang datang saat permintaan masih berjalan menunggu permintaan yang SAMA, sehingga layar
     pertama (intro, Telemetri, 3D) langsung memakai posisi nyata, bukan posisi cadangan. */
 function refreshPosition(): Promise<void> {
   if (posFlight) return posFlight;
-  if (Date.now() - posLoaded < 55_000) return Promise.resolve();
+  if (Date.now() - posLoaded < 25_000) return Promise.resolve();
   posLoaded = Date.now();
   posFlight = (async () => {
     const ctl = new AbortController();

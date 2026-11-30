@@ -63,7 +63,9 @@ type: project
   the Admin's Master GPS starts by itself and posts admin_device_gps every 30 s; that stored fix is the ship position for
   every account and the web demo (/api/demo-position). Offline/closed → everyone sees the last stored fix. The web demo
   never reads the visitor's location. The simulation never moves the shown position (still drives speed/heading/depth/
-  wind and the sailing 3D model). Master GPS is an ON/OFF switch; manual OFF is remembered for the tab session.
+  wind and the sailing 3D model). Master GPS is an ON/OFF switch; manual OFF is remembered per device (localStorage);
+  fixes with accuracy > 1000 m are not sent; web demo follows the Admin fix every ~30 s (owner: "Di web pun ikutin posisi
+  real GPS admin"); sign-out is local-scope so other devices never end the Admin GPS device's session.
   Owner: "Komandan tidak perlu diminta GPS, hanya 1, hanya admin saja patokannya" — only the single Admin account
   (production 30 Nov 2026: 1 active admin) is ever asked for location; Komandan, officers, viewers and demo visitors never.
 - Weather visibility must never be empty (owner, 2.1.8): BMKG closest entry → BMKG entry ≤ 3 h → METAR WIHH/WIII.

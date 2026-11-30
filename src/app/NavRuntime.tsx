@@ -65,6 +65,9 @@ const sensorTableMissing = (error: { code?: string } | null, status: number) =>
   status === 404 || (!!error && ["42P01", "PGRST205", "PGRST202"].includes(String(error.code || "")));
 
 /** Live = onboard ≤ 15 min, Admin proxy ≤ 2 min (same thresholds everywhere). */
+/** Akurasi terburuk yang masih dikirim sebagai posisi kapal oleh Master GPS (meter). */
+export const MAX_ADMIN_ACCURACY_M = 1000;
+
 export function fixState(f: Fix | null): "live" | "proxy" | "stale" | "none" {
   if (!f) return "none";
   const age = (Date.now() - new Date(f.position_at).getTime()) / 60000;
@@ -92,7 +95,11 @@ export function NavRuntimeProvider({ supabase, unitId, isAdmin, autoSim = false,
     if (error) { setGpsError(friendlyError(error)); return; }
     setGpsError(""); setGps(data ? toFix(data) : null);
   }, [supabase, unitId]);
-  useEffect(() => { void reload(); const t = window.setInterval(() => void reload(), 60000); return () => window.clearInterval(t); }, [reload]);
+  /* 2.1.8: tiap 30 detik (sama dengan irama kirim Master GPS Admin), agar semua tampilan — juga web demo lewat
+     /api/demo-position — mengikuti posisi Admin hampir seketika. */
+  useEffect(() => { void reload(); const t = window.setInterval(() => void reload(), 30000); return () => window.clearInterval(t); }, [reload]);
+  /* Sisa build Preview sebelumnya (GPS perangkat pengunjung): hapus lokasi yang pernah tersimpan. */
+  useEffect(() => { try { localStorage.removeItem("alnav-dms-device-fix"); } catch { /* ignore */ } }, []);
 
   /* onboard sensors — read-only; three small queries (latest gyro heading, latest depth, recent weather) */
   const loadSensors = useCallback(async () => {
@@ -135,7 +142,12 @@ export function NavRuntimeProvider({ supabase, unitId, isAdmin, autoSim = false,
   }, [sensorRows, sensorNow]);
 
   const publish = useCallback(async (pos: GeolocationPosition) => {
-    if (pending.current) return;
+    if (pending.current || !enabled.current) return;
+    /* Lokasi berakurasi buruk (mis. perkiraan IP/Wi-Fi laptop di darat) tidak dikirim sebagai posisi kapal. */
+    if (pos.coords.accuracy != null && pos.coords.accuracy > MAX_ADMIN_ACCURACY_M) {
+      setTrackState("ERROR"); setTrackError("Akurasi lokasi perangkat terlalu rendah (±" + Math.round(pos.coords.accuracy) + " m); posisi tidak dikirim. Aktifkan GPS perangkat.");
+      return;
+    }
     pending.current = true; setTrackError("");
     try {
       const { data: { session } } = await supabase.auth.getSession();
@@ -163,7 +175,7 @@ export function NavRuntimeProvider({ supabase, unitId, isAdmin, autoSim = false,
     if (!enabled.current || pending.current) return;
     if (typeof navigator === "undefined" || !navigator.geolocation) { setTrackState("UNAVAILABLE"); setTrackError("Perangkat ini tidak menyediakan layanan lokasi."); return; }
     setTrackState(s => (s === "ACTIVE" ? s : "ACQUIRING"));
-    navigator.geolocation.getCurrentPosition(p => void publish(p), err => {
+    navigator.geolocation.getCurrentPosition(p => { if (enabled.current) void publish(p); }, err => {
       setTrackState("ERROR");
       setTrackError(err.code === 1 ? "Izin lokasi ditolak. Izinkan ALNAV DMS mengakses lokasi di pengaturan browser." : err.code === 2 ? "Lokasi perangkat belum tersedia. Periksa GPS dan layanan lokasi." : "GPS perangkat belum merespons. Akan dicoba lagi.");
     }, { enableHighAccuracy: true, maximumAge: 10000, timeout: 20000 });
@@ -185,13 +197,15 @@ export function NavRuntimeProvider({ supabase, unitId, isAdmin, autoSim = false,
   /* Admin = posisi kapal (2.1.8): Master GPS mulai sendiri di aplikasi kapal; bila Admin menghentikannya, pilihan itu
      diingat untuk sesi tab ini (sessionStorage) sehingga tidak langsung menyala lagi. Lokasi dikirim tiap 30 detik ke
      /api/gps dan tersimpan; saat perangkat Admin offline semua pengguna melihat posisi terakhir yang tersimpan. */
+  /* Pilihan OFF diingat PER PERANGKAT (localStorage): perangkat Admin lain (mis. laptop di darat) cukup dimatikan
+     sekali dan tidak akan menimpa posisi kapal lagi; perangkat GPS utama tetap menyala otomatis. */
   const masterOffKey = "alnav-dms-master-off";
-  const startMasterByUser = useCallback(() => { try { sessionStorage.removeItem(masterOffKey); } catch { /* ignore */ } startMaster(); }, [startMaster]);
-  const stopMasterByUser = useCallback(() => { try { sessionStorage.setItem(masterOffKey, "1"); } catch { /* ignore */ } stopMaster(); }, [stopMaster]);
+  const startMasterByUser = useCallback(() => { try { localStorage.removeItem(masterOffKey); } catch { /* ignore */ } startMaster(); }, [startMaster]);
+  const stopMasterByUser = useCallback(() => { try { localStorage.setItem(masterOffKey, "1"); } catch { /* ignore */ } stopMaster(); }, [stopMaster]);
   useEffect(() => {
     if (!autoMaster || !isAdmin) return;
     let off = false;
-    try { off = sessionStorage.getItem(masterOffKey) === "1"; } catch { /* ignore */ }
+    try { off = localStorage.getItem(masterOffKey) === "1"; } catch { /* ignore */ }
     if (!off) startMaster();
   }, [autoMaster, isAdmin, startMaster]);
 
