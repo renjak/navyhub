@@ -20,13 +20,18 @@
    sama seperti supabase/demo/v215.sql (termasuk divisi tetap per departemen dan "Tarik kembali" laporan yang diajukan).
    vessel_sensor_readings hanya-baca dan kosong (tidak ada data sensor demo tersimpan; ingest tidak pernah tersedia).
    Versi 2.1.6: Rencana Bekal Ulang (+ baris) dan Rakit Penolong dihapus dari aplikasi dan database demo
-   (supabase/demo/v216.sql); tabelnya tidak lagi ada di daftar izin maupun di mesin lokal. */
+   (supabase/demo/v216.sql); tabelnya tidak lagi ada di daftar izin maupun di mesin lokal.
+   Versi 2.1.7: Papan Komando (command_board: OPERASI/BINPANG + Perintah Khusus Komandan) — GET/HEAD dan PATCH saja
+   (aturan bersama DEMO_V217_SPECS di dataset.ts, sama dengan proxy): PATCH hanya operation_mode/operation_name/
+   special_order, boleh dengan id=eq.<uuid> atau hanya unit (satu baris per unit), tanpa POST/DELETE; trigger
+   guard_command_board ditiru di sini (pesan dan kode galat sama dengan migrasi produksi dan supabase/demo/v217.sql). */
 import {
   buildDemoDataset, demoTemplates, DEMO_UNIT_ID, DEMO_USER_ID, type DemoRow,
   DEMO_ARCHIVE_BUCKET, DEMO_ARCHIVE_SEED, DEMO_ARCHIVE_TTL_MS, DEMO_ARCHIVE_UPLOADS_PER_HOUR, DEMO_ARCHIVE_MAX_FILES,
   DEMO_ARCHIVE_MAX_TOTAL_BYTES, DEMO_ARCHIVE_MAX_BYTES, DEMO_ARCHIVE_LINK_TTL_S, DEMO_ARCHIVE_MSG, DEMO_ARCHIVE_MAGIC_LEN,
   DEMO_ARCHIVE_STATIC_RE, demoArchiveCheckFile, demoArchiveCheckRow, demoArchiveMimeFor, demoArchivePathOk,
   buildDemoV215Dataset, demoReadinessSnapshot, DEMO_V215_TABLES, DEMO_V215_SPECS, DEMO_V215_MSG, type DemoV215Table,
+  buildDemoV217Dataset, DEMO_V217_TABLES, DEMO_V217_SPECS, DEMO_COMMAND_BOARD_MSG, demoPatchColumnMsg,
 } from "./dataset";
 import { DEPARTMENT_DIVISIONS, divisionsFor } from "../orgDivisions";
 
@@ -372,7 +377,11 @@ function refreshPosition(): Promise<void> {
 /* =====================================================================================
    Mesin lokal (cadangan offline) — meniru PostgREST + trigger/RPC database demo
    ===================================================================================== */
-type Spec = { m: string; unit: boolean; upsert?: string[]; required?: string[]; optional?: string[]; strip?: string[]; stripPatch?: string[]; updatedAt?: boolean; deleteFilters?: string[] };
+type Spec = {
+  m: string; unit: boolean; upsert?: string[]; required?: string[]; optional?: string[]; strip?: string[]; stripPatch?: string[]; updatedAt?: boolean; deleteFilters?: string[];
+  /** Versi 2.1.7: kolom satu-satunya yang boleh di-PATCH; PATCH tanpa id (tabel satu baris per unit). */
+  patchOnly?: string[]; patchByUnit?: boolean;
+};
 /* Daftar izin & normalisasi SAMA dengan proxy (src/app/api/demo/[...path]/route.ts). */
 const TABLES: Record<string, Spec> = {
   profiles: { m: "GH", unit: true, updatedAt: true },
@@ -397,6 +406,11 @@ const TABLES: Record<string, Spec> = {
   ...Object.fromEntries(DEMO_V215_TABLES.map(t => {
     const v = DEMO_V215_SPECS[t];
     return [t, { m: v.m, unit: true, required: v.required, optional: v.optional, strip: v.strip, updatedAt: v.updatedAt, deleteFilters: v.deleteFilters } satisfies Spec];
+  })),
+  /* Versi 2.1.7: Papan Komando (aturan bersama dengan proxy: DEMO_V217_SPECS); updated_at diisi trigger tiruan */
+  ...Object.fromEntries(DEMO_V217_TABLES.map(t => {
+    const v = DEMO_V217_SPECS[t];
+    return [t, { m: v.m, unit: true, strip: v.strip, patchOnly: v.patchOnly, patchByUnit: v.patchByUnit } satisfies Spec];
   })),
 };
 const V215 = new Set<string>(DEMO_V215_TABLES);
@@ -428,7 +442,7 @@ let DB: Record<string, Row[]> | null = null;
 function store(): Record<string, Row[]> {
   if (!DB) {
     const now = Date.now(), base = buildDemoDataset(now);
-    DB = { ...base, ...buildDemoV215Dataset(now, base), archive_documents: DEMO_ARCHIVE_SEED.map(r => ({ ...r })) };
+    DB = { ...base, ...buildDemoV215Dataset(now, base), ...buildDemoV217Dataset(now, base), archive_documents: DEMO_ARCHIVE_SEED.map(r => ({ ...r })) };
   }
   return DB;
 }
@@ -712,6 +726,7 @@ function beforeUpdate(table: string, old: Row, next: Row) {
   }
   if (table === "profiles") next.can_access_class_v = Array.isArray(next.stock_classes) && next.stock_classes.includes("V");
   if (V215.has(table)) guard215("UPDATE", table, old, next);
+  if (table === "command_board") guardCommandBoard(old, next);
 }
 /* numeric(14,2) in production: quantities and balances are kept to 2 decimals */
 const round2 = (n: number) => Math.round(n * 100) / 100;
@@ -995,6 +1010,46 @@ function beforeDelete215(table: string, old: Row) {
   }
 }
 
+/* =====================================================================================
+   Versi 2.1.7 — trigger guard_command_board (migrasi produksi 20261130150000 = supabase/demo/v217.sql) di mesin lokal:
+   hanya Komandan/Admin aktif (di demo selalu KABUZEN = admin); status 'operasi'/'binpang' (huruf disamakan); nama operasi
+   dirapikan (spasi beruntun → satu spasi, dipangkas), 1–120 karakter, wajib bila OPERASI dan dibiarkan saat BINPANG;
+   Perintah Khusus dipangkas, kosong → null, maks. 4000 karakter; id/unit_id/created_at tidak berubah; *_by/_name/_at
+   hanya berganti bila bagian itu berubah (nilai dari klien diabaikan). Tanpa INSERT/DELETE (metode tidak tersedia).
+   ===================================================================================== */
+/** \s pada regexp PostgreSQL (spasi, tab, baris baru, CR, FF, VT); btrim bawaan hanya memangkas spasi. */
+const PG_WS_RUN = /[ \t\n\r\f\v]+/g;
+const PG_WS_EDGES = /^[ \t\n\r\f\v]+|[ \t\n\r\f\v]+$/g;
+const btrimSpaces = (v: string) => v.replace(/^ +| +$/g, "");
+/** Nilai JSON → teks seperti PostgREST mengisi kolom text (objek/array menjadi teks JSON). */
+const pgText = (v: unknown): string | null => (v == null ? null : typeof v === "object" ? JSON.stringify(v) : String(v));
+function guardCommandBoard(old: Row, r: Row) {
+  const M = DEMO_COMMAND_BOARD_MSG;
+  const me = me215();
+  if (!me || !me.is_active || !me.unit_id || !["admin", "commander"].includes(roleOf(me))) throw new PgErr("42501", M.role);
+  const name = rankName(me), now = iso(Date.now());
+  const mode = pgText(r.operation_mode);
+  r.operation_mode = mode === null ? null : btrimSpaces(mode).toLowerCase();
+  if (r.operation_mode !== "operasi" && r.operation_mode !== "binpang") throw new PgErr("23514", M.mode);
+  r.operation_name = btrimSpaces((pgText(r.operation_name) ?? "").replace(PG_WS_RUN, " ")) || null;
+  if (clen(r.operation_name) > 120) throw new PgErr("23514", M.nameLength);
+  if (r.operation_mode === "operasi" && r.operation_name === null) throw new PgErr("23514", M.nameRequired);
+  r.special_order = (pgText(r.special_order) ?? "").replace(PG_WS_EDGES, "") || null;
+  if (clen(r.special_order) > 4000) throw new PgErr("23514", M.orderLength);
+  Object.assign(r, { id: old.id, unit_id: old.unit_id, created_at: old.created_at });
+  if (me.unit_id !== old.unit_id) throw new PgErr("42501", M.notOwnUnit);
+  const modeChanged = !same215(r.operation_mode, old.operation_mode) || !same215(r.operation_name, old.operation_name);
+  const orderChanged = !same215(r.special_order, old.special_order);
+  Object.assign(r, modeChanged
+    ? { mode_updated_by: me.id, mode_updated_by_name: name, mode_updated_at: now }
+    : { mode_updated_by: old.mode_updated_by ?? null, mode_updated_by_name: old.mode_updated_by_name ?? null, mode_updated_at: old.mode_updated_at });
+  Object.assign(r, orderChanged
+    ? { special_order_updated_by: me.id, special_order_updated_by_name: name, special_order_updated_at: now }
+    : { special_order_updated_by: old.special_order_updated_by ?? null, special_order_updated_by_name: old.special_order_updated_by_name ?? null,
+        special_order_updated_at: old.special_order_updated_at ?? null });
+  r.updated_at = modeChanged || orderChanged ? now : old.updated_at;
+}
+
 /* ---------- demo_ensure_today (lokal): logbook PHST hari ini bila tab terbuka melewati tengah malam ---------- */
 let ensuredDay = "";
 function ensureTodayLocal() {
@@ -1263,12 +1318,14 @@ async function handleLocal(url: URL, method: string, headers: Headers, bodyText:
       return ret(targets, 200);
     }
 
-    /* PATCH */
+    /* PATCH (Versi 2.1.7: tabel satu baris per unit — command_board — boleh tanpa id; kolom dibatasi patchOnly) */
     const idf = sp.getAll("id");
-    if (!idf.some(v => /^eq\.[0-9a-f-]{36}$/i.test(v))) return errRes(new PgErr("ALNAV400", "Perubahan data harus menyebut satu baris (id)."));
+    if (!spec.patchByUnit && !idf.some(v => /^eq\.[0-9a-f-]{36}$/i.test(v))) return errRes(new PgErr("ALNAV400", "Perubahan data harus menyebut satu baris (id)."));
     if (!body || typeof body !== "object" || Array.isArray(body)) return errRes(new PgErr("ALNAV400", "Perubahan data harus berupa satu objek."));
     const patch = normalize(table, body as Row, "PATCH");
     coerce(patch);
+    const notAllowed = spec.patchOnly ? Object.keys(patch).find(k => !spec.patchOnly!.includes(k)) : undefined;
+    if (notAllowed !== undefined) return errRes(new PgErr("ALNAV400", demoPatchColumnMsg(notAllowed)));
     if (!Object.keys(patch).length) return errRes(new PgErr("ALNAV400", "Tidak ada kolom yang dapat diubah."));
     const out = tx(() => {
       const targets = filterRows(rowsOf(table), sp);

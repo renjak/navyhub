@@ -4,7 +4,7 @@ import {
   DEMO_UNIT_ID, DEMO_USER_ID, DEMO_ARCHIVE_BUCKET, DEMO_ARCHIVE_MAX_BYTES, DEMO_ARCHIVE_TTL_MS, DEMO_ARCHIVE_UPLOADS_PER_HOUR,
   DEMO_ARCHIVE_MAX_FILES, DEMO_ARCHIVE_MAX_TOTAL_BYTES, DEMO_ARCHIVE_LINK_TTL_S, DEMO_ARCHIVE_INLINE_EXT, DEMO_ARCHIVE_MSG,
   DEMO_ARCHIVE_MAGIC_LEN, demoArchiveCheckFile, demoArchiveCheckRow, demoArchiveExt, demoArchiveMimeFor, demoArchivePathOk,
-  DEMO_V215_TABLES, DEMO_V215_SPECS,
+  DEMO_V215_TABLES, DEMO_V215_SPECS, DEMO_V217_TABLES, DEMO_V217_SPECS, demoPatchColumnMsg,
 } from "../../../demo/dataset";
 
 /* Proxy demo web bersama (KABUZEN) → proyek Supabase DEMO (bukan produksi).
@@ -39,7 +39,13 @@ import {
      vessel_sensor_readings hanya GET/HEAD (selalu kosong di demo); fungsi ingest sensor/GPS tidak pernah dibuka.
      Sebelum baca tabel 2.1.5, proxy memanggil demo_ensure_v215() paling sering sekali per 10 menit per instance.
      "Tarik kembali" (PATCH {status:'draft'} dengan id + status=eq.diajukan) lewat jalur PATCH biasa; trigger demo
-     memutuskan. */
+     memutuskan.
+   - Versi 2.1.7 (daftar izin bersama DEMO_V217_SPECS): command_board (Papan Komando: OPERASI/BINPANG + Perintah Khusus
+     Komandan, satu baris per unit) hanya GET/HEAD dan PATCH — tanpa POST/DELETE (405). Body PATCH hanya boleh
+     operation_mode, operation_name, special_order (kolom yang diisi trigger dibuang, kolom lain 400); unit selalu
+     dipaksa ke unit demo; PATCH boleh dengan id=eq.<uuid> atau hanya filter unit (tabel berisi satu baris per unit).
+     Validasi dan pelaku (KABUZEN) diputuskan trigger guard_command_board di database demo (supabase/demo/v217.sql).
+     Sebelum baca, proxy memanggil demo_ensure_v215() (batas sama) yang juga memastikan baris papan unit demo ada. */
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -78,6 +84,10 @@ type TableSpec = {
   check?: (row: Record<string, unknown>, count: number) => string | null;
   /** Columns the proxy always sets on POST (after `check`). */
   force?: () => Record<string, unknown>;
+  /** Versi 2.1.7: the only columns a PATCH body may carry (after `strip`); anything else → 400. */
+  patchOnly?: string[];
+  /** Versi 2.1.7: one row per unit, so PATCH may target the (forced) demo unit without id=eq.<uuid>. */
+  patchByUnit?: boolean;
 };
 const TABLES: Record<string, TableSpec> = {
   profiles: { m: "GH", unit: true },
@@ -108,9 +118,15 @@ const TABLES: Record<string, TableSpec> = {
     const v = DEMO_V215_SPECS[name];
     return [name, { m: v.m, unit: true, required: v.required, optional: v.optional, strip: v.strip, maxRows: v.maxRows, deleteFilters: v.deleteFilters } satisfies TableSpec];
   })),
+  /* Versi 2.1.7: Papan Komando — GET/HEAD/PATCH saja; trigger database demo memvalidasi dan mengisi pelaku. */
+  ...Object.fromEntries(DEMO_V217_TABLES.map(name => {
+    const v = DEMO_V217_SPECS[name];
+    return [name, { m: v.m, unit: true, strip: v.strip, patchOnly: v.patchOnly, patchByUnit: v.patchByUnit } satisfies TableSpec];
+  })),
 };
-/** Tabel 2.1.5 yang isinya dijaga demo_ensure_v215() (tabel sensor tidak: selalu kosong). */
-const V215_ENSURE = new Set<string>(DEMO_V215_TABLES.filter(n => n !== "vessel_sensor_readings"));
+/** Tabel yang isinya dijaga demo_ensure_v215(): tabel 2.1.5 (kecuali sensor: selalu kosong) dan, sejak v217.sql,
+    baris Papan Komando unit demo. */
+const V215_ENSURE = new Set<string>([...DEMO_V215_TABLES.filter(n => n !== "vessel_sensor_readings"), ...DEMO_V217_TABLES]);
 /* ---------- row checks (function declarations: hoisted above TABLES) ---------- */
 const PHST_CATEGORIES = ["A. SITUASI", "B. TUGAS POKOK", "C. UMUM", "D. KHUSUS", "F. LAIN-LAIN", "PHST META"];
 /** Several rows in one request are only accepted in the PHST-import shape (page.tsx importPhstPlans). */
@@ -378,7 +394,7 @@ function validateQuery(t: Target, method: string, sp: URLSearchParams): Query | 
     out.append(k, v);
   }
   if (t.kind === "table" && t.spec.unit && method !== "POST") out.append("unit_id", `eq.${DEMO_UNIT_ID}`);
-  if (method === "PATCH" && !hasId) return "Perubahan data harus menyebut satu baris (id).";
+  if (method === "PATCH" && !hasId && !(t.kind === "table" && t.spec.patchByUnit)) return "Perubahan data harus menyebut satu baris (id).";
   if (method === "DELETE" && (!hasId || out.getAll("id").length !== 1)) return "Hapus data harus menyebut satu baris (id).";
   return { params: out, columns, conflict };
 }
@@ -432,6 +448,10 @@ function normalizeRow(spec: TableSpec, input: Record<string, unknown>, method: "
   if (method === "PATCH") for (const k of spec.stripPatch || []) delete row[k];
   for (const k of spec.required || []) if (method === "POST" || k in row) row[k] = DEMO_USER_ID;
   for (const k of spec.optional || []) if (row[k] !== undefined && row[k] !== null) row[k] = DEMO_USER_ID;
+  if (method === "PATCH" && spec.patchOnly) {
+    const bad = Object.keys(row).find(k => !spec.patchOnly!.includes(k));
+    if (bad !== undefined) return demoPatchColumnMsg(bad);
+  }
   return row;
 }
 

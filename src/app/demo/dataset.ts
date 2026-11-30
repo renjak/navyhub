@@ -593,7 +593,8 @@ export const DEMO_ARCHIVE_SEED: ReadonlyArray<Readonly<DemoRow>> = [
    supabase/demo/v216.sql.) Seluruh isi FIKTIF dan bertanda "(demo)". Tidak ada data sensor onboard yang tersimpan:
    vessel_sensor_readings selalu kosong di demo. Haluan gyro, kedalaman dan cuaca di layar demo berasal dari
    simulasi kalimat NMEA di memori (src/app/nmeaSim.ts, berlabel "SIMULASI NMEA"), tidak pernah disimpan.
-   Isi dan aturan sama dengan supabase/demo/v215.sql (public.demo_ensure_v215, versi akhir di v216.sql):
+   Isi dan aturan sama dengan supabase/demo/v215.sql (public.demo_ensure_v215, versi akhir di v217.sql — Versi 2.1.7:
+   laporan contoh hari ini yang diajukan/Diketahui Komandan semuanya "siap", lihat DEMO_READINESS_SIN_SUMMARY):
      - Laporan Kesiapan tingkat departemen kemarin dan hari ini untuk OPS/SIN/EKA/LOG (draf, diajukan, diketahui
        Komandan), ditambah laporan divisi hari ini menurut struktur organisasi (src/app/orgDivisions.ts):
        OPS Senbah + Navkom, SIN MPK + MB, LOG Minlog (draf/diajukan); EKA tanpa divisi;
@@ -610,8 +611,14 @@ export type DemoV215Table = (typeof DEMO_V215_TABLES)[number];
 /** Aturan daftar izin bersama untuk proxy /api/demo (route.ts) dan mesin offline (demo/data.ts).
     m: G=GET H=HEAD P=POST U=PATCH D=DELETE. required/optional = kolom pelaku yang dipaksa KABUZEN;
     strip = kolom yang selalu diisi trigger (dibuang dari body POST/PATCH); deleteFilters = filter eq tambahan
-    yang boleh menyertai DELETE id=eq.<uuid> (UI mengirim mis. status=eq.draft). */
-export type DemoV215Spec = { m: string; required?: string[]; optional?: string[]; strip?: string[]; maxRows?: number; deleteFilters?: string[]; updatedAt?: boolean };
+    yang boleh menyertai DELETE id=eq.<uuid> (UI mengirim mis. status=eq.draft).
+    Versi 2.1.7: patchOnly = satu-satunya kolom yang boleh ada di body PATCH (setelah kolom strip dibuang; kolom lain
+    → 400 demoPatchColumnMsg); patchByUnit = PATCH boleh tanpa id=eq.<uuid> karena tabel itu berisi tepat satu baris
+    per unit dan unit selalu dipaksa ke unit demo. */
+export type DemoV215Spec = {
+  m: string; required?: string[]; optional?: string[]; strip?: string[]; maxRows?: number; deleteFilters?: string[]; updatedAt?: boolean;
+  patchOnly?: string[]; patchByUnit?: boolean;
+};
 export const DEMO_V215_SPECS: Readonly<Record<DemoV215Table, DemoV215Spec>> = {
   readiness_reports: {
     m: "GHPUD", required: ["created_by"], deleteFilters: ["status"], updatedAt: true,
@@ -673,7 +680,16 @@ type ReadyDef = {
   /** Divisi (ejaan baku src/app/orgDivisions.ts); tanpa = tingkat departemen. */
   division?: string;
 };
-/** Sama dengan daftar VALUES pada public.demo_ensure_v215 (v215.sql). */
+/** Versi 2.1.7 (keputusan pemilik 30 Nov 2026: "simulasikan bahwa status kapal adalah SIAP"): laporan contoh HARI INI
+    yang sudah diajukan atau Diketahui Komandan semuanya "siap" pada ketiga aspek, sehingga "Status Kesiapan Kapal" di
+    Dasbor (tingkat terburuk laporan hari ini yang Diketahui Komandan) dan ubin "Kesiapan Kapal" (laporan hari ini yang
+    sudah diajukan) sama-sama SIAP. Draf hari ini boleh "siap_terbatas" (rantai divisi → departemen → Komandan tetap
+    terlihat), tidak ada yang "tidak_siap". Teks SIN hari ini (ringkasan + Catatan Komandan) diganti karena teks lama
+    menyatakan Mesin utama 2 tidak dapat dioperasikan. Sama persis dengan supabase/demo/v217.sql. */
+export const DEMO_READINESS_SIN_SUMMARY =
+  "Mesin utama 1–3 dan generator siap dioperasikan. Pemeriksaan dudukan dan kopling Mesin utama 2 berlanjut sesuai jadwal perawatan. (demo)";
+export const DEMO_READINESS_SIN_NOTE = "Laporkan hasil pemeriksaan dudukan dan kopling Mesin utama 2 kepada Komandan. (demo)";
+/** Sama dengan daftar VALUES pada public.demo_ensure_v215 (versi akhir di supabase/demo/v217.sql). */
 const READINESS_DEFS: ReadyDef[] = [
   { d: -1, dept: "OPS", status: "diketahui", p: "siap", m: "siap", l: "siap", by: ACC.dimas, t: "07:05", sub: [ACC.dimas, "07:20"], ack: [ACC.komandan, "08:10", null],
     summary: "Personel lengkap. Senjata dan sekoci siap; karat ringan pada dudukan Meriam 30 MM dijadwalkan perawatan. (demo)" },
@@ -684,25 +700,25 @@ const READINESS_DEFS: ReadyDef[] = [
     summary: "Peralatan navigasi dan komunikasi siap. SATCOM melemah saat cuaca buruk (ditunda, menunggu suku cadang). (demo)" },
   { d: -1, dept: "LOG", status: "diajukan", p: "siap_terbatas", m: "siap", l: "siap_terbatas", by: ACC.bagus, t: "07:15", sub: [ACC.kabuzen, "09:05"],
     summary: "Dua awak logistik sedang cuti. Tangki HSD perlu diisi ulang; bahan makanan cukup. (demo)" },
-  { d: 0, dept: "OPS", status: "diajukan", p: "siap", m: "siap_terbatas", l: "siap", by: ACC.dimas, t: "07:05", sub: [ACC.dimas, "07:20"],
+  { d: 0, dept: "OPS", status: "diajukan", p: "siap", m: "siap", l: "siap", by: ACC.dimas, t: "07:05", sub: [ACC.dimas, "07:20"],
     summary: "Personel lengkap. Meriam 30 MM menunggu perawatan dudukan; senapan mesin dan peluncur roket siap. (demo)" },
-  { d: 0, dept: "SIN", status: "diketahui", p: "siap", m: "tidak_siap", l: "siap", by: ACC.rizky, t: "07:10", sub: [ACC.rizky, "07:25"],
-    ack: [ACC.komandan, "08:15", "Mesin utama 2 jangan dihidupkan sebelum dinyatakan aman oleh Kadep Mesin. (demo)"],
-    summary: "Mesin utama 2 belum dapat dioperasikan (perbaikan dudukan dan kopling). Kapal hanya berlayar dengan dua mesin. (demo)" },
+  { d: 0, dept: "SIN", status: "diketahui", p: "siap", m: "siap", l: "siap", by: ACC.rizky, t: "07:10", sub: [ACC.rizky, "07:25"],
+    ack: [ACC.komandan, "08:15", DEMO_READINESS_SIN_NOTE],
+    summary: DEMO_READINESS_SIN_SUMMARY },
   { d: 0, dept: "EKA", status: "draft", p: "siap", m: "siap_terbatas", l: "siap", by: ACC.fajar, t: "07:00",
     summary: "Radar navigasi berkedip pada skala 12 NM; radar kedua siap. (demo)" },
   { d: 0, dept: "LOG", status: "draft", p: "siap_terbatas", m: "siap", l: "siap_terbatas", by: ACC.bagus, t: "07:15",
     summary: "Dua awak logistik sedang cuti. Pengisian ulang HSD sedang dijadwalkan. (demo)" },
   /* laporan divisi hari ini (struktur organisasi tetap; hanya singkatan resmi, tanpa kepanjangan) */
-  { d: 0, dept: "OPS", division: "Senbah", status: "diajukan", p: "siap", m: "siap_terbatas", l: "siap", by: ACC.dimas, t: "06:40", sub: [ACC.dimas, "06:55"],
+  { d: 0, dept: "OPS", division: "Senbah", status: "diajukan", p: "siap", m: "siap", l: "siap", by: ACC.dimas, t: "06:40", sub: [ACC.dimas, "06:55"],
     summary: "Laporan Divisi Senbah: personel lengkap; satu peralatan divisi menunggu perawatan berkala. (demo)" },
   { d: 0, dept: "OPS", division: "Navkom", status: "draft", p: "siap", m: "siap", l: "siap", by: ACC.dimas, t: "06:45",
     summary: "Laporan Divisi Navkom: personel dan peralatan divisi siap. (demo)" },
-  { d: 0, dept: "SIN", division: "MPK", status: "diajukan", p: "siap", m: "siap_terbatas", l: "siap", by: ACC.rizky, t: "06:50", sub: [ACC.rizky, "07:00"],
+  { d: 0, dept: "SIN", division: "MPK", status: "diajukan", p: "siap", m: "siap", l: "siap", by: ACC.rizky, t: "06:50", sub: [ACC.rizky, "07:00"],
     summary: "Laporan Divisi MPK: satu peralatan divisi dalam perbaikan; peralatan cadangan siap dipakai. (demo)" },
   { d: 0, dept: "SIN", division: "MB", status: "draft", p: "siap_terbatas", m: "siap", l: "siap", by: ACC.rizky, t: "06:55",
     summary: "Laporan Divisi MB: satu awak divisi sedang cuti; tugas jaga ditutup awak lain. (demo)" },
-  { d: 0, dept: "LOG", division: "Minlog", status: "diajukan", p: "siap", m: "siap", l: "siap_terbatas", by: ACC.bagus, t: "07:00", sub: [ACC.kabuzen, "07:30"],
+  { d: 0, dept: "LOG", division: "Minlog", status: "diajukan", p: "siap", m: "siap", l: "siap", by: ACC.bagus, t: "07:00", sub: [ACC.kabuzen, "07:30"],
     summary: "Laporan Divisi Minlog: bahan makanan cukup; beberapa barang menunggu pengadaan. (demo)" },
 ];
 export const DEMO_NIGHT_ORDER_BODY = [
@@ -787,4 +803,70 @@ export function buildDemoV215Dataset(nowMs: number, base: Record<string, DemoRow
   })));
 
   return { readiness_reports, night_orders, night_order_acks, crew_notices, tide_entries, vessel_sensor_readings: [] };
+}
+
+/* =====================================================================================
+   Versi 2.1.7 (demo): Papan Komando — public.command_board, satu baris per unit (keputusan pemilik 30 Nov 2026).
+   - Status OPERASI/BINPANG di bawah "Status Kesiapan Kapal": dua baris tetap "OPERASI : <nama operasi>" dan
+     "BINPANG", tepat satu yang menyala. Pengaturan komando manual oleh Komandan/Admin, TIDAK diturunkan dari kondisi
+     kapal. Nama operasi saat ini dari pemilik: "Laskar Sakti-26".
+   - Perintah Khusus: perintah tambahan Komandan (bukan per departemen) yang berlaku terus sampai diubah. Isi contoh
+     FIKTIF bertanda "(demo)".
+   Kolom, CHECK dan perilaku trigger sama dengan migrasi produksi supabase/migrations/20261130150000_v217_command_board.sql
+   (database demo: supabase/demo/v217.sql; isi contoh identik dengan public.demo_ensure_v215() di file itu).
+   Proxy /api/demo dan mesin offline: GET/HEAD dan PATCH saja (tanpa POST/DELETE); PATCH hanya kolom operation_mode,
+   operation_name, special_order (kolom yang diisi trigger dibuang, kolom lain ditolak); unit selalu unit demo; pelaku
+   KABUZEN (admin) sehingga pengunjung dapat mencoba tombol "Ubah".
+   ===================================================================================== */
+export const DEMO_V217_TABLES = ["command_board"] as const;
+export type DemoV217Table = (typeof DEMO_V217_TABLES)[number];
+/** Kolom yang selalu diisi trigger guard_command_board (nilai dari klien diabaikan) — dibuang dari body PATCH. */
+const COMMAND_BOARD_TRIGGER_COLUMNS = [
+  "mode_updated_by", "mode_updated_by_name", "mode_updated_at", "special_order_updated_by", "special_order_updated_by_name",
+  "special_order_updated_at", "created_at", "updated_at",
+];
+export const DEMO_V217_SPECS: Readonly<Record<DemoV217Table, DemoV215Spec>> = {
+  command_board: { m: "GHU", strip: COMMAND_BOARD_TRIGGER_COLUMNS, patchOnly: ["operation_mode", "operation_name", "special_order"], patchByUnit: true },
+};
+/** Pesan bila body PATCH memuat kolom di luar patchOnly (proxy dan mesin offline). */
+export const demoPatchColumnMsg = (column: string) => `Kolom "${String(column).slice(0, 40)}" tidak dapat diubah di demo.`;
+/** Pesan trigger guard_command_board (sama dengan migrasi produksi; dipakai mesin offline). */
+export const DEMO_COMMAND_BOARD_MSG = {
+  signIn: "Papan Komando memerlukan akun yang sedang masuk.",
+  role: "Status operasi dan Perintah Khusus hanya dapat diubah oleh Komandan atau Admin.",
+  ownUnit: "Papan Komando hanya dapat diisi untuk unit Anda sendiri.",
+  notOwnUnit: "Papan Komando ini bukan milik unit Anda.",
+  mode: "Pilih status OPERASI atau BINPANG.",
+  nameRequired: "Nama operasi wajib diisi bila status OPERASI.",
+  nameLength: "Nama operasi maksimal 120 karakter.",
+  orderLength: "Perintah Khusus maksimal 4000 karakter.",
+} as const;
+/** Nama operasi saat ini — dari pemilik (30 Nov 2026), sama dengan seed migrasi produksi. */
+export const DEMO_OPERATION_NAME = "Laskar Sakti-26";
+/** Perintah Khusus contoh (FIKTIF). Sama persis dengan supabase/demo/v217.sql. */
+export const DEMO_SPECIAL_ORDER =
+  "Tingkatkan pengamatan di alur pelayaran dan laporkan setiap kontak kapal yang tidak dikenal kepada Perwira Jaga dan Komandan. "
+  + "Disiplin komunikasi radio tetap berlaku sampai perintah ini diubah. (demo)";
+/** Id tetap baris papan unit demo (0x15–0x1c dipakai tabel 2.1.5; 0x19–0x1b tidak dipakai ulang). */
+export const DEMO_COMMAND_BOARD_ID = uid(0x1d, 1);
+
+/** Dataset demo Versi 2.1.7 untuk mesin offline: papan unit demo diatur akun Komandan demo kemarin (status 08.00 WIB,
+    Perintah Khusus 08.30 WIB), sama dengan public.demo_ensure_v215() di supabase/demo/v217.sql. */
+export function buildDemoV217Dataset(nowMs: number, base: Record<string, DemoRow[]>): Record<DemoV217Table, DemoRow[]> {
+  const today0 = wibDayStart(nowMs);
+  const at = (off: number, hhmm: string) => {
+    const [h, m] = hhmm.split(":").map(Number);
+    return new Date(Math.min(today0 + off * DAY + (h * 60 + m) * 60000, nowMs)).toISOString();
+  };
+  const kmdName = nameOf(base.profiles, ACC.komandan);
+  const kmd = kmdName ? ACC.komandan : null;
+  const modeAt = at(-1, "08:00"), orderAt = at(-1, "08:30");
+  return {
+    command_board: [{
+      id: DEMO_COMMAND_BOARD_ID, unit_id: DEMO_UNIT_ID, operation_mode: "operasi", operation_name: DEMO_OPERATION_NAME,
+      special_order: DEMO_SPECIAL_ORDER, mode_updated_by: kmd, mode_updated_by_name: kmdName, mode_updated_at: modeAt,
+      special_order_updated_by: kmd, special_order_updated_by_name: kmdName, special_order_updated_at: orderAt,
+      created_at: modeAt, updated_at: orderAt,
+    }],
+  };
 }
