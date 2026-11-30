@@ -26,6 +26,11 @@ type: project
   (20261130120836, pre-R7 text); final v217.sql (md5 c02ad2f3708e34da2b4e37467a3c944c) re-applied 30 Nov 2026 as
   alnav_demo_v217_final (version 20261130124932; md5 verified = repo file): today's demo night order says "Mesin utama dan
   generator siap", submitted/acknowledged readiness rows all siap, board operasi / Laskar Sakti-26.
+- Versi 2.1.8 (branch versi-2-1-8, Preview only, NOT released yet): sailing 3D, caption-free Dashboard, Dashboard clock,
+  simulation/Master GPS ON/OFF switches, BMKG visibility fallback (METAR), Admin = ship position (auto Master GPS),
+  account name & rank editing. Demo DB: alnav_demo_v218 applied 30 Nov 2026 (version 20261130151142, md5 = repo file).
+  Production migration supabase/migrations/20261130160000_v218_account_identity.sql NOT applied yet — apply at release
+  (rollback test 73/73 passed on production, nothing persisted).
 - Versi 2.1.5 contents (released): Laporan Kesiapan with fixed divisions (OPS Senbah/Navkom, SIN MPK/MB, LOG Minlog, EKA
   dept-level) and Tarik kembali; Perintah Malam; Pengumuman; NMEA sensor simulation (labelled,
   memory-only) + onboard NMEA ingest (/api/gps hardware path, public.ingest_vessel_sensor); Pasang Surut. (Rencana Bekal Ulang and Rakit Penolong were removed in 2.1.6.)
