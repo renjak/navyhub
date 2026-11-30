@@ -1,7 +1,129 @@
-/* Dasbor — tambahan upgrade (ubin Komandan Randu, stok per kelompok).
-   Mengikuti gaya dark-glass (dg-*); tidak mengubah globals.css / theme-dark-glass.css. */
+/* Dasbor — Versi 2.1.7: tata letak menurut gambar acuan pemilik. Hanya tata letak yang berubah: warna, kaca (dg-glass),
+   sumur (dg-well), pil, huruf dan token tetap dari theme-dark-glass.css (tidak ada warna baru; warna status = warna
+   tingkat kesiapan yang sudah ada di styles/ops.css). Lebar diukur pada area Dasbor (container query "dash"), sehingga
+   iPad dengan menu samping mendapat tata letak yang sesuai lebar sebenarnya.
+   ≥ 860 px area: baris 1 60/40, baris 2 tiga kolom, Informasi Umum empat kolom (dua kolom di bawah 1000 px).
+   560–859 px (iPad tegak): model 3D di atas, Status + Operasi berdampingan, baris 2 dua kolom + Hidrografi selebar
+   kartu, Informasi Umum dua kolom. < 560 px (ponsel): satu kolom. */
+.dg-dash{container:dash/inline-size}
 
-/* Ubin "Logbook menunggu Komandan Randu" di sisi kanan judul (bekas tab periode). */
+/* ---------- baris 1: model 3D kapal saja (tanpa bingkai kartu) | Status Kapal + Operasi ---------- */
+.dg-dash-top{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+.dg-dash-ship{position:relative;min-width:0;min-height:max(400px,min(560px,calc(100dvh - 160px)))}
+/* Model 3D mengisi sel; tanpa bingkai, garis tepi atau bayangan kotak. */
+.dg-dash-ship>.v3d-root.dg-3d,.dg-dash-ship>.dg-3d-loading{position:absolute;inset:0;height:auto;min-height:0;border:0;border-radius:var(--dg-radius);box-shadow:none}
+.dg-dash-side{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;min-width:0}
+@container dash (min-width:560px){
+  .dg-dash-side{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@container dash (min-width:860px){
+  .dg-dash-top{grid-template-columns:minmax(0,3fr) minmax(0,2fr)}
+  .dg-dash-ship{min-height:440px}
+  .dg-dash-side{grid-template-columns:minmax(0,1fr);grid-template-rows:auto 1fr}
+}
+
+/* Status Kapal */
+.dg-dash-status{container-type:inline-size}
+.dg-dash-meta{font-size:12.5px;line-height:1.4;color:var(--dg-dim);font-variant-numeric:tabular-nums;align-self:center}
+.dg-dash-verdict{flex:1 1 auto;display:flex;flex-direction:column;justify-content:center;gap:6px;box-sizing:border-box;min-width:0;padding:16px 18px;border-radius:14px;border:1px solid var(--dg-line);background:var(--dg-well);color:var(--dg-ink)}
+.dg-dash-verdict>b{font-size:clamp(28px,11cqi,42px);line-height:1.05;font-weight:700;letter-spacing:.02em;overflow-wrap:anywhere}
+.dg-dash-verdict>span{font-size:13.5px;line-height:1.45;color:var(--dg-ink-2)}
+.dg-dash-verdict.is-siap{color:#6EE7B7;background:rgba(52,211,153,.10);border-color:rgba(52,211,153,.4)}
+.dg-dash-verdict.is-siap_terbatas{color:#F5C46B;background:rgba(245,181,68,.10);border-color:rgba(245,181,68,.4)}
+.dg-dash-verdict.is-tidak_siap{color:#FF9EA1;background:rgba(255,90,95,.10);border-color:rgba(255,90,95,.45)}
+
+/* Operasi yang Sedang Dilaksanakan (PHST hari ini) */
+.dg-dash-op-main{display:flex;flex-direction:column;gap:4px;min-width:0}
+.dg-dash-op-title{margin:0;font-size:22px;line-height:1.2;font-weight:700;color:var(--dg-ink);overflow-wrap:anywhere}
+.dg-dash-op-sub{margin:0;font-size:13.5px;line-height:1.5;color:var(--dg-ink-2);overflow-wrap:anywhere}
+.dg-dash-op-grid{margin-top:auto}
+.dg-dash-op-grid .dg-well>b{font-size:15px;line-height:1.35;overflow-wrap:anywhere}
+
+/* ---------- baris 2: Info Navigasi | Cuaca | Hidrografi ---------- */
+.dg-dash-env{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+.dg-dash-env>.dg-card{container-type:inline-size}
+@container dash (min-width:560px){
+  .dg-dash-env{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .dg-dash-hydro{grid-column:1/-1}
+}
+@container dash (min-width:860px){
+  .dg-dash-env{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .dg-dash-hydro{grid-column:auto}
+}
+.dg-dash-wells{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.dg-dash-wells.is-stack{grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr))}
+.dg-dash-env .dg-well{display:flex;flex-direction:column;gap:3px;padding:12px 14px}
+.dg-dash-env .dg-well>b,.dg-dash-hdg-row>b{display:block;font-size:22px;line-height:1.15;font-weight:600;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.dg-dash-env .dg-well>small{display:block;margin:0;font-size:12px;line-height:1.4;color:var(--dg-dim)}
+.dg-nw{white-space:nowrap}
+.dg-unit{font-style:normal;font-size:12.5px;font-weight:500;color:var(--dg-muted);margin-left:4px}
+.dg-dash-env .dg-well>b.dg-dash-pos{display:flex;flex-direction:column;gap:2px;font-size:15px;line-height:1.3;white-space:nowrap}
+/* Haluan + kompas (jarum hanya bila ada haluan gyro / simulasi) */
+.dg-dash-hdg-row{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0}
+.dg-dash-hdg-row>b{min-width:0}
+.dg-compass{flex:none;width:52px;height:52px}
+.dg-compass-ring{fill:rgba(0,0,0,.25);stroke:var(--dg-line-2);stroke-width:1.5}
+.dg-compass-tick{stroke:var(--dg-dim);stroke-width:1.5;stroke-linecap:round}
+.dg-compass-n{fill:var(--dg-dim);font:600 9px var(--dg-font)}
+.dg-compass-tip{fill:var(--dg-accent)}
+.dg-compass-tail{fill:var(--dg-ink-2);opacity:.5}
+.dg-compass-hub{fill:var(--dg-ink)}
+.dg-dash-hydro>.dg-note{margin-top:auto}
+/* Kondisi cuaca (belum ada sumber data) */
+.dg-dash-env .dg-well.dg-dash-cond>b{font-size:20px}
+/* Kartu sempit (mis. layar 1180 px dengan menu samping): isi diperkecil agar tidak terpotong. */
+@container (max-width:310px){
+  .dg-dash-wells{gap:8px}
+  .dg-dash-env .dg-well{padding:10px}
+  .dg-dash-env .dg-well>b,.dg-dash-hdg-row>b{font-size:18px}
+  .dg-dash-env .dg-well>b.dg-dash-pos{font-size:13px}
+  .dg-unit{font-size:11.5px;margin-left:3px}
+  .dg-compass{width:40px;height:40px}
+}
+/* Footer Info Navigasi: Master GPS (Admin) + simulasi + peta, ringkas */
+.dg-dash-navfoot{display:flex;flex-direction:column;gap:8px;margin-top:auto;padding-top:12px;border-top:1px solid var(--dg-line)}
+.dg-navctl.is-compact{gap:8px}
+.dg-navctl.is-compact .dg-navctl-row b{font-size:13px;line-height:1.35}
+.dg-navctl.is-compact .dg-navctl-row small{font-size:12px}
+.dg-navctl.is-compact .dg-btn{flex:none;min-height:44px;min-width:96px}
+.dg-dash-mapbtn{min-height:44px}
+
+/* ---------- baris 3: Informasi Umum ---------- */
+.dg-dash-info-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
+@container dash (min-width:560px){ .dg-dash-info-grid{grid-template-columns:repeat(2,minmax(0,1fr))} }
+@container dash (min-width:1000px){ .dg-dash-info-grid{grid-template-columns:repeat(4,minmax(0,1fr))} }
+.dg-dash-item{display:flex;flex-direction:column;gap:10px;box-sizing:border-box;min-width:0;padding:16px;border-radius:14px;background:var(--dg-well);border:1px solid var(--dg-line)}
+.dg-dash-item.is-khusus{border-color:rgba(245,181,68,.45)}
+.dg-dash-item h3{margin:0;font-size:16px;line-height:1.25;font-weight:700;color:var(--dg-ink)}
+.dg-dash-item-foot{display:block;margin-top:auto;padding-top:4px;font-size:12px;line-height:1.4;color:var(--dg-dim);overflow-wrap:anywhere}
+.dg-dash-item>.dg-dash-link{margin-top:auto}
+.dg-dash-item>.dg-dash-link+.dg-dash-item-foot{margin-top:0}
+.dg-dash-none{margin:0;font-size:22px;font-weight:600;line-height:1;color:var(--dg-ink)}
+.dg-dash-news{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
+.dg-dash-news li{display:flex;flex-direction:column;gap:3px;padding:10px 0;border-top:1px solid var(--dg-line);min-width:0}
+.dg-dash-news li:first-child{padding-top:0;border-top:0}
+.dg-dash-news b{font-size:14px;font-weight:600;line-height:1.4;color:var(--dg-ink);overflow-wrap:anywhere}
+.dg-dash-news small{font-size:12px;color:var(--dg-dim)}
+.dg-dash-sched{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.dg-dash-sched li{display:grid;grid-template-columns:3.2em minmax(0,1fr);gap:10px;font-size:13.5px;line-height:1.4;color:var(--dg-ink-2)}
+.dg-dash-sched time{font-weight:600;font-variant-numeric:tabular-nums;color:var(--dg-info)}
+.dg-dash-sched span{overflow-wrap:anywhere}
+.dg-dash-body{margin:0;font-size:13.5px;line-height:1.55;color:var(--dg-ink-2);white-space:pre-line;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:7;line-clamp:7;overflow:hidden}
+.dg-dash-khusus{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px;font-size:13.5px;line-height:1.5;color:var(--dg-ink-2)}
+.dg-dash-khusus li{overflow-wrap:anywhere}
+.dg-dash-khusus em{font-style:normal;font-weight:700;color:var(--dg-ink);margin-right:2px}
+/* Tautan teks (Lihat arsip, Semua pengumuman, kegiatan lain): target sentuh 44 px */
+.dg-dash-link{align-self:flex-start;display:inline-flex;align-items:center;min-height:44px;padding:0 4px;border:0;background:transparent;color:var(--dg-info);font:inherit;font-size:13.5px;font-weight:600;cursor:pointer;text-decoration:underline;text-decoration-color:rgba(127,178,229,.4);text-underline-offset:3px}
+.dg-dash-link:hover{color:#A9CCF0}
+.dg-dash-link:focus-visible{outline:2px solid var(--dg-info);outline-offset:2px;border-radius:6px}
+.dg-dash-notices{display:flex;min-width:0}
+
+/* ---------- baris 4 (bawah): notifikasi ---------- */
+.dg-dash-alerts{display:flex;flex-wrap:wrap;gap:16px;min-width:0}
+.dg-dash-alerts>.dg-glass{flex:1 1 340px}
+.dg-dash-alerts .dg-randu-text,.dg-dash-alerts .dg-ops-tile-text{flex:1 1 auto}
+
+/* Ubin "Logbook menunggu Komandan Randu". */
 .dg-glass.dg-randu-tile{display:flex;align-items:center;gap:14px;box-sizing:border-box;max-width:100%;min-width:0;padding:12px 14px;
   border-color:var(--dg-accent-line);background:linear-gradient(180deg,rgba(231,19,28,.18),rgba(231,19,28,.06))}
 .dg-randu-count{flex:none;min-width:1.6ch;font-size:30px;font-weight:700;line-height:1;text-align:center;color:#fff;font-variant-numeric:tabular-nums}
@@ -13,9 +135,3 @@
   .dg-glass.dg-randu-tile{width:100%}
   .dg-randu-tile .dg-btn-accent{margin-left:auto}
 }
-
-/* Stok per kelompok: satu grid agar batang sejajar dan nama kelompok yang panjang tidak terpotong. */
-.dg-bars.dg-groups{display:grid;grid-template-columns:fit-content(11rem) minmax(48px,1fr) auto;column-gap:10px;row-gap:9px;align-items:center}
-.dg-bars.dg-groups .dg-bar-row{display:contents}
-.dg-bars.dg-groups .dg-bar-row>span:first-child{min-width:0;overflow-wrap:anywhere;line-height:1.3}
-.dg-bars.dg-groups .dg-bar-row>b{min-width:2ch}

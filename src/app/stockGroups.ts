@@ -55,5 +55,3 @@ export const ACCESS_CHIPS: AccessChip[] = [
   { id: "medis", label: "Medis", classes: ["VIII"] },
   { id: "suku_cadang", label: "Suku Cadang", classes: ["IX", "IV"] },
 ];
-/** Kelompok yang boleh dilihat akun dengan daftar kelas tertentu. */
-export const groupsForClasses = (classes: string[]) => STOCK_GROUPS.filter(g => classes.includes(g.supplyClass));

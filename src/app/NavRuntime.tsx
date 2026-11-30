@@ -284,3 +284,4 @@ export function NavControls() {
     </div>
     {trackError && tracking && <p className="dg-note dg-err">{trackError}</p>}
   </div>;
+}

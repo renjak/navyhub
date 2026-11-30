@@ -107,8 +107,7 @@
 .dg-ops-more-btn{align-self:flex-start;min-height:44px}
 .dg-ops-nbtn{flex:none;min-height:44px;padding:0 12px}
 
-/* ---------- ubin dasbor ---------- */
-.dg-ops-tiles{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:12px;min-width:0;max-width:100%}
+/* ---------- ubin dasbor (2.1.7: di baris notifikasi bawah Dasbor, .dg-dash-alerts di styles/dashboard.css) ---------- */
 .dg-glass.dg-ops-tile{display:flex;align-items:center;gap:14px;box-sizing:border-box;max-width:100%;min-width:0;padding:12px 14px;border-color:rgba(127,178,229,.35)}
 .dg-glass.dg-ops-tile.is-pending{border-color:var(--dg-accent-line);background:linear-gradient(180deg,rgba(231,19,28,.16),rgba(231,19,28,.05))}
 .dg-ops-tile-count{flex:none;min-width:1.6ch;font-size:30px;font-weight:700;line-height:1;text-align:center;color:#fff;font-variant-numeric:tabular-nums}
@@ -119,9 +118,7 @@
 .dg-ops-tile-lvl em{font-style:normal}
 .dg-ops-tile .dg-btn-accent{flex:none;min-width:88px;min-height:44px}
 @media (max-width:640px){
-  .dg-ops-tiles{width:100%}
-  .dg-ops-tiles>.dg-glass{width:100%}
-  .dg-ops-tile .dg-btn-accent,.dg-ops-tiles .dg-randu-tile .dg-btn-accent{margin-left:auto}
+  .dg-ops-tile .dg-btn-accent{margin-left:auto}
 }
 
 /* ---------- dialog ---------- */

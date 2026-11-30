@@ -68,7 +68,6 @@ html body:before,html body:after{display:none}
 .dg-btn:focus-visible,.dg-seg button:focus-visible,.dg-kpi:focus-visible{outline:2px solid var(--dg-info);outline-offset:2px}
 .dg-btn-accent{min-height:44px;padding:0 16px;border:0;background:var(--dg-accent);color:#fff;font-size:14px;box-shadow:0 8px 22px rgba(231,19,28,.35)}
 .dg-btn-accent:hover{background:#ff2a33}
-.dg-btn-block{width:100%;min-height:44px;font-size:14px}
 
 .dg-content{display:flex;flex-direction:column;gap:16px;min-width:0}
 .dg-viewer{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:baseline;padding:12px 16px;border-radius:14px;font-size:13.5px;border-color:rgba(127,178,229,.35)}

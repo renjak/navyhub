@@ -274,12 +274,12 @@ export default function DashboardHome({ supabase: sb, unitId, userId, role, gree
               {!sim && <small>{navRt.gps ? timeWib(navRt.gps.position_at) + (navRt.gps.source ? " · " + sourceLabel(navRt.gps.source) : "") : "Belum ada data posisi"}</small>}
             </div>
             <div className="dg-well dg-dash-hdg">
-              <div>
-                <span>Haluan{haluan.kind === "demo" && <SimNmeaChip />}</span>
+              <span>Haluan{haluan.kind === "demo" && <SimNmeaChip />}</span>
+              <div className="dg-dash-hdg-row">
                 <b>{haluan.value}</b>
-                {haluan.note && <small>{haluan.note}</small>}
+                <Compass deg={haluan.deg} label={haluan.deg === null ? "Kompas: belum ada data haluan" : "Kompas haluan " + haluan.value} />
               </div>
-              <Compass deg={haluan.deg} label={haluan.deg === null ? "Kompas: belum ada data haluan" : "Kompas haluan " + haluan.value} />
+              {haluan.note && <small>{haluan.note}</small>}
             </div>
             <div className="dg-well">
               <span>Cepat · SOG</span>
@@ -306,7 +306,7 @@ export default function DashboardHome({ supabase: sb, unitId, userId, role, gree
           <div className="dg-dash-wells">
             <div className="dg-well">
               <span>Angin (arah · cepat)</span>
-              <b>{w.windDir || w.windSpeed ? <>{w.windDir ? deg3(w.windDir.value) : "—"} · {w.windSpeed ? <>{nf1(w.windSpeed.value)}<em className="dg-unit">kn</em></> : "—"}</> : "—"}</b>
+              <b>{w.windDir || w.windSpeed ? <><span className="dg-nw">{w.windDir ? deg3(w.windDir.value) : "—"} ·</span> <span className="dg-nw">{w.windSpeed ? <>{nf1(w.windSpeed.value)}<em className="dg-unit">kn</em></> : "—"}</span></> : "—"}</b>
               {w.windDir && <small>Dari {pointOf(w.windDir.value)}</small>}
             </div>
             <div className="dg-well"><span>Tekanan udara</span><b>{w.pressure ? <>{nf1(w.pressure.value)}<em className="dg-unit">hPa</em></> : "—"}</b></div>
@@ -320,6 +320,7 @@ export default function DashboardHome({ supabase: sb, unitId, userId, role, gree
           <div className="dg-card-head">
             <div><h2 id="dg-dash-hydro-h" className="dg-h dg-card-title">Hidrografi</h2><div className="dg-sub">Pasang surut &amp; arus</div></div>
           </div>
+          <div className="dg-dash-wells is-stack">
           <div className="dg-well">
             <span>{tide ? (tide.row.kind === "pasang" ? "Pasang" : "Surut") + " berikutnya" : "Pasang / surut berikutnya"}</span>
             <b>{tide ? <>{num(tide.row.height_m) !== null ? <>{nfId(num(tide.row.height_m), 2)}<em className="dg-unit">meter</em></> : "—"}</> : "—"}</b>
@@ -327,8 +328,9 @@ export default function DashboardHome({ supabase: sb, unitId, userId, role, gree
           </div>
           <div className="dg-well">
             <span>{arus ? (arus.when === "last" ? "Arus terakhir" : arus.when === "next" ? "Arus berikutnya" : "Arus hari ini") : "Arus"}</span>
-            <b>{arus ? <>{num(arus.row.current_speed_kn) !== null ? <>{nfId(num(arus.row.current_speed_kn), 1)}<em className="dg-unit">kn</em></> : "—"} · {num(arus.row.current_dir_deg) !== null ? deg3(num(arus.row.current_dir_deg)!) : "—"}</> : "—"}</b>
+            <b>{arus ? <><span className="dg-nw">{num(arus.row.current_speed_kn) !== null ? <>{nfId(num(arus.row.current_speed_kn), 1)}<em className="dg-unit">kn</em></> : "—"} ·</span> <span className="dg-nw">{num(arus.row.current_dir_deg) !== null ? deg3(num(arus.row.current_dir_deg)!) : "—"}</span></> : "—"}</b>
             <small>{arus ? (hm(arus.row.entry_time) ? "Pukul " + hm(arus.row.entry_time) + " WIB" + tideDay(arus.row) : "Tanpa jam") : tideMsg || "Belum ada data arus."}</small>
+          </div>
           </div>
           {(tideStation || tideSource) && <p className="dg-note">{[tideStation, tideSource ? "Sumber: " + tideSource : null].filter(Boolean).join(" · ")}</p>}
         </article>
@@ -347,7 +349,7 @@ export default function DashboardHome({ supabase: sb, unitId, userId, role, gree
               <b>{n.priority === "penting" && <span className="dg-ops-flag">Penting</span>}{n.title}</b>
               <small>{txt(n.posted_by_name) ?? "—"} · {timeWib(n.created_at)}</small>
             </li>)}</ul> : <><p className="dg-dash-none">—</p><p className="dg-note">{msg(data.notices, "Pengumuman belum aktif di database ini.", "Pengumuman tidak dapat dimuat.") || "Belum ada pengumuman."}</p></>}
-            {data.notices.s !== "off" && <button type="button" className="dg-dash-link dg-dash-item-foot" aria-expanded={showNotices} aria-controls="dg-dash-notices"
+            {data.notices.s !== "off" && <button type="button" className="dg-dash-link" aria-expanded={showNotices} aria-controls="dg-dash-notices"
               onClick={() => { if (showNotices) setTick(t => t + 1); setShowNotices(v => !v); }}>{showNotices ? "Tutup daftar pengumuman" : "Semua pengumuman"}</button>}
           </article>
 
