@@ -40,7 +40,7 @@ select
 --       terbatas = admin, commander, officer,
 --       rahasia  = admin, commander and the uploader.
 --
--- Additive only: one new table, three new functions in schema private, two triggers, three table
+-- Additive only: one new table, five new functions in schema private, three triggers, three table
 -- policies, one new private Storage bucket 'arsip-kapal' and three storage.objects policies scoped to
 -- that bucket. No existing row, column, policy, function or bucket is changed (navyhub-files and its
 -- policies are untouched). Not applied by agents; the main session applies it after approval.
@@ -50,14 +50,20 @@ select
 --             then insert archive_documents {unit_id, title, category, doc_number?, doc_date?,
 --             department_code?, classification, description?, storage_path: path, file_name, mime_type?,
 --             size_bytes, uploaded_by: auth uid}   (.insert(), not .upsert(); uploaded_by_name and
---             created_at are set by the trigger). If the insert fails, remove the uploaded object
---             (the uploader may remove an object that has no archive_documents row).
+--             created_at are set by the trigger). The row is accepted only when the object at
+--             storage_path exists and was uploaded by the same account (so nobody can register, and
+--             thereby publish, someone else's orphan file). An object cannot be uploaded at a path
+--             that already has an archive_documents row (so nobody can substitute the file behind an
+--             existing row whose object went missing). If the insert fails, remove the uploaded
+--             object (the uploader may remove an object that has no archive_documents row).
 --   read    : select archive_documents (RLS per classification); createSignedUrl(path, 60[, {download}])
 --             works only for objects whose row the caller can read.
---   delete  : delete archive_documents where id = ... (DEPLOG only; audit_logs keeps the old row), then
---             storage.from('arsip-kapal').remove([path]) (allowed for the account that deleted the row,
---             or for the object's uploader once no row exists). Removing the object first and then the
---             row also works for a DEPLOG account that can read the row.
+--   delete  : ALWAYS row first: delete archive_documents where id = ... (DEPLOG only; audit_logs keeps
+--             the old row), then storage.from('arsip-kapal').remove([path]) (allowed for the account that
+--             deleted the row, or for the object's uploader once no row exists). The storage policy still
+--             lets a DEPLOG account remove the object of a row it can read (recovery of a half-finished
+--             delete); the path stays bound to its row, because new uploads at a path that has a row
+--             are refused.
 --   No UPDATE privilege or policy (table or bucket) in 2.1.4.
 --
 -- Errors raised by the trigger (code / message):
@@ -67,13 +73,15 @@ select
 --   42501  Dokumen arsip hanya dapat disimpan pada unit Anda sendiri.
 --   22023  Lokasi file arsip tidak valid.
 --   23514  Judul dokumen wajib diisi (maks. 200 karakter).
+--   42501  File arsip belum diunggah atau bukan unggahan akun Anda.   (AFTER INSERT trigger: raised
+--          after the check constraints and the unique key, so those errors keep precedence)
 -- Other refusals: 23514 check violation (category, classification, department_code, doc_number > 100,
 --   description > 2000, file_name, size_bytes 1..52428800), 23505 duplicate storage_path,
 --   42501 "new row violates row-level security policy" (insert outside the policy),
 --   42501 "permission denied" (anon, or UPDATE). A delete outside the policy affects 0 rows (no error).
 -- (PostgREST HTTP status: 42501 -> 403, or 401 without a session; 23505 -> 409; 22023/23514 -> 400.)
--- Storage API: an upload outside the insert policy returns 403 "new row violates row-level security
---   policy"; createSignedUrl on an object the caller cannot read returns 400/404 "Object not found";
+-- Storage API: an upload outside the insert policy (other unit, viewer/inactive, or a path that
+--   already has an archive_documents row) returns 403 "new row violates row-level security policy"; createSignedUrl on an object the caller cannot read returns 400/404 "Object not found";
 --   remove() of objects the caller may not delete returns an empty list (nothing removed).
 --
 -- Design note (deviation from the first draft, required for the delete/cleanup flow to work):
@@ -90,6 +98,8 @@ select
 --   drop policy if exists "arsip kapal read via archive documents" on storage.objects;
 --   drop policy if exists "arsip kapal delete by deplog or orphan owner" on storage.objects;
 --   drop table if exists public.archive_documents;   -- drops its policies, indexes and triggers
+--   drop function if exists private.check_archive_document_object();
+--   drop function if exists private.archive_path_unclaimed(text);
 --   drop function if exists private.archive_orphan_accessible(text, text);
 --   drop function if exists private.is_archive_custodian();
 --   drop function if exists private.prepare_archive_document();
@@ -227,15 +237,62 @@ begin
 end;
 $$;
 
+-- AFTER INSERT: the file at storage_path must already exist in bucket arsip-kapal and belong to the
+-- caller (the Storage API sets owner_id/owner = JWT sub on upload). Without this, an operational account
+-- that knows the path of someone else's orphan object (left behind when a row insert or its cleanup
+-- failed) could register it as 'biasa' and make that private file readable by the whole unit.
+-- AFTER (not BEFORE) so that check-constraint and unique-key violations are reported first; the
+-- exception still aborts the INSERT statement.
+create or replace function private.check_archive_document_object()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if not exists (
+    select 1
+    from storage.objects o
+    where o.bucket_id = 'arsip-kapal'
+      and o.name = new.storage_path
+      and coalesce(o.owner_id, o.owner::text) = (select auth.uid())::text
+  ) then
+    raise exception 'File arsip belum diunggah atau bukan unggahan akun Anda.' using errcode = '42501';
+  end if;
+  return null;
+end;
+$$;
+
+-- Storage INSERT guard: true when no archive_documents row (RLS bypassed, so hidden rahasia rows count)
+-- uses this object name. Stops anyone from uploading a different file at the path of an existing row
+-- whose object was removed (the row would then serve the substitute to every reader).
+create or replace function private.archive_path_unclaimed(p_name text)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select p_name is not null
+     and not exists (select 1 from public.archive_documents d where d.storage_path = p_name)
+$$;
+
 revoke all on function private.is_archive_custodian() from public, anon;
 revoke all on function private.archive_orphan_accessible(text, text) from public, anon;
+revoke all on function private.archive_path_unclaimed(text) from public, anon;
 revoke all on function private.prepare_archive_document() from public, anon, authenticated;
+revoke all on function private.check_archive_document_object() from public, anon, authenticated;
 grant execute on function private.is_archive_custodian() to authenticated, service_role;
 grant execute on function private.archive_orphan_accessible(text, text) to authenticated, service_role;
+grant execute on function private.archive_path_unclaimed(text) to authenticated, service_role;
 
 create trigger prepare_archive_document
   before insert on public.archive_documents
   for each row execute function private.prepare_archive_document();
+
+create trigger check_archive_document_object
+  after insert on public.archive_documents
+  for each row execute function private.check_archive_document_object();
 
 create trigger audit_archive_documents
   after insert or update or delete on public.archive_documents
@@ -292,12 +349,15 @@ values ('arsip-kapal', 'arsip-kapal', false, 52428800, null)
 on conflict (id) do update
   set public = false, file_size_limit = excluded.file_size_limit, allowed_mime_types = null;
 
+-- Upload into the own unit folder by an operational account, never at a path that already has an
+-- archive_documents row (no file substitution behind an existing document).
 create policy "arsip kapal upload by unit operators" on storage.objects
   for insert to authenticated
   with check (
     bucket_id = 'arsip-kapal'
     and (storage.foldername(name))[1] = (select private.current_unit_id())::text
     and (select private.can_operate_unit())
+    and private.archive_path_unclaimed(name)
   );
 
 -- Readable when the caller can read the object's archive_documents row (table RLS applies inside the
@@ -480,26 +540,35 @@ select pg_temp.t_check('S-06 arsip-kapal storage policies: insert + select + del
   and not exists (select 1 from pg_policy pol where pol.polrelid = 'storage.objects'::regclass and pol.polcmd in ('w', '*')
                     and coalesce(pg_get_expr(pol.polqual, pol.polrelid), '') || coalesce(pg_get_expr(pol.polwithcheck, pol.polrelid), '') like '%arsip-kapal%'));
 
-select pg_temp.t_check('S-07 helper functions: SECURITY DEFINER, search_path empty, execute authenticated only (not anon/public)',
-  (select bool_and(p.prosecdef and p.proconfig = array['search_path=""']::text[])
+select pg_temp.t_check('S-07 helper functions: SECURITY DEFINER, search_path empty, execute authenticated only (not anon/public); trigger functions not callable',
+  (select count(*) = 5 and bool_and(p.prosecdef and p.proconfig = array['search_path=""']::text[])
      from pg_proc p where p.oid in ('private.is_archive_custodian()'::regprocedure,
                                     'private.archive_orphan_accessible(text, text)'::regprocedure,
-                                    'private.prepare_archive_document()'::regprocedure))
+                                    'private.archive_path_unclaimed(text)'::regprocedure,
+                                    'private.prepare_archive_document()'::regprocedure,
+                                    'private.check_archive_document_object()'::regprocedure))
   and has_function_privilege('authenticated', 'private.is_archive_custodian()', 'EXECUTE')
   and has_function_privilege('authenticated', 'private.archive_orphan_accessible(text, text)', 'EXECUTE')
+  and has_function_privilege('authenticated', 'private.archive_path_unclaimed(text)', 'EXECUTE')
   and not has_function_privilege('anon', 'private.is_archive_custodian()', 'EXECUTE')
   and not has_function_privilege('anon', 'private.archive_orphan_accessible(text, text)', 'EXECUTE')
+  and not has_function_privilege('anon', 'private.archive_path_unclaimed(text)', 'EXECUTE')
   and not has_function_privilege('authenticated', 'private.prepare_archive_document()', 'EXECUTE')
+  and not has_function_privilege('authenticated', 'private.check_archive_document_object()', 'EXECUTE')
   and not exists (select 1 from pg_proc p, aclexplode(p.proacl) x
                    where p.oid in ('private.is_archive_custodian()'::regprocedure,
                                    'private.archive_orphan_accessible(text, text)'::regprocedure,
-                                   'private.prepare_archive_document()'::regprocedure)
+                                   'private.archive_path_unclaimed(text)'::regprocedure,
+                                   'private.prepare_archive_document()'::regprocedure,
+                                   'private.check_archive_document_object()'::regprocedure)
                      and x.grantee = 0));
 
-select pg_temp.t_check('S-08 triggers: BEFORE INSERT prepare + AFTER INSERT/UPDATE/DELETE audit',
-  (select count(*) = 2 from pg_trigger t
+select pg_temp.t_check('S-08 triggers: BEFORE INSERT prepare + AFTER INSERT object check + AFTER INSERT/UPDATE/DELETE audit',
+  (select count(*) = 3 from pg_trigger t
     where t.tgrelid = 'public.archive_documents'::regclass and not t.tgisinternal
-      and t.tgname in ('prepare_archive_document', 'audit_archive_documents')));
+      and t.tgname in ('prepare_archive_document', 'check_archive_document_object', 'audit_archive_documents'))
+  and (select count(*) = 3 from pg_trigger t
+        where t.tgrelid = 'public.archive_documents'::regclass and not t.tgisinternal));
 
 -- =====================================================================================
 -- Fixtures (fictional; two throwaway units; all rolled back)
@@ -942,7 +1011,8 @@ select pg_temp.t_run('DA-13 rahasia orphan P3 not readable by officer OPS', 'aut
 select pg_temp.t_run('DA-14 admin LOG removes P3', 'authenticated', '7e571000-0000-4000-8000-0000000a0009',
   pg_temp.del_obj('7e571000-0000-4000-8000-00000000aaaa/7e571000-0000-4000-8000-000000f00003/laporan-kerusakan-rahasia-uji.pdf'), 'rows=1');
 
--- Flow 2 (alternative): remove the object first, then delete the row.
+-- Recovery path (not the client flow): a DEPLOG account removes the object of a row it can read,
+-- then deletes the row. Re-uploading at that path is refused while the row exists (see X-S04).
 select pg_temp.t_run('DA-15 officer LOG removes terbatas file P6 while the row exists', 'authenticated', '7e571000-0000-4000-8000-0000000a0007',
   pg_temp.del_obj('7e571000-0000-4000-8000-00000000aaaa/7e571000-0000-4000-8000-000000f00006/surat-perintah-terbatas-uji.pdf'), 'rows=1');
 select pg_temp.t_run('DA-16 officer LOG then deletes row D6', 'authenticated', '7e571000-0000-4000-8000-0000000a0007',
@@ -984,6 +1054,8 @@ select pg_temp.t_run('RT-01 DEPLOG delete with RETURNING (client .delete().eq().
   $q$delete from public.archive_documents where id = '7e571000-0000-4000-8000-000000d00005' returning id$q$, 'rows=1');
 select pg_temp.t_run('RT-02 deleter removes P5 afterwards', 'authenticated', '7e571000-0000-4000-8000-0000000a0008',
   pg_temp.del_obj('7e571000-0000-4000-8000-00000000aaaa/7e571000-0000-4000-8000-000000f00005/surat-keluar-uji.pdf'), 'rows=1');
+select pg_temp.t_run('RT-00 operator unit B uploads PB2 (file for DB2)', 'authenticated', '7e571000-0000-4000-8000-0000000b0002',
+  pg_temp.up('7e571000-0000-4000-8000-00000000bbbb/7e571000-0000-4000-8000-000000f000b2/terbatas-operator-uji.pdf', '7e571000-0000-4000-8000-0000000b0002'), 'rows=1');
 select pg_temp.t_run('RT-03 operator inserting a terbatas row WITH RETURNING fails (row not readable by an operator): client must not chain .select()', 'authenticated', '7e571000-0000-4000-8000-0000000b0002',
   pg_temp.ins('7e571000-0000-4000-8000-000000d000b2', '7e571000-0000-4000-8000-00000000bbbb', 'Terbatas oleh operator uji', 'nota_dinas', 'terbatas',
               '7e571000-0000-4000-8000-00000000bbbb/7e571000-0000-4000-8000-000000f000b2/terbatas-operator-uji.pdf', '7e571000-0000-4000-8000-0000000b0002') || ' returning id',
@@ -999,13 +1071,185 @@ select pg_temp.t_check('RT-C01 no fixture document row remains in unit A; one (D
       and count(*) filter (where d.unit_id = '7e571000-0000-4000-8000-00000000bbbb') = 1
      from public.archive_documents d where d.id::text like '7e571000-0000-4000-8000-%'));
 
+-- =====================================================================================
+-- X. Extra security cases (security review, 30 Nov 2026).
+-- State here: no unit-A fixture rows remain; fixture accounts still exist.
+-- PX1 rahasia by operator SIN, PX2 biasa by officer OPS, PX3 terbatas by operator SIN, PXO orphan of inactive commander.
+-- =====================================================================================
+select pg_temp.t_run('X-A01 operator SIN uploads PX1', 'authenticated', '7e571000-0000-4000-8000-0000000a0004',
+  pg_temp.up('7e571000-0000-4000-8000-00000000aaaa/7e571000-0000-4000-8000-000000e00001/rahasia-x.pdf', '7e571000-0000-4000-8000-0000000a0004'), 'rows=1');
+select pg_temp.t_run('X-A02 operator SIN inserts DX1 rahasia for PX1', 'authenticated', '7e571000-0000-4000-8000-0000000a0004',
+  pg_temp.ins('7e571000-0000-4000-8000-000000e0d001', '7e571000-0000-4000-8000-00000000aaaa', 'Rahasia X', 'laporan', 'rahasia',
+              '7e571000-0000-4000-8000-00000000aaaa/7e571000-0000-4000-8000-000000e00001/rahasia-x.pdf', '7e571000-0000-4000-8000-0000000a0004'), 'rows=1');
+select pg_temp.t_run('X-A03 officer OPS uploads PX2', 'authenticated', '7e571000-0000-4000-8000-0000000a0003',
+  pg_temp.up('7e571000-0000-4000-8000-00000000aaaa/7e571000-0000-4000-8000-000000e00002/biasa-x.pdf', '7e571000-0000-4000-8000-0000000a0003'), 'rows=1');
+select pg_temp.t_run('X-A04 officer OPS inserts DX2 biasa for PX2', 'authenticated', '7e571000-0000-4000-8000-0000000a0003',
+  pg_temp.ins('7e571000-0000-4000-8000-000000e0d002', '7e571000-0000-4000-8000-00000000aaaa', 'Biasa X', 'surat_masuk', 'biasa',
+              '7e571000-0000-4000-8000-00000000aaaa/7e571000-0000-4000-8000-000000e00002/biasa-x.pdf', '7e571000-0000-4000-8000-0000000a0003'), 'rows=1');
+select pg_temp.t_run('X-A05 operator SIN uploads PX3', 'authenticated', '7e571000-0000-4000-8000-0000000a0004',
+  pg_temp.up('7e571000-0000-4000-8000-00000000aaaa/7e571000-0000-4000-8000-000000e00003/terbatas-x.pdf', '7e571000-0000-4000-8000-0000000a0004'), 'rows=1');
+select pg_temp.t_run('X-A06 operator SIN inserts DX3 terbatas for PX3 (no RETURNING)', 'authenticated', '7e571000-0000-4000-8000-0000000a0004',
+  pg_temp.ins('7e571000-0000-4000-8000-000000e0d003', '7e571000-0000-4000-8000-00000000aaaa', 'Terbatas X', 'nota_dinas', 'terbatas',
+              '7e571000-0000-4000-8000-00000000aaaa/7e571000-0000-4000-8000-000000e00003/terbatas-x.pdf', '7e571000-0000-4000-8000-0000000a0004'), 'rows=1');
+
+-- rahasia file through storage
+select pg_temp.t_run('X-D01 officer OPS cannot read rahasia file PX1 through storage', 'authenticated', '7e571000-0000-4000-8000-0000000a0003',
+  pg_temp.sel_obj('7e571000-0000-4000-8000-00000000aaaa/7e571000-0000-4000-8000-000000e00001/rahasia-x.pdf'), 'rows=0');
+select pg_temp.t_run('X-D02 officer OPS folder listing (prefix) of unit A does not include rahasia PX1', 'authenticated', '7e571000-0000-4000-8000-0000000a0003',
+  $q$select 1 from storage.objects where bucket_id = 'arsip-kapal' and name like '7e571000-0000-4000-8000-00000000aaaa/%' and name like '%rahasia-x.pdf'$q$, 'rows=0');
+select pg_temp.t_run('X-D03 viewer cannot read rahasia file PX1', 'authenticated', '7e571000-0000-4000-8000-0000000a0005',
+  pg_temp.sel_obj('7e571000-0000-4000-8000-00000000aaaa/7e571000-0000-4000-8000-000000e00001/rahasia-x.pdf'), 'rows=0');
+select pg_temp.t_run('X-D04 officer OPS cannot claim hidden rahasia path PX1 with a biasa row (unique)', 'authenticated', '7e571000-0000-4000-8000-0000000a0003',
+  pg_temp.ins('7e571000-0000-4000-8000-000000e0d004', '7e571000-0000-4000-8000-00000000aaaa', 'Klaim X', 'laporan', 'biasa',
+              '7e571000-0000-4000-8000-00000000aaaa/7e571000-0000-4000-8000-000000e00001/rahasia-x.pdf', '7e571000-0000-4000-8000-0000000a0003'),
+  'error', 'archive_documents_storage_path_key', '23505');
+select pg_temp.t_run('X-D05 officer OPS still cannot read PX1 after the failed claim', 'authenticated', '7e571000-0000-4000-8000-0000000a0003',
+  pg_temp.sel_obj('7e571000-0000-4000-8000-00000000aaaa/7e571000-0000-4000-8000-000000e00001/rahasia-x.pdf'), 'rows=0');
+-- uploader of a terbatas row (operator) has no file access once the row exists
+select pg_temp.t_run('X-D06 operator SIN (uploader) cannot read own terbatas file PX3 while its row exists', 'authenticated', '7e571000-0000-4000-8000-0000000a0004',
+  pg_temp.sel_obj('7e571000-0000-4000-8000-00000000aaaa/7e571000-0000-4000-8000-000000e00003/terbatas-x.pdf'), 'rows=0');
+select pg_temp.t_run('X-D07 operator SIN (uploader) cannot remove own terbatas file PX3 while its row exists', 'authenticated', '7e571000-0000-4000-8000-0000000a0004',
+  pg_temp.del_obj('7e571000-0000-4000-8000-00000000aaaa/7e571000-0000-4000-8000-000000e00003/terbatas-x.pdf'), 'rows=0');
+
+-- non-LOG delete / DEPLOG limits
+select pg_temp.t_run('X-D08 commander OPS (non-LOG) cannot delete biasa DX2', 'authenticated', '7e571000-0000-4000-8000-0000000a0002',
+  $q$delete from public.archive_documents where id = '7e571000-0000-4000-8000-000000e0d002'$q$, 'rows=0');
+select pg_temp.t_run('X-D09 commander OPS (non-LOG) cannot remove file PX2', 'authenticated', '7e571000-0000-4000-8000-0000000a0002',
+  pg_temp.del_obj('7e571000-0000-4000-8000-00000000aaaa/7e571000-0000-4000-8000-000000e00002/biasa-x.pdf'), 'rows=0');
+select pg_temp.t_run('X-D10 operator SIN (non-LOG uploader) cannot delete own rahasia DX1', 'authenticated', '7e571000-0000-4000-8000-0000000a0004',
+  $q$delete from public.archive_documents where id = '7e571000-0000-4000-8000-000000e0d001'$q$, 'rows=0');
+select pg_temp.t_run('X-D11 operator LOG (DEPLOG) cannot delete rahasia DX1 of another uploader', 'authenticated', '7e571000-0000-4000-8000-0000000a0008',
+  $q$delete from public.archive_documents where id = '7e571000-0000-4000-8000-000000e0d001'$q$, 'rows=0');
+select pg_temp.t_run('X-D12 operator LOG (DEPLOG) cannot remove rahasia file PX1', 'authenticated', '7e571000-0000-4000-8000-0000000a0008',
+  pg_temp.del_obj('7e571000-0000-4000-8000-00000000aaaa/7e571000-0000-4000-8000-000000e00001/rahasia-x.pdf'), 'rows=0');
+select pg_temp.t_run('X-D13 admin LOG upsert (ON CONFLICT DO UPDATE) on DX2 refused: no UPDATE privilege', 'authenticated', '7e571000-0000-4000-8000-0000000a0009',
+  pg_temp.ins('7e571000-0000-4000-8000-000000e0d002', '7e571000-0000-4000-8000-00000000aaaa', 'Timpa X', 'surat_masuk', 'biasa',
+              '7e571000-0000-4000-8000-00000000aaaa/7e571000-0000-4000-8000-000000e00009/timpa-x.pdf', '7e571000-0000-4000-8000-0000000a0009')
+  || ' on conflict (id) do update set classification = ''biasa'', title = excluded.title',
+  'error', 'permission denied', '42501');
+
+-- viewer insert / uploaded_by spoofing
+select pg_temp.t_run('X-D14 viewer insert with uploaded_by = viewer refused', 'authenticated', '7e571000-0000-4000-8000-0000000a0005',
+  pg_temp.ins('7e571000-0000-4000-8000-000000e0d005', '7e571000-0000-4000-8000-00000000aaaa', 'Viewer X', 'laporan', 'biasa',
+              '7e571000-0000-4000-8000-00000000aaaa/7e571000-0000-4000-8000-000000e00005/viewer-x.pdf', '7e571000-0000-4000-8000-0000000a0005'),
+  'error', null, '42501');
+select pg_temp.t_run('X-D15 viewer insert spoofing uploaded_by = admin refused', 'authenticated', '7e571000-0000-4000-8000-0000000a0005',
+  pg_temp.ins('7e571000-0000-4000-8000-000000e0d006', '7e571000-0000-4000-8000-00000000aaaa', 'Viewer X2', 'laporan', 'biasa',
+              '7e571000-0000-4000-8000-00000000aaaa/7e571000-0000-4000-8000-000000e00006/viewer-x2.pdf', '7e571000-0000-4000-8000-0000000a0001'),
+  'error', null, '42501');
+select pg_temp.t_run('X-D16 officer OPS insert spoofing uploaded_by = commander refused', 'authenticated', '7e571000-0000-4000-8000-0000000a0003',
+  pg_temp.ins('7e571000-0000-4000-8000-000000e0d007', '7e571000-0000-4000-8000-00000000aaaa', 'Spoof X', 'laporan', 'rahasia',
+              '7e571000-0000-4000-8000-00000000aaaa/7e571000-0000-4000-8000-000000e00007/spoof-x.pdf', '7e571000-0000-4000-8000-0000000a0002'),
+  'error', 'atas nama akun sendiri', '42501');
+
+-- cross-unit / path shape
+select pg_temp.t_run('X-D17 operator unit B cannot claim unit-A file PX2 with a unit-B row (path not under own unit)', 'authenticated', '7e571000-0000-4000-8000-0000000b0002',
+  pg_temp.ins('7e571000-0000-4000-8000-000000e0d008', '7e571000-0000-4000-8000-00000000bbbb', 'Silang X', 'laporan', 'biasa',
+              '7e571000-0000-4000-8000-00000000aaaa/7e571000-0000-4000-8000-000000e00002/biasa-x.pdf', '7e571000-0000-4000-8000-0000000b0002'),
+  'error', 'Lokasi file arsip tidak valid', '22023');
+select pg_temp.t_run('X-D18 admin unit B cannot read unit-A file PX2', 'authenticated', '7e571000-0000-4000-8000-0000000b0001',
+  pg_temp.sel_obj('7e571000-0000-4000-8000-00000000aaaa/7e571000-0000-4000-8000-000000e00002/biasa-x.pdf'), 'rows=0');
+select pg_temp.t_run('X-D19 admin LOG unit B cannot remove unit-A file PX2', 'authenticated', '7e571000-0000-4000-8000-0000000b0001',
+  pg_temp.del_obj('7e571000-0000-4000-8000-00000000aaaa/7e571000-0000-4000-8000-000000e00002/biasa-x.pdf'), 'rows=0');
+select pg_temp.t_run('X-D20 row with upper-case unit folder refused (path not under unit)', 'authenticated', '7e571000-0000-4000-8000-0000000a0004',
+  pg_temp.ins('7e571000-0000-4000-8000-000000e0d009', '7e571000-0000-4000-8000-00000000aaaa', 'Huruf X', 'laporan', 'biasa',
+              '7E571000-0000-4000-8000-00000000AAAA/7e571000-0000-4000-8000-000000e00010/huruf-x.pdf', '7e571000-0000-4000-8000-0000000a0004'),
+  'error', 'Lokasi file arsip tidak valid', '22023');
+select pg_temp.t_run('X-D21 upload with leading slash refused', 'authenticated', '7e571000-0000-4000-8000-0000000a0004',
+  pg_temp.up('/7e571000-0000-4000-8000-00000000aaaa/7e571000-0000-4000-8000-000000e00011/garis-x.pdf', '7e571000-0000-4000-8000-0000000a0004'),
+  'error', 'row-level security', '42501');
+select pg_temp.t_run('X-D22 operator unit B upload ''<B>/../<A>/...'' is a literal key in the B folder (allowed)', 'authenticated', '7e571000-0000-4000-8000-0000000b0002',
+  pg_temp.up('7e571000-0000-4000-8000-00000000bbbb/../7e571000-0000-4000-8000-00000000aaaa/titik-x.pdf', '7e571000-0000-4000-8000-0000000b0002'), 'rows=1');
+select pg_temp.t_run('X-D23 admin unit A cannot read the ''<B>/../<A>/...'' object (no traversal into unit A)', 'authenticated', '7e571000-0000-4000-8000-0000000a0001',
+  pg_temp.sel_obj('7e571000-0000-4000-8000-00000000bbbb/../7e571000-0000-4000-8000-00000000aaaa/titik-x.pdf'), 'rows=0');
+select pg_temp.t_run('X-D24 the owner (operator unit B) reads its literal-key orphan; nobody else does', 'authenticated', '7e571000-0000-4000-8000-0000000b0002',
+  pg_temp.sel_obj('7e571000-0000-4000-8000-00000000bbbb/../7e571000-0000-4000-8000-00000000aaaa/titik-x.pdf'), 'rows=1');
+
+-- orphan access cannot be forged
+select pg_temp.t_run('X-D25 viewer cannot forge an audit_logs DELETE entry (would grant orphan access)', 'authenticated', '7e571000-0000-4000-8000-0000000a0005',
+  $q$insert into public.audit_logs (unit_id, actor_id, action, table_name, old_data) values ('7e571000-0000-4000-8000-00000000aaaa', '7e571000-0000-4000-8000-0000000a0005', 'DELETE', 'archive_documents', '{"storage_path":"x"}')$q$,
+  'error', null, '42501');
+select pg_temp.t_run('X-D26 operator LOG cannot forge an audit_logs DELETE entry', 'authenticated', '7e571000-0000-4000-8000-0000000a0008',
+  $q$insert into public.audit_logs (unit_id, actor_id, action, table_name, old_data) values ('7e571000-0000-4000-8000-00000000aaaa', '7e571000-0000-4000-8000-0000000a0008', 'DELETE', 'archive_documents', '{"storage_path":"x"}')$q$,
+  'error', null, '42501');
+select pg_temp.t_run('X-D27 anon cannot execute private.archive_orphan_accessible', 'anon', null,
+  $q$select private.archive_orphan_accessible('x', 'y')$q$, 'error', null, '42501');
+select pg_temp.t_run('X-D28 anon cannot read file PX2', 'anon', null,
+  pg_temp.sel_obj('7e571000-0000-4000-8000-00000000aaaa/7e571000-0000-4000-8000-000000e00002/biasa-x.pdf'), 'rows=0');
+-- orphan owned by the inactive commander (created as owner role, as the Storage API would have earlier)
+insert into storage.objects (bucket_id, name, owner, owner_id, metadata)
+values ('arsip-kapal', '7e571000-0000-4000-8000-00000000aaaa/7e571000-0000-4000-8000-000000e00012/nonaktif-x.pdf',
+        '7e571000-0000-4000-8000-0000000a0006', '7e571000-0000-4000-8000-0000000a0006', '{"size": 1234, "mimetype": "application/pdf"}');
+select pg_temp.t_run('X-D29 inactive account cannot read its own orphan', 'authenticated', '7e571000-0000-4000-8000-0000000a0006',
+  pg_temp.sel_obj('7e571000-0000-4000-8000-00000000aaaa/7e571000-0000-4000-8000-000000e00012/nonaktif-x.pdf'), 'rows=0');
+select pg_temp.t_run('X-D30 inactive account cannot remove its own orphan', 'authenticated', '7e571000-0000-4000-8000-0000000a0006',
+  pg_temp.del_obj('7e571000-0000-4000-8000-00000000aaaa/7e571000-0000-4000-8000-000000e00012/nonaktif-x.pdf'), 'rows=0');
+-- X-S. Storage binding (security review SEC-1 / SEC-2): a row can only point at the caller's own uploaded
+-- object, and a path that has a row cannot receive a new upload.
+select pg_temp.t_run('X-S01 commander OPS cannot register the inactive account''s orphan as a biasa row (SEC-1)', 'authenticated', '7e571000-0000-4000-8000-0000000a0002',
+  pg_temp.ins('7e571000-0000-4000-8000-000000e0d010', '7e571000-0000-4000-8000-00000000aaaa', 'Klaim yatim X', 'laporan', 'biasa',
+              '7e571000-0000-4000-8000-00000000aaaa/7e571000-0000-4000-8000-000000e00012/nonaktif-x.pdf', '7e571000-0000-4000-8000-0000000a0002'),
+  'error', 'bukan unggahan akun Anda', '42501');
+select pg_temp.t_run('X-S02 the viewer still cannot read that orphan', 'authenticated', '7e571000-0000-4000-8000-0000000a0005',
+  pg_temp.sel_obj('7e571000-0000-4000-8000-00000000aaaa/7e571000-0000-4000-8000-000000e00012/nonaktif-x.pdf'), 'rows=0');
+select pg_temp.t_run('X-S03 operator SIN uploads orphan PXY (row insert never happens)', 'authenticated', '7e571000-0000-4000-8000-0000000a0004',
+  pg_temp.up('7e571000-0000-4000-8000-00000000aaaa/7e571000-0000-4000-8000-000000e00013/rahasia-yatim.pdf', '7e571000-0000-4000-8000-0000000a0004'), 'rows=1');
+select pg_temp.t_run('X-S04 viewer cannot read orphan PXY', 'authenticated', '7e571000-0000-4000-8000-0000000a0005',
+  pg_temp.sel_obj('7e571000-0000-4000-8000-00000000aaaa/7e571000-0000-4000-8000-000000e00013/rahasia-yatim.pdf'), 'rows=0');
+select pg_temp.t_run('X-S05 commander OPS cannot claim orphan PXY with a biasa row (SEC-1)', 'authenticated', '7e571000-0000-4000-8000-0000000a0002',
+  pg_temp.ins('7e571000-0000-4000-8000-000000e0d011', '7e571000-0000-4000-8000-00000000aaaa', 'Klaim yatim Y', 'laporan', 'biasa',
+              '7e571000-0000-4000-8000-00000000aaaa/7e571000-0000-4000-8000-000000e00013/rahasia-yatim.pdf', '7e571000-0000-4000-8000-0000000a0002'),
+  'error', 'bukan unggahan akun Anda', '42501');
+select pg_temp.t_run('X-S06 admin LOG cannot claim orphan PXY either', 'authenticated', '7e571000-0000-4000-8000-0000000a0009',
+  pg_temp.ins('7e571000-0000-4000-8000-000000e0d012', '7e571000-0000-4000-8000-00000000aaaa', 'Klaim yatim Y2', 'laporan', 'biasa',
+              '7e571000-0000-4000-8000-00000000aaaa/7e571000-0000-4000-8000-000000e00013/rahasia-yatim.pdf', '7e571000-0000-4000-8000-0000000a0009'),
+  'error', 'bukan unggahan akun Anda', '42501');
+select pg_temp.t_run('X-S07 viewer still cannot read orphan PXY after the refused claims', 'authenticated', '7e571000-0000-4000-8000-0000000a0005',
+  pg_temp.sel_obj('7e571000-0000-4000-8000-00000000aaaa/7e571000-0000-4000-8000-000000e00013/rahasia-yatim.pdf'), 'rows=0');
+select pg_temp.t_run('X-S08 a row for a path with no uploaded object is refused', 'authenticated', '7e571000-0000-4000-8000-0000000a0004',
+  pg_temp.ins('7e571000-0000-4000-8000-000000e0d013', '7e571000-0000-4000-8000-00000000aaaa', 'Tanpa file X', 'laporan', 'biasa',
+              '7e571000-0000-4000-8000-00000000aaaa/7e571000-0000-4000-8000-000000e00014/tanpa-file.pdf', '7e571000-0000-4000-8000-0000000a0004'),
+  'error', 'belum diunggah', '42501');
+select pg_temp.t_run('X-S09 the uploader (operator SIN) can still register own orphan PXY (normal upload-then-insert)', 'authenticated', '7e571000-0000-4000-8000-0000000a0004',
+  pg_temp.ins('7e571000-0000-4000-8000-000000e0d014', '7e571000-0000-4000-8000-00000000aaaa', 'Rahasia yatim Y', 'laporan', 'rahasia',
+              '7e571000-0000-4000-8000-00000000aaaa/7e571000-0000-4000-8000-000000e00013/rahasia-yatim.pdf', '7e571000-0000-4000-8000-0000000a0004'), 'rows=1');
+select pg_temp.t_run('X-S10 DEPLOG recovery path: officer LOG removes file PX2 but keeps row DX2', 'authenticated', '7e571000-0000-4000-8000-0000000a0007',
+  pg_temp.del_obj('7e571000-0000-4000-8000-00000000aaaa/7e571000-0000-4000-8000-000000e00002/biasa-x.pdf'), 'rows=1');
+select pg_temp.t_run('X-S11 operator SIN cannot upload a different file at the dangling path of DX2 (SEC-2)', 'authenticated', '7e571000-0000-4000-8000-0000000a0004',
+  pg_temp.up('7e571000-0000-4000-8000-00000000aaaa/7e571000-0000-4000-8000-000000e00002/biasa-x.pdf', '7e571000-0000-4000-8000-0000000a0004'),
+  'error', 'row-level security', '42501');
+select pg_temp.t_run('X-S12 the original uploader (officer OPS) cannot re-upload at that path either while the row exists', 'authenticated', '7e571000-0000-4000-8000-0000000a0003',
+  pg_temp.up('7e571000-0000-4000-8000-00000000aaaa/7e571000-0000-4000-8000-000000e00002/biasa-x.pdf', '7e571000-0000-4000-8000-0000000a0003'),
+  'error', 'row-level security', '42501');
+select pg_temp.t_run('X-S13 operator SIN cannot upload at the path of hidden rahasia row DX1 (object exists: also no overwrite)', 'authenticated', '7e571000-0000-4000-8000-0000000a0004',
+  pg_temp.up('7e571000-0000-4000-8000-00000000aaaa/7e571000-0000-4000-8000-000000e00001/rahasia-x.pdf', '7e571000-0000-4000-8000-0000000a0004'),
+  'error', null, null);
+select pg_temp.t_run('X-S14 viewer: no object of another account behind row DX2', 'authenticated', '7e571000-0000-4000-8000-0000000a0005',
+  $q$select 1 from storage.objects o join public.archive_documents d on d.storage_path = o.name
+      where o.bucket_id = 'arsip-kapal' and d.id = '7e571000-0000-4000-8000-000000e0d002'$q$, 'rows=0');
+select pg_temp.t_check('X-S15 no object exists at the dangling path of DX2 (nothing substituted)',
+  not exists (select 1 from storage.objects o where o.bucket_id = 'arsip-kapal'
+                and o.name = '7e571000-0000-4000-8000-00000000aaaa/7e571000-0000-4000-8000-000000e00002/biasa-x.pdf'));
+select pg_temp.t_run('X-S16 after DEPLOG deletes row DX2 (row first), the path is free again for a new upload', 'authenticated', '7e571000-0000-4000-8000-0000000a0007',
+  $q$delete from public.archive_documents where id = '7e571000-0000-4000-8000-000000e0d002'$q$, 'rows=1');
+select pg_temp.t_run('X-S17 officer OPS uploads at the freed path (no row binds it any more)', 'authenticated', '7e571000-0000-4000-8000-0000000a0003',
+  pg_temp.up('7e571000-0000-4000-8000-00000000aaaa/7e571000-0000-4000-8000-000000e00002/biasa-x.pdf', '7e571000-0000-4000-8000-0000000a0003'), 'rows=1');
+select pg_temp.t_run('X-S18 anon cannot execute private.archive_path_unclaimed', 'anon', null,
+  $q$select private.archive_path_unclaimed('x')$q$, 'error', null, '42501');
+select pg_temp.t_check('X-C01 DX1, DX3 and PXY rows exist; DX2 deleted; the refused claims left no row',
+  (select count(*) = 3 from public.archive_documents where id in ('7e571000-0000-4000-8000-000000e0d001', '7e571000-0000-4000-8000-000000e0d003', '7e571000-0000-4000-8000-000000e0d014'))
+  and not exists (select 1 from public.archive_documents where id in ('7e571000-0000-4000-8000-000000e0d002', '7e571000-0000-4000-8000-000000e0d010',
+                    '7e571000-0000-4000-8000-000000e0d011', '7e571000-0000-4000-8000-000000e0d012', '7e571000-0000-4000-8000-000000e0d013')));
+
 select pg_temp.t_check('INFO-01 fingerprint of the migration functions/policies (compare runs)',
   true,
   (select md5(string_agg(p.proname || ':' || p.prosrc, '|' order by p.proname))
      from pg_proc p
     where p.oid in ('private.is_archive_custodian()'::regprocedure,
                     'private.archive_orphan_accessible(text, text)'::regprocedure,
-                    'private.prepare_archive_document()'::regprocedure))
+                    'private.archive_path_unclaimed(text)'::regprocedure,
+                    'private.prepare_archive_document()'::regprocedure,
+                    'private.check_archive_document_object()'::regprocedure))
   || ' / ' ||
   (select md5(string_agg(pol.polname || ':' || coalesce(pg_get_expr(pol.polqual, pol.polrelid), '') || ':' || coalesce(pg_get_expr(pol.polwithcheck, pol.polrelid), ''), '|' order by pol.polname))
      from pg_policy pol where pol.polrelid in ('public.archive_documents'::regclass, 'storage.objects'::regclass)

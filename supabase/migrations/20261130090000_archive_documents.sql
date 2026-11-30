@@ -11,7 +11,7 @@
 --       terbatas = admin, commander, officer,
 --       rahasia  = admin, commander and the uploader.
 --
--- Additive only: one new table, three new functions in schema private, two triggers, three table
+-- Additive only: one new table, five new functions in schema private, three triggers, three table
 -- policies, one new private Storage bucket 'arsip-kapal' and three storage.objects policies scoped to
 -- that bucket. No existing row, column, policy, function or bucket is changed (navyhub-files and its
 -- policies are untouched). Not applied by agents; the main session applies it after approval.
@@ -21,14 +21,20 @@
 --             then insert archive_documents {unit_id, title, category, doc_number?, doc_date?,
 --             department_code?, classification, description?, storage_path: path, file_name, mime_type?,
 --             size_bytes, uploaded_by: auth uid}   (.insert(), not .upsert(); uploaded_by_name and
---             created_at are set by the trigger). If the insert fails, remove the uploaded object
---             (the uploader may remove an object that has no archive_documents row).
+--             created_at are set by the trigger). The row is accepted only when the object at
+--             storage_path exists and was uploaded by the same account (so nobody can register, and
+--             thereby publish, someone else's orphan file). An object cannot be uploaded at a path
+--             that already has an archive_documents row (so nobody can substitute the file behind an
+--             existing row whose object went missing). If the insert fails, remove the uploaded
+--             object (the uploader may remove an object that has no archive_documents row).
 --   read    : select archive_documents (RLS per classification); createSignedUrl(path, 60[, {download}])
 --             works only for objects whose row the caller can read.
---   delete  : delete archive_documents where id = ... (DEPLOG only; audit_logs keeps the old row), then
---             storage.from('arsip-kapal').remove([path]) (allowed for the account that deleted the row,
---             or for the object's uploader once no row exists). Removing the object first and then the
---             row also works for a DEPLOG account that can read the row.
+--   delete  : ALWAYS row first: delete archive_documents where id = ... (DEPLOG only; audit_logs keeps
+--             the old row), then storage.from('arsip-kapal').remove([path]) (allowed for the account that
+--             deleted the row, or for the object's uploader once no row exists). The storage policy still
+--             lets a DEPLOG account remove the object of a row it can read (recovery of a half-finished
+--             delete); the path stays bound to its row, because new uploads at a path that has a row
+--             are refused.
 --   No UPDATE privilege or policy (table or bucket) in 2.1.4.
 --
 -- Errors raised by the trigger (code / message):
@@ -38,13 +44,15 @@
 --   42501  Dokumen arsip hanya dapat disimpan pada unit Anda sendiri.
 --   22023  Lokasi file arsip tidak valid.
 --   23514  Judul dokumen wajib diisi (maks. 200 karakter).
+--   42501  File arsip belum diunggah atau bukan unggahan akun Anda.   (AFTER INSERT trigger: raised
+--          after the check constraints and the unique key, so those errors keep precedence)
 -- Other refusals: 23514 check violation (category, classification, department_code, doc_number > 100,
 --   description > 2000, file_name, size_bytes 1..52428800), 23505 duplicate storage_path,
 --   42501 "new row violates row-level security policy" (insert outside the policy),
 --   42501 "permission denied" (anon, or UPDATE). A delete outside the policy affects 0 rows (no error).
 -- (PostgREST HTTP status: 42501 -> 403, or 401 without a session; 23505 -> 409; 22023/23514 -> 400.)
--- Storage API: an upload outside the insert policy returns 403 "new row violates row-level security
---   policy"; createSignedUrl on an object the caller cannot read returns 400/404 "Object not found";
+-- Storage API: an upload outside the insert policy (other unit, viewer/inactive, or a path that
+--   already has an archive_documents row) returns 403 "new row violates row-level security policy"; createSignedUrl on an object the caller cannot read returns 400/404 "Object not found";
 --   remove() of objects the caller may not delete returns an empty list (nothing removed).
 --
 -- Design note (deviation from the first draft, required for the delete/cleanup flow to work):
@@ -61,6 +69,8 @@
 --   drop policy if exists "arsip kapal read via archive documents" on storage.objects;
 --   drop policy if exists "arsip kapal delete by deplog or orphan owner" on storage.objects;
 --   drop table if exists public.archive_documents;   -- drops its policies, indexes and triggers
+--   drop function if exists private.check_archive_document_object();
+--   drop function if exists private.archive_path_unclaimed(text);
 --   drop function if exists private.archive_orphan_accessible(text, text);
 --   drop function if exists private.is_archive_custodian();
 --   drop function if exists private.prepare_archive_document();
@@ -198,15 +208,62 @@ begin
 end;
 $$;
 
+-- AFTER INSERT: the file at storage_path must already exist in bucket arsip-kapal and belong to the
+-- caller (the Storage API sets owner_id/owner = JWT sub on upload). Without this, an operational account
+-- that knows the path of someone else's orphan object (left behind when a row insert or its cleanup
+-- failed) could register it as 'biasa' and make that private file readable by the whole unit.
+-- AFTER (not BEFORE) so that check-constraint and unique-key violations are reported first; the
+-- exception still aborts the INSERT statement.
+create or replace function private.check_archive_document_object()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if not exists (
+    select 1
+    from storage.objects o
+    where o.bucket_id = 'arsip-kapal'
+      and o.name = new.storage_path
+      and coalesce(o.owner_id, o.owner::text) = (select auth.uid())::text
+  ) then
+    raise exception 'File arsip belum diunggah atau bukan unggahan akun Anda.' using errcode = '42501';
+  end if;
+  return null;
+end;
+$$;
+
+-- Storage INSERT guard: true when no archive_documents row (RLS bypassed, so hidden rahasia rows count)
+-- uses this object name. Stops anyone from uploading a different file at the path of an existing row
+-- whose object was removed (the row would then serve the substitute to every reader).
+create or replace function private.archive_path_unclaimed(p_name text)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select p_name is not null
+     and not exists (select 1 from public.archive_documents d where d.storage_path = p_name)
+$$;
+
 revoke all on function private.is_archive_custodian() from public, anon;
 revoke all on function private.archive_orphan_accessible(text, text) from public, anon;
+revoke all on function private.archive_path_unclaimed(text) from public, anon;
 revoke all on function private.prepare_archive_document() from public, anon, authenticated;
+revoke all on function private.check_archive_document_object() from public, anon, authenticated;
 grant execute on function private.is_archive_custodian() to authenticated, service_role;
 grant execute on function private.archive_orphan_accessible(text, text) to authenticated, service_role;
+grant execute on function private.archive_path_unclaimed(text) to authenticated, service_role;
 
 create trigger prepare_archive_document
   before insert on public.archive_documents
   for each row execute function private.prepare_archive_document();
+
+create trigger check_archive_document_object
+  after insert on public.archive_documents
+  for each row execute function private.check_archive_document_object();
 
 create trigger audit_archive_documents
   after insert or update or delete on public.archive_documents
@@ -263,12 +320,15 @@ values ('arsip-kapal', 'arsip-kapal', false, 52428800, null)
 on conflict (id) do update
   set public = false, file_size_limit = excluded.file_size_limit, allowed_mime_types = null;
 
+-- Upload into the own unit folder by an operational account, never at a path that already has an
+-- archive_documents row (no file substitution behind an existing document).
 create policy "arsip kapal upload by unit operators" on storage.objects
   for insert to authenticated
   with check (
     bucket_id = 'arsip-kapal'
     and (storage.foldername(name))[1] = (select private.current_unit_id())::text
     and (select private.can_operate_unit())
+    and private.archive_path_unclaimed(name)
   );
 
 -- Readable when the caller can read the object's archive_documents row (table RLS applies inside the
