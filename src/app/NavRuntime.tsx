@@ -36,6 +36,8 @@ export type Fix = {
 export type TrackState = "STOPPED" | "ACQUIRING" | "ACTIVE" | "ERROR" | "UNAVAILABLE";
 type Ctx = {
   gps: Fix | null; gpsError: string; reload: () => void;
+  /** true setelah pembacaan posisi tersimpan pertama selesai (berhasil, kosong, atau galat). */
+  gpsChecked: boolean;
   canMaster: boolean; tracking: boolean; trackState: TrackState; lastSentAt: string | null; trackError: string;
   startMaster: () => void; stopMaster: () => void;
   sim: Fix | null; startSim: () => void; stopSim: () => void;
@@ -80,7 +82,7 @@ export function NavRuntimeProvider({ supabase, unitId, isAdmin, autoSim = false,
   /** Aplikasi kapal (2.1.8, pemilik: "Admin patokan GPS-nya, seolah-olah Admin adalah posisi kapalnya"): Master GPS
       perangkat Admin berjalan otomatis saat aplikasi dibuka (kecuali Admin menghentikannya di sesi ini). */
   autoMaster?: boolean; children: React.ReactNode }) {
-  const [gps, setGps] = useState<Fix | null>(null), [gpsError, setGpsError] = useState("");
+  const [gps, setGps] = useState<Fix | null>(null), [gpsError, setGpsError] = useState(""), [gpsChecked, setGpsChecked] = useState(false);
   const [tracking, setTracking] = useState(false), [trackState, setTrackState] = useState<TrackState>("STOPPED");
   const [lastSentAt, setLastSentAt] = useState<string | null>(null), [trackError, setTrackError] = useState("");
   const [sim, setSim] = useState<Fix | null>(null);
@@ -91,9 +93,11 @@ export function NavRuntimeProvider({ supabase, unitId, isAdmin, autoSim = false,
 
   const reload = useCallback(async () => {
     if (!unitId) return;
-    const { data, error } = await supabase.from("vessel_gps_positions").select("position_at,latitude,longitude,speed_knots,course_degrees,source,accuracy_m").eq("unit_id", unitId).order("position_at", { ascending: false }).limit(1).maybeSingle();
-    if (error) { setGpsError(friendlyError(error)); return; }
-    setGpsError(""); setGps(data ? toFix(data) : null);
+    try {
+      const { data, error } = await supabase.from("vessel_gps_positions").select("position_at,latitude,longitude,speed_knots,course_degrees,source,accuracy_m").eq("unit_id", unitId).order("position_at", { ascending: false }).limit(1).maybeSingle();
+      if (error) { setGpsError(friendlyError(error)); return; }
+      setGpsError(""); setGps(data ? toFix(data) : null);
+    } finally { setGpsChecked(true); }
   }, [supabase, unitId]);
   /* 2.1.8: tiap 30 detik (sama dengan irama kirim Master GPS Admin), agar semua tampilan — juga web demo lewat
      /api/demo-position — mengikuti posisi Admin hampir seketika. */
@@ -250,8 +254,8 @@ export function NavRuntimeProvider({ supabase, unitId, isAdmin, autoSim = false,
     return () => window.clearInterval(t);
   }, [simOn]);
 
-  const value = useMemo<Ctx>(() => ({ gps, gpsError, reload: () => void reload(), canMaster: isAdmin, tracking, trackState, lastSentAt, trackError, startMaster: startMasterByUser, stopMaster: stopMasterByUser, sim, startSim, stopSim, sensors, sensorsState, reloadSensors: () => void loadSensors(), simSensors: simOut?.view ?? null }),
-    [gps, gpsError, reload, isAdmin, tracking, trackState, lastSentAt, trackError, startMasterByUser, stopMasterByUser, sim, startSim, stopSim, sensors, sensorsState, loadSensors, simOut]);
+  const value = useMemo<Ctx>(() => ({ gps, gpsError, gpsChecked, reload: () => void reload(), canMaster: isAdmin, tracking, trackState, lastSentAt, trackError, startMaster: startMasterByUser, stopMaster: stopMasterByUser, sim, startSim, stopSim, sensors, sensorsState, reloadSensors: () => void loadSensors(), simSensors: simOut?.view ?? null }),
+    [gps, gpsError, gpsChecked, reload, isAdmin, tracking, trackState, lastSentAt, trackError, startMasterByUser, stopMasterByUser, sim, startSim, stopSim, sensors, sensorsState, loadSensors, simOut]);
   return <NavCtx.Provider value={value}>{children}</NavCtx.Provider>;
 }
 

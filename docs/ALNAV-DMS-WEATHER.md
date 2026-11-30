@@ -157,25 +157,66 @@ On 30 Nov 2026 the BMKG forecast entry closest to now had no `vs`/`vs_text`, so 
 3. `metar:WIHH` / `metar:WIII` — the latest METAR (≤ 3 h old) of Halim Perdanakusuma, then Soekarno-Hatta. METARs at
    Indonesian airports are issued by BMKG meteorological stations; they are read from the public, key-less NOAA data API
    `https://aviationweather.gov/api/data/metar?ids=WIHH,WIII&format=json&hours=3` (fetched only when 1–2 give nothing;
-   3 s timeout; cached 20 min per instance; 20 s failure memo). Visibility group after the wind group (`9999`/`CAVOK` →
+   timeout = remaining budget, max 6 s; cached 20 min per instance; 20 s failure memo). Visibility group after the wind group (`9999`/`CAVOK` →
    "> 10 km", e.g. `8000` → "8 km", `0800` → "0,8 km"), else the `visib` field (statute miles; "6+" → "> 10 km").
-If none is available the card shows "—" (no value is ever invented). Tests: `node src/app/bmkg.test.mjs` (33/33).
+If none is available the card shows "—" (no value is ever invented). Tests: `node src/app/bmkg.test.mjs` (41/41 after
+the position changes below).
 
 ## Weather follows the ship's GPS (2.1.8, owner: "Data BMKG-nya sesuai lokasi GPS Admin")
-- The Dashboard calls `GET /api/weather?lat=<lat>&lon=<lon>` with the stored ship position (the Admin's Master GPS fix,
-  or onboard GPS), rounded to 0.02° (≈ 2 km) so server and CDN caches stay effective. Invalid/missing/outside Indonesia
-  (lat −12…7, lon 94…142) → homeport behaviour as before.
+- **The server decides the position.** `/api/weather` reads the latest stored ship fix itself
+  (`src/app/shipFix.server.ts`: `vessel_gps_positions`, sources `admin_device_gps`/`onboard_gps`, service key on the
+  server only, cached 30 s per instance, last good fix reused up to 6 h if the database is briefly unreachable). In
+  production the `?lat=&lon=` that the Dashboard sends are **ignored for the location** and only act as a cache key, so
+  the browser reloads when the ship moves. A URL with arbitrary coordinates therefore cannot make the server call BMKG or
+  aviationweather for another place (this restores the "cache-busting does not multiply BMKG requests" guarantee).
+  Only when the server has no database access **and** it is not production (`VERCEL_ENV` ≠ `production`: Preview,
+  local) are the client coordinates used, so the behaviour can be checked on a Preview.
+- Position states: no stored fix → homeport (Tanjung Priok) as before; fix inside the Indonesian sea box
+  (lat −13…8, lon 92…142, ≈ EEZ) → nearest desa; fix outside the box, or no desa within 200 km →
+  `{ok:false, reason:"out_of_range"}` (cached 2 min) and the card shows "—" everywhere — never Jakarta weather;
+  client sent a position but the server cannot verify any (production without key/DB) →
+  `{ok:false, reason:"position_unavailable"}`.
+- Dashboard: waits for the first stored-fix read (≤ 5 s) before the first weather request (no homeport-then-position
+  double load); the reference point moves only when the fix moves > 1.5 km (no flip-flop at a 0.02° cell edge while
+  moored); if a response has no visibility it retries after 90 s, at most 3 times per position.
 - The public BMKG API only accepts `adm4` (verified 30 Nov 2026: `adm1/adm2/adm3` queries redirect to the
   Cloudflare-protected cuaca.bmkg.go.id; the coordinate API there returns a browser challenge, unusable server-side).
-  So the position is mapped to the nearest desa/kelurahan with `src/app/data/bmkg-desa.json` (83,449 points; code +
-  coordinates only), built by `tools/bmkg-desa/build.mjs` from the npm package `geografis` 1.3.2 (MIT; Kemendagri codes
-  per Permendagri 72/2019 and 146.1-4717/2020). The 4 nearest codes (≤ 300 km) are tried in order; a code BMKG does not
-  know is skipped. Forecasts are cached per adm4 (max 48 entries, 15 min fresh / 6 h stale).
-- Visibility fallback METAR: `bbox` ±1.5° around the position, nearest station with a fresh observation ≤ 200 km.
-- Response adds `position` (rounded point or null) and `near_km` (distance to the BMKG desa).
+  So the position is mapped to the nearest desa/kelurahan with `src/app/data/bmkg-desa.json` (83,443 points; code +
+  coordinates only), built by `tools/bmkg-desa/build.mjs` from the npm package `geografis` 1.3.2 (see *Data
+  provenance* below). Up to 10 nearest codes ≤ 200 km are computed; codes recorded as bad are skipped and the first 4
+  are tried in order.
+- **Location check and bad codes.** BMKG's own `lokasi.lat/lon` for a code must be within max(distance to the index
+  point + 25 km, 50 km) of the ship, otherwise the answer is rejected (the index can be wrong) and the code is recorded
+  as bad for 6 h. A code that returns nothing while a later candidate succeeds (BMKG up, code unknown) is also recorded
+  as bad for 6 h; a total BMKG outage records nothing. Forecasts are cached per adm4 (max 48 entries, 15 min fresh / 6 h
+  stale); bad codes max 256 entries.
+- Index quality: the build drops an entry > 300 km from the median point of its own kecamatan (2.1.8: 6 entries —
+  five Kab. Puncak villages that the source places in the Java Sea, and 81.01.01.2021). Remote island kecamatan
+  (Tambelan, Liukang Tangaya, Maluku Barat Daya, Mapia) are kept because the check is per kecamatan.
+- Visibility fallback METAR: `bbox` ±2° around the nearest 0.5° grid point (nearby positions share one cached
+  response), nearest station to the ship with a fresh observation ≤ 200 km; timeout = remaining budget, max 6 s (the
+  first call from a cold server instance exceeded 3 s on the Preview on 30 Nov 2026).
+- Response adds `position` (rounded point or null) and `near_km` (distance to the BMKG desa). The ship position is
+  already public through `/api/demo-position` (web demo), so no new data is exposed.
 - Live check from the container (30 Nov 2026, real BMKG + aviationweather): no position → Tanjung Priok, "8 km"
   (WIHH); −5.76/106.5 (sea near Kep. Seribu) → Pulau Tidung 5.1 km, "4,5 km" (WIII); Bandung → Kebon Pisang 0.3 km;
   Surabaya → Ujung 1.3 km, "8 km" (WARR). Note: Node's built-in fetch ignores the container proxy — start the local
   server with `NODE_USE_ENV_PROXY=1 NODE_EXTRA_CA_CERTS=/root/.ccr/ca-bundle.crt` to test against real hosts.
 - Not covered: BMKG maritime sea-state per area (needs the area polygons; `marine` stays null unless BMKG_MARITIME_AREA).
+
+## Data provenance — desa index (`src/app/data/bmkg-desa.json`)
+- Package: npm `geografis` 1.3.2, author drizki, https://github.com/drizki/geografis (no LICENSE file in the package;
+  `package.json` says MIT).
+- README "Lisensi" (verbatim, 30 Nov 2026): "SUMBER KODE YANG TERDAPAT DALAM REPOSITORY INI BERLISENSI MIT, TIDAK
+  TERDAPAT JAMINAN DARI PEMBUAT KODE UNTUK MEMASTIKAN KEAKURATAN, KUALITAS, DAN KETERSEDIAAN. DIMOHON TIDAK
+  MEMPERJUALBELIKAN DATA YANG TERDAPAT DALAM REPOSITORY INI UNTUK KEPENTINGAN PRIBADI DAN GUNAKANLAH DENGAN BIJAK."
+  So MIT covers the code; the data carries only the request not to sell it. ALNAV DMS does not sell or redistribute it:
+  the index is used server-side only to pick a BMKG area code and is not sent to browsers.
+- README "Sumber" (data sources): cahyadsn/wilayah (Kemendagri codes), Kebijakan Satu Peta (satupeta.go.id), Open
+  Elevation, OpenStreetMap, nomor.net. Which source supplied each desa coordinate is not stated; the coordinates may
+  derive from OpenStreetMap, so attribution "© OpenStreetMap contributors" (ODbL 1.0) is recorded in
+  `THIRD_PARTY_NOTICES.md`. The derived index is not distributed publicly (private repository, server bundle only).
+- Kept fields: Kemendagri code, latitude, longitude. No names, postal codes, elevation or geometry.
+- To replace the index with an official source (Kemendagri/BIG or a BMKG adm4 list with coordinates), regenerate the
+  same `{codes, lat, lon}` shape; the server code does not change.
 

@@ -94,7 +94,14 @@ type SeaBmkg = { state: SeaState | null; cat: string | null; lo: number | null; 
 type WxData = { desc: string | null; icon: string | null; isDay: boolean | null; t: number | null; hu: number | null; ws: number | null; wdDeg: number | null; wd: string | null; wdId: string | null;
   vs: string | null; place: string | null; at: string | null; tz: string | null; stale: boolean; sea: SeaBmkg | null };
 /** err.at = waktu server terakhir benar-benar menghubungi BMKG (checked_at), bila dikirim. */
-type Wx = { s: "loading" } | { s: "err"; at: string | null } | { s: "ok"; v: WxData };
+/** out = posisi kapal di luar jangkauan prakiraan BMKG: kartu tetap tampil, semua nilai "—" (tidak ada yang dikarang). */
+type Wx = { s: "loading" } | { s: "err"; at: string | null } | { s: "ok"; v: WxData } | { s: "out" };
+const WX_NONE: WxData = { desc: null, icon: null, isDay: null, t: null, hu: null, ws: null, wdDeg: null, wd: null, wdId: null, vs: null, place: null, at: null, tz: null, stale: false, sea: null };
+/** Jarak km sederhana (cukup untuk ambang perpindahan posisi cuaca). */
+const kmApprox = (a: { lat: number; lon: number }, b: { lat: number; lon: number }) => {
+  const dy = (a.lat - b.lat) * 111.2, dx = (a.lon - b.lon) * 111.2 * Math.cos((a.lat * Math.PI) / 180);
+  return Math.sqrt(dx * dx + dy * dy);
+};
 /** Kategori gelombang BMKG Maritim → kode WMO (Tenang 0,1–0,5 m … Sangat Ekstrem > 9 m). */
 const BMKG_WAVE: Record<string, number> = { "tenang": 2, "rendah": 3, "sedang": 4, "tinggi": 5, "sangat tinggi": 6, "ekstrem": 7, "sangat ekstrem": 8 };
 function parseSea(m: unknown): SeaBmkg | null {
@@ -407,12 +414,25 @@ export default function DashboardHome({ supabase: sb, unitId, userId, role, gree
   const [wx, setWx] = useState<Wx>({ s: "loading" });
   /* 2.1.8 (pemilik): cuaca BMKG mengikuti posisi GPS kapal (GPS Admin tersimpan), dibulatkan 0,02° (≈ 2 km) agar cache
      tetap efektif; tanpa posisi → pangkalan. Dimuat ulang saat posisi terbulatkan berubah. */
-  const wxQuery = gps && Number.isFinite(gps.latitude) && Number.isFinite(gps.longitude)
-    ? "?lat=" + (Math.round(gps.latitude / 0.02) * 0.02).toFixed(2) + "&lon=" + (Math.round(gps.longitude / 0.02) * 0.02).toFixed(2) : "";
+  /* Titik acuan berpindah hanya bila posisi bergeser > 1,5 km (kapal sandar di batas sel 0,02° tidak bolak-balik). */
+  const gpsOk = !!gps && Number.isFinite(gps.latitude) && Number.isFinite(gps.longitude);
+  const [wxAnchor, setWxAnchor] = useState<{ lat: number; lon: number } | null>(null);
+  useEffect(() => {
+    if (!gpsOk || !gps) return;
+    const p = { lat: gps.latitude, lon: gps.longitude };
+    setWxAnchor(a => (a && kmApprox(a, p) <= 1.5 ? a : p));
+  }, [gpsOk, gps?.latitude, gps?.longitude]);
+  const wxQuery = wxAnchor
+    ? "?lat=" + (Math.round(wxAnchor.lat / 0.02) * 0.02).toFixed(2) + "&lon=" + (Math.round(wxAnchor.lon / 0.02) * 0.02).toFixed(2) : "";
   const [wxTick, setWxTick] = useState(0);
+  /* Tunggu pembacaan posisi tersimpan pertama (paling lama 5 s) agar cuaca tidak dimuat dua kali (pangkalan lalu posisi). */
+  const [wxWaited, setWxWaited] = useState(false);
+  useEffect(() => { const t = window.setTimeout(() => setWxWaited(true), 5000); return () => window.clearTimeout(t); }, []);
+  const wxReady = (navRt.gpsChecked || wxWaited) && (!gpsOk || wxAnchor !== null);
   /* "Coba lagi" harus benar-benar sampai ke server: permintaan itu melewati cache browser (cache: "no-store"). */
   const wxNoStore = useRef(false);
   useEffect(() => {
+    if (!wxReady) return;
     let live = true;
     const ac = new AbortController();
     const to = window.setTimeout(() => ac.abort(), 12_000);
@@ -424,17 +444,28 @@ export default function DashboardHome({ supabase: sb, unitId, userId, role, gree
         const j: unknown = await r.json().catch(() => null);
         const d = parseWeather(j);
         const at = j && typeof j === "object" && typeof (j as Row).checked_at === "string" && Number.isFinite(Date.parse((j as Row).checked_at)) ? (j as Row).checked_at as string : null;
-        if (live) setWx(d ? { s: "ok", v: d } : { s: "err", at });
+        const out = !d && !!j && typeof j === "object" && (j as Row).ok === false && (j as Row).reason === "out_of_range";
+        if (live) setWx(d ? { s: "ok", v: d } : out ? { s: "out" } : { s: "err", at });
       } catch { if (live) setWx({ s: "err", at: null }); }
       finally { window.clearTimeout(to); }
     })();
     return () => { live = false; ac.abort(); window.clearTimeout(to); };
-  }, [wxTick, wxQuery]);
+  }, [wxTick, wxQuery, wxReady]);
   useEffect(() => {
     const t = window.setInterval(() => { if (document.visibilityState !== "hidden") setWxTick(n => n + 1); }, 15 * 60_000);
     return () => window.clearInterval(t);
   }, []);
-  const wxd = wx.s === "ok" ? wx.v : null;
+  /* 2.1.8 (pemilik): jarak pandang jangan kosong — bila respons belum memuatnya (mis. METAR lambat), coba lagi setelah
+     90 s (lewat cache 60 s), paling banyak 3 kali per posisi; tidak ada nilai yang dikarang. */
+  const wxVsRetry = useRef({ q: "", n: 0 });
+  const wxNoVs = wx.s === "ok" && wx.v.vs === null;
+  useEffect(() => {
+    if (wxVsRetry.current.q !== wxQuery) wxVsRetry.current = { q: wxQuery, n: 0 };
+    if (!wxNoVs || wxVsRetry.current.n >= 3) return;
+    const t = window.setTimeout(() => { wxVsRetry.current.n += 1; wxNoStore.current = true; setWxTick(n => n + 1); }, 90_000);
+    return () => window.clearTimeout(t);
+  }, [wxNoVs, wxQuery, wxTick]);
+  const wxd = wx.s === "ok" ? wx.v : wx.s === "out" ? WX_NONE : null;
 
   /* ---------- Hidrografi ---------- */
   const tideRows = data.tide.s === "ok" ? data.tide.v : [];

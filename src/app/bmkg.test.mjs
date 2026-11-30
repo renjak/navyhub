@@ -608,7 +608,7 @@ test("layanan: tanpa jarak pandang BMKG → METAR (cache 20 menit, memo gagal); 
   assert.equal(r.vs_source, "metar:WIHH");
   const metarCalls = () => f.calls.filter(c => c.url === METAR_URL).length;
   assert.equal(metarCalls(), 1);
-  assert.ok(f.calls.find(c => c.url === METAR_URL).timeoutMs <= 3000);
+  assert.ok(f.calls.find(c => c.url === METAR_URL).timeoutMs <= 9000 && f.calls.find(c => c.url === METAR_URL).timeoutMs >= 6000, "METAR: sisa anggaran, ≤ 9 s");
   await loadWeather({ fetchJson: f, nowMs: now + 5 * 60_000, cache });
   assert.equal(metarCalls(), 1, "METAR dari cache selama 20 menit");
   await loadWeather({ fetchJson: f, nowMs: now + METAR_FRESH_MS + 60_000, cache });
@@ -629,9 +629,32 @@ test("layanan: tanpa jarak pandang BMKG → METAR (cache 20 menit, memo gagal); 
   assert.equal(withVs.calls.filter(c => c.url === METAR_URL).length, 0);
 });
 
+test("layanan: METAR lambat (7 s) tetap mengisi jarak pandang — memakai sisa anggaran, bukan 3 s", async () => {
+  const now = T("2026-11-30T08:10:00Z");
+  const metar = [metarObs("WIHH", "2026-11-30T08:00:00Z", "WIHH 300800Z 13008KT 7000 SCT020 31/24 Q1008")];
+  const noVs = withoutVs(OK);
+  let clock = 0;
+  // BMKG menjawab dalam 1 s, METAR dalam 7 s (jam palsu); batas METAR = 9,5 − 1 = 8,5 s.
+  const f = async (url, timeoutMs) => {
+    if (url === METAR_URL) { if (timeoutMs < 7000) return null; clock += 7000; return metar; }
+    if (url.includes("prakiraan-cuaca")) { clock += 1000; return noVs; }
+    return null;
+  };
+  const r = await loadWeather({ fetchJson: f, nowMs: now, cache: newWeatherCache(), clock: () => clock });
+  assert.equal(r.vs_text, "7 km");
+  assert.equal(r.vs_source, "metar:WIHH");
+});
+
 /* ---------------------------------------------------------------- cuaca mengikuti posisi GPS kapal (2.1.8) */
 
 /** Indeks kecil sintetis (format sama dengan src/app/data/bmkg-desa.json). */
+/** Salinan fixture untuk kode adm4 lain, dengan lokasi BMKG (lat/lon) yang sesuai. */
+const asAdm4 = (code, lat = -6.1097, lon = 106.8805) => {
+  const c = clone(OK);
+  if (c.lokasi) c.lokasi = { ...c.lokasi, adm4: code, lat, lon };
+  if (c.data?.[0]?.lokasi) c.data[0].lokasi = { ...c.data[0].lokasi, adm4: code, lat, lon };
+  return c;
+};
 const IDX = {
   codes: ["3172021001", "3172021002", "3101011001", "1271011001"].join(","),
   lat: [-610975, -611500, -575000, 358000],   // 1e-5 derajat
@@ -645,6 +668,12 @@ test("posisi: query lat/lon → titik terbulatkan 0,02° di wilayah Indonesia; s
   assert.equal(parsePosition("abc", "106"), null);
   assert.equal(parsePosition("-6.1", "150"), null);      // di luar Indonesia
   assert.equal(parsePosition("40", "106"), null);
+  assert.equal(parsePosition("", ""), null);
+  // kotak perairan Indonesia (± ZEE): lintang −13…8, bujur 92…142
+  assert.deepEqual(parsePosition("-12.5", "93"), { lat: -12.5, lon: 93 });
+  assert.deepEqual(parsePosition("7.5", "108"), { lat: 7.5, lon: 108 });
+  assert.equal(parsePosition("8.5", "108"), null);
+  assert.equal(parsePosition("-6", "91.5"), null);
 });
 
 test("posisi: adm4 terdekat berurutan, berformat BMKG, dalam batas jarak", () => {
@@ -652,7 +681,8 @@ test("posisi: adm4 terdekat berurutan, berformat BMKG, dalam batas jarak", () =>
   assert.deepEqual(near.map(x => x.adm4), ["31.72.02.1001", "31.72.02.1002", "31.01.01.1001"]);
   assert.ok(near[0].km < 1 && near[1].km < near[2].km);
   assert.deepEqual(nearestAdm4(IDX, { lat: 3.6, lon: 98.7 }, 1).map(x => x.adm4), ["12.71.01.1001"]);
-  assert.deepEqual(nearestAdm4(IDX, { lat: -10, lon: 125 }, 2), [], "lebih dari 300 km → tidak ada");
+  assert.deepEqual(nearestAdm4(IDX, { lat: -10, lon: 125 }, 2), [], "lebih dari 200 km → tidak ada");
+  assert.deepEqual(nearestAdm4(IDX, { lat: -6.11, lon: 109.0 }, 2), [], "± 235 km dari desa terdekat → tidak ada");
   assert.deepEqual(nearestAdm4(null, { lat: -6.11, lon: 106.88 }), []);
   assert.ok(Math.abs(kmBetween(HOMEPORT, { lat: -6.2666, lon: 106.891 }) - 17.5) < 1);
 });
@@ -681,8 +711,7 @@ test("layanan: dengan posisi → prakiraan desa terdekat; tanpa posisi → pangk
 
 test("layanan: posisi berbeda memakai cache prakiraan masing-masing", async () => {
   const now = T("2026-11-30T08:10:00Z");
-  const asAdm4 = code => { const c = clone(OK); if (c.lokasi) c.lokasi = { ...c.lokasi, adm4: code }; if (c.data?.[0]?.lokasi) c.data[0].lokasi.adm4 = code; return c; };
-  const two = url => (url.includes("adm4=31.72.02.1001") ? OK : url.includes("adm4=12.71.01.1001") ? asAdm4("12.71.01.1001") : null);
+  const two = url => (url.includes("adm4=31.72.02.1001") ? OK : url.includes("adm4=12.71.01.1001") ? asAdm4("12.71.01.1001", 3.58, 98.67) : null);
   const f = fakeFetch(two);
   const cache = newWeatherCache();
   await loadWeather({ fetchJson: f, nowMs: now, cache, position: { lat: -6.12, lon: 106.88 }, desaIndex: IDX });
@@ -692,9 +721,11 @@ test("layanan: posisi berbeda memakai cache prakiraan masing-masing", async () =
   assert.equal(f.calls.filter(c => c.url.includes("prakiraan-cuaca")).length, 2, "kembali ke posisi lama: dari cache");
 });
 
-test("METAR: kotak di sekitar posisi, stasiun terdekat dipilih (≤ 200 km)", () => {
+test("METAR: kotak ±2° di sekitar titik grid 0,5° terdekat (posisi berdekatan berbagi cache), stasiun terdekat ≤ 200 km", () => {
   assert.equal(metarUrl(null), METAR_URL);
-  assert.equal(metarUrl({ lat: -5.76, lon: 106.5 }), "https://aviationweather.gov/api/data/metar?bbox=-7.26,105.00,-4.26,108.00&format=json&hours=3");
+  assert.equal(metarUrl({ lat: -5.76, lon: 106.5 }), "https://aviationweather.gov/api/data/metar?bbox=-8.00,104.50,-4.00,108.50&format=json&hours=3");
+  assert.equal(metarUrl({ lat: -5.84, lon: 106.62 }), metarUrl({ lat: -5.76, lon: 106.5 }), "sel grid yang sama → URL sama");
+  assert.notEqual(metarUrl({ lat: -5.24, lon: 106.5 }), metarUrl({ lat: -5.76, lon: 106.5 }));
   const now = T("2026-11-30T14:10:00Z");
   const obs = (icaoId, lat, lon, raw) => ({ icaoId, lat, lon, obsTime: T("2026-11-30T14:00:00Z") / 1000, rawOb: raw });
   const list = [obs("WIII", -6.125, 106.659, "WIII 301400Z 14005KT 4500 HZ 27/25 Q1013"), obs("WICC", -6.9, 107.576, "WICC 301400Z 00000KT 6000 27/22 Q1012"), obs("WIHH", -6.2666, 106.891, "WIHH 301400Z 13004KT 8000 27/24 Q1009")];
@@ -704,3 +735,47 @@ test("METAR: kotak di sekitar posisi, stasiun terdekat dipilih (≤ 200 km)", ()
   assert.equal(parseMetarVisibility(list, now, { lat: -1.0, lon: 120.0 }), null, "> 200 km → tidak dipakai");
 });
 
+
+test("layanan: posisi di luar jangkauan → ok:false out_of_range, tanpa memanggil BMKG (bukan cuaca pangkalan)", async () => {
+  const now = T("2026-11-30T08:10:00Z");
+  const f = fakeFetch(() => OK);
+  const r = await loadWeather({ fetchJson: f, nowMs: now, cache: newWeatherCache(), position: { lat: -10, lon: 125 }, desaIndex: IDX });
+  assert.equal(r.ok, false);
+  assert.equal(r.reason, "out_of_range");
+  assert.equal(f.calls.length, 0);
+  assert.equal(weatherFail(now).reason, "unavailable");
+});
+
+test("layanan: lokasi jawaban BMKG jauh dari kapal → ditolak, dicatat buruk, kandidat berikutnya; tidak dicoba lagi", async () => {
+  const now = T("2026-11-30T08:10:00Z");
+  // indeks menaruh 31.72.02.1001 dekat kapal, tetapi BMKG menjawab lokasinya di Laut Jawa jauh (indeks salah titik)
+  const f = fakeFetch(url => (url.includes("adm4=31.72.02.1001") ? asAdm4("31.72.02.1001", -4.6, 116.5)
+    : url.includes("adm4=31.72.02.1002") ? asAdm4("31.72.02.1002", -6.115, 106.9) : null));
+  const cache = newWeatherCache();
+  const pos = { lat: -6.12, lon: 106.88 };
+  const r = await loadWeather({ fetchJson: f, nowMs: now, cache, position: pos, desaIndex: IDX });
+  assert.equal(r.ok, true);
+  assert.equal(r.adm4, "31.72.02.1002");
+  assert.ok(cache.badAdm4.has("31.72.02.1001"));
+  const before = f.calls.length;
+  const r2 = await loadWeather({ fetchJson: f, nowMs: now + FORECAST_FRESH_MS + 60_000, cache, position: pos, desaIndex: IDX });
+  assert.equal(r2.adm4, "31.72.02.1002");
+  assert.ok(!f.calls.slice(before).some(c => c.url.includes("adm4=31.72.02.1001")), "kode buruk tidak diambil lagi");
+});
+
+test("layanan: kode tidak dikenal BMKG saat kandidat lain berhasil → dicatat buruk; jawaban segar langsung dipakai", async () => {
+  const now = T("2026-11-30T08:10:00Z");
+  const f = fakeFetch(url => (url.includes("adm4=31.72.02.1002") ? asAdm4("31.72.02.1002", -6.115, 106.9) : null));
+  const cache = newWeatherCache();
+  const pos = { lat: -6.12, lon: 106.88 };
+  await loadWeather({ fetchJson: f, nowMs: now, cache, position: pos, desaIndex: IDX });
+  assert.ok(cache.badAdm4.has("31.72.02.1001"));
+  const before = f.calls.length;
+  const r = await loadWeather({ fetchJson: f, nowMs: now + 60_000, cache, position: pos, desaIndex: IDX });
+  assert.equal(r.adm4, "31.72.02.1002");
+  assert.equal(f.calls.length - before, 0, "tanpa panggilan ke BMKG (cache segar, kode buruk dilewati)");
+  // BMKG mati total: tidak ada yang dicatat buruk
+  const down = newWeatherCache();
+  await loadWeather({ fetchJson: fakeFetch(() => null), nowMs: now, cache: down, position: pos, desaIndex: IDX });
+  assert.equal(down.badAdm4.size, 0);
+});
