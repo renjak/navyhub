@@ -4,10 +4,11 @@ description: Current production release, in-flight version and pending approvals
 type: project
 ---
 
-- Production (navyhub.app): **Versi 2.1.8**, feat/navyhub-operational-modules at 80d14ad (= branch versi-2-1-8), Vercel
-  deployment dpl_4N7fwXCUwesBfPKvyj3wnWxScxDT (redeploy of Preview dpl_G5svB3RdLbqKmejp4kWLhV9DgUfC, 30 Nov 2026 WIB).
-  Production migration v218_account_identity applied 30 Nov 2026 (version 20261130163330; post-apply test 74/74, rolled
-  back). Weather follows the stored Admin fix read server-side (verified live on navyhub.app).
+- Production (navyhub.app): **Versi 2.1.9**, feat/navyhub-operational-modules at f4c5e3e (= branch versi-2-1-9), Vercel
+  deployment dpl_6E9tscCiq9BMwe13GhtsxCBqHHfd (redeploy of Preview dpl_5H61yo4J1kba8A7gkMwyoVhCbq76, 1 Dec 2026 WIB).
+  No production migration in 2.1.9 (demo DB only: alnav_demo_v219_unmark, alnav_demo_v219b_arsip_rahasia).
+  Previous: Versi 2.1.8 80d14ad (dpl_4N7fwXCUwesBfPKvyj3wnWxScxDT; migration v218_account_identity 20261130163330,
+  post-apply test 74/74). Weather follows the stored Admin fix read server-side (verified live on navyhub.app).
   Open: BMKG_MARITIME_AREA unset (production sea state shows "—"); native Android/iOS apps lack location permission
   (Master GPS only in browser/PWA); demo dataset texts still contain "(demo)"; Figma read-back blocked by Starter limit;
   areas without a reporting METAR station within 200 km (e.g. Palu) show visibility "—".
@@ -28,7 +29,7 @@ type: project
   (20261130120836, pre-R7 text); final v217.sql (md5 c02ad2f3708e34da2b4e37467a3c944c) re-applied 30 Nov 2026 as
   alnav_demo_v217_final (version 20261130124932; md5 verified = repo file): today's demo night order says "Mesin utama dan
   generator siap", submitted/acknowledged readiness rows all siap, board operasi / Laskar Sakti-26.
-- Versi 2.1.9 (branch versi-2-1-9, Preview only, NOT released yet): SOG during simulation = simulated speed (Dashboard,
+- Versi 2.1.9 contents (released 1 Dec 2026): SOG during simulation = simulated speed (Dashboard,
   Jaga Laut); demo data without "(demo)" markers, air-tawar notice by Kadep Mesin. No production migration. Demo DB:
   alnav_demo_v219_unmark applied 30 Nov 2026 (version 20261130180153) — live for the production web demo too.
   Also alnav_demo_v219b_arsip_rahasia (8th sample archive doc, Rahasia; its PDF ships with the 2.1.9 app release).
