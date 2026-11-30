@@ -251,6 +251,11 @@ tidak lagi ada di daftar izin proxy, mesin offline maupun isi contoh.
   memastikan tidak ada fungsi lain yang merujuknya) beserta fungsi khususnya `private.guard_resupply_plan()`,
   `guard_resupply_plan_item()`, `prepare_liferaft()`, `can_manage_resupply(text)`. Tabel 2.1.5 lain dan helper bersama
   tetap. Permintaan ke tabel yang dihapus dijawab 404/PGRST205 tanpa diteruskan.
+- **Contoh Laporan Kesiapan tanpa "rencana bekal ulang":** dua ringkasan contoh diganti (dataset offline dan
+  `demo_ensure_v215()` di `v216.sql`): DEPLOG hari ini "Dua awak logistik sedang cuti. Pengisian ulang HSD sedang
+  dijadwalkan. (demo)" dan Divisi Minlog "… beberapa barang menunggu pengadaan. (demo)". `v216.sql` juga mengganti teks
+  itu pada baris contoh (`is_seed`) yang sudah ada (trigger `readiness_reports` dimatikan sementara di blok yang sama,
+  tanpa audit/`updated_at` baru); baris pengunjung tidak disentuh.
 - **Database demo:** `supabase/demo/v216.sql` (dijaga: menolak database yang tampak produksi, tanpa `demo_meta`, tanpa
   `v215.sql`, atau dengan unit selain unit demo; idempoten). Urutan pembaruan database demo yang sudah berjalan:
   `seed.sql` 2.1.6 (per BAGIAN; hanya templat dan `private.demo_seed_*()` yang diganti) → `v216.sql`, sebaiknya setelah
@@ -333,6 +338,11 @@ Master GPS "Aktifkan" (tanpa sesi asli), auto-logout idle, bucket Storage selain
   jalan tanpa NRP `DEMO-…`; (b) instalasi baru dengan `seed.sql` 2.1.6, `v216.sql` dua kali; (c) penjaga: database
   tampak produksi, unit lain, tanpa `v215.sql` ditolak; fungsi lain yang masih merujuk `liferafts` → tidak ada yang
   dihapus. Komandan dapat diubah (UPDATE berhasil) setelah `v216.sql`; pemangkasan contoh > 30 hari tetap jalan.
+  Integrasi (2.1.6, PostgreSQL 16 lokal sekali pakai, sudah dihapus): `schema` → `functions` → `seed.sql` 2.1.5 →
+  `archive` → `komandan-lock` → `v215` → `v216.sql`: 2 ringkasan contoh Laporan Kesiapan diganti (id, `updated_at` dan
+  `snapshot` tetap; 11 baris lain identik md5; trigger `readiness_reports` tetap aktif), jalan kedua tanpa perubahan;
+  `seed.sql` 2.1.6 + `v216.sql` + `demo_reset()` + `demo_reset_v215()` → 13 laporan contoh, 0 menyebut
+  "rencana bekal ulang", 0 NRP `DEMO-…`.
 - Riwayat 2.1.4: `komandan-lock.sql` diuji pada PostgreSQL 16 lokal
   (schema + functions + seed, diterapkan dua kali): ubah/hapus Komandan ditolak 42501 (juga UPDATE massal tanpa
   filter), baris lain dapat diubah semua kolom dan dihapus di tingkat database, insert boleh, flag pemilik hanya
