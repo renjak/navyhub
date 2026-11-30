@@ -26,8 +26,9 @@ type: project
 - Sensors (owner: "simulasikan langsung, anggap dari NMEA"): gyro heading, depth and weather are simulated as real NMEA
   sentences ($HEHDT/$SDDPT/$SDDBT/$WIMDA/$WIMWV) parsed by the real parser, labelled "SIMULASI NMEA", memory-only,
   never persisted. Automatic in the web demo; on navyhub.app only while "Simulasi navigasi" runs; otherwise real data or "—".
-- UI clean-up (owner, 30 Nov 2026, Versi 2.1.6): REMOVE Rencana Bekal Ulang and Rakit Penolong from the app (DB tables stay,
-  unused); hide the long simulation notes, the raw NMEA sentence list, the "Keduanya tetap berjalan…" note, "Lambung baja…",
+- UI clean-up (owner, 30 Nov 2026, Versi 2.1.6): REMOVE Rencana Bekal Ulang and Rakit Penolong from the app AND drop their DB
+  tables (resupply_plans, resupply_plan_items, liferafts; owner: "supaya tidak penuh"; production drop only after the 2.1.6
+  app is live and only if the tables are empty); hide the long simulation notes, the raw NMEA sentence list, the "Keduanya tetap berjalan…" note, "Lambung baja…",
   "Master GPS · full access" in the account card, "Demo web · data fiktif" and the "Ringkasan KRI ALAMANG-644 ·" prefix.
   Keep only short labels (SIMULASI NMEA chip, DEMO chip). Demo: the real Komandan row is editable like any other row (lock
   removed); fictional NRPs are plain numbers (no "DEMO-").
