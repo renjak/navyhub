@@ -149,3 +149,19 @@ Owner request after reviewing the 2.1.4 Preview (30 Nov 2026): "all the data in 
 - **Web demo — Komandan locked:** the real Komandan row (personnel id `6440d3a0-0001-4000-8000-000000000001`) cannot be changed by visitors. UI: "Data asli · terkunci di demo" instead of "Ubah". Proxy `/api/demo` and the offline engine use the shared rule `demoPersonnelFilterHitsKomandan` (`src/app/demo/dataset.ts`) and refuse PATCH/DELETE on `personnel` that targets or could match that row (its id, no id filter, several id filters, `in.()`, `neq`, `not.`, `or`/`and`, name filters) with 403/42501 "Data Komandan (asli) dikunci di demo dan tidak dapat diubah."; other rows stay editable with every column (`id` dropped, `unit_id` forced). Demo DB: `supabase/demo/komandan-lock.sql` (guarded, idempotent row trigger with the same message; owner bypass `set_config('alnav.demo_seed','on',true)` in the same transaction). **Not applied to the demo project yet** — apply it together with `archive.sql` when releasing 2.1.4.
 - **Verification (local):** `npm run typecheck`; build with mock env; `node src/app/rankOrder.test.mjs` (7/7); `node --experimental-strip-types supabase/demo/test-personnel.mjs` (50/50); `supabase/demo/test-archive.mjs` regression (149/149); `komandan-lock.sql` on a throwaway PostgreSQL 16 cluster with schema + functions + seed, applied twice: Komandan update/delete/bulk update denied 42501, another row update (all columns)/delete/insert allowed, owner flag works only inside its transaction, `demo_reset()` and `demo_ensure_today()` still work and the lock stays active, guard refuses non-demo and production-like databases. Playwright smoke: `?demo=local` (rank order, add and edit with every field incl. NRP and Periode, values saved and reloaded, order updates, cleared field shows "—", Komandan locked, Pusat Arsip and the other modules open) and `?login=1` with mocked Supabase as admin/commander (edit, exact PATCH/POST payloads) and officer/viewer (read-only directory, sorted); no horizontal overflow at 390/820/1180/1440 on the list and the dialog; no console errors apart from `/api/demo-position` 503 (no server credentials locally). Not verified yet: Vercel Preview of this commit, real logins against production.
 - `src/package.json` version stays 2.1.4.
+
+### 2026-11-30 — Versi 2.1.4 released to production (owner: "It's good but all the data in personel such as NRP and periode needs to be editable, then deploy production")
+- Release contents: Pusat Arsip (ship document archive, owner decisions: upload by every operational account, delete by
+  DEPLOG only, classification Biasa/Terbatas/Rahasia) + personnel editor (Admin/Komandan add and edit every field incl.
+  NRP and Periode; automatic rank order; no delete button) + demo Komandan lock.
+- Production DB: migration `archive_documents` applied via MCP (identical to
+  supabase/migrations/20261130090000_archive_documents.sql). Checked live: 3 table policies, 3 arsip-kapal storage
+  policies, 3 triggers, RLS on, bucket arsip-kapal private 50 MB, 0 archive rows; personnel 39 rows unchanged.
+  No personnel schema change (existing manager-only RLS; 120/120 rolled-back personnel RLS cases).
+- Demo DB (rjuldxmnfljslehxzsom): `alnav_demo_komandan_lock` (supabase/demo/komandan-lock.sql) applied; verified as
+  service_role: Komandan row update refused (42501), another row updatable. Refresh of the stored seed functions
+  demo_seed_1..5 from seed.sql parts 2–6 (so demo_reset() keeps the real Komandan data): see the follow-up note below.
+- Deploy: feat/navyhub-operational-modules fast-forwarded c19cf7b → e863de7; production deployment
+  dpl_9R2BCKfhV7EKjJKPc4XgLD8Xow2v created from Preview dpl_9bV2gtJUzcqq5rwYdtsbXXBQapZs (target production).
+- Open owner question (not changed): the existing policy personnel_delete_manage still lets Admin/Komandan delete
+  personnel rows through the API although the UI has no delete button.

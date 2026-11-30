@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="id"><head><meta charset="utf-8">
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@600;800&family=DM+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  /* ALNAV DMS promo motion graphics. Official logo used as-is (object-fit: contain). */
+  :root{--bg:#050B14;--bg2:#0B1626;--red:#E6121C;--ink:#E8EEF5;--muted:#9FB2C8}
+  html,body{margin:0;width:100%;height:100%;overflow:hidden;background:transparent}
+  body.solid{background:radial-gradient(1100px 760px at 50% 42%,#10233d 0%,var(--bg2) 45%,var(--bg) 100%)}
+  .grain{position:fixed;inset:0;pointer-events:none;opacity:.07;background-image:radial-gradient(rgba(255,255,255,.6) .6px,transparent .7px);background-size:3px 3px}
+  .stage{position:fixed;inset:0;display:grid;place-items:center;font-family:'DM Sans',sans-serif;color:var(--ink)}
+  .h{font-family:'Manrope',sans-serif;font-weight:800;letter-spacing:-.01em}
+  .logo{background:#fff;border-radius:22px;padding:18px 34px;box-shadow:0 30px 80px rgba(0,0,0,.45);position:relative;overflow:hidden}
+  .logo img{display:block;object-fit:contain}
+  .sheen{position:absolute;inset:0;background:linear-gradient(105deg,transparent 40%,rgba(230,18,28,.22) 50%,transparent 60%);background-size:260% 100%}
+  .line{position:absolute;left:50%;transform:translateX(-50%);text-align:center;white-space:nowrap}
+  .sim{position:fixed;right:32px;bottom:26px;font:500 18px 'DM Sans';color:#cfd9e6;background:rgba(5,11,20,.62);border:1px solid rgba(255,255,255,.16);padding:7px 14px;border-radius:10px}
+  .lt{position:fixed;left:72px;bottom:86px;display:flex;flex-direction:column;gap:10px}
+  .lt .bar{width:64px;height:4px;background:var(--red);border-radius:4px}
+  .lt b{font:800 54px/1.05 'Manrope';color:#fff;text-shadow:0 6px 30px rgba(0,0,0,.65)}
+  .lt span{font:500 24px 'DM Sans';color:#d6e1ee;text-shadow:0 4px 18px rgba(0,0,0,.7)}
+  .roles{display:flex;gap:18px;justify-content:center}
+  .role{width:190px;padding:20px 14px;border-radius:18px;background:rgba(255,255,255,.06);border:1px solid rgba(200,215,235,.18);text-align:center}
+  .role i{display:block;font-style:normal;font-size:34px;margin-bottom:8px}
+  .role b{font:800 24px 'Manrope';display:block}
+  .role small{font:400 16px 'DM Sans';color:var(--muted)}
+  .cls{display:flex;gap:14px;justify-content:center;margin-top:34px}
+  .cls span{min-width:84px;padding:14px 0;text-align:center;border-radius:14px;font:800 28px 'Manrope';background:rgba(127,216,168,.14);border:1px solid rgba(127,216,168,.5);color:#bff0d6}
+  .cls span.off{background:rgba(255,255,255,.04);border-color:rgba(255,255,255,.12);color:#66788d;text-decoration:line-through}
+</style></head>
+<body>
+<div class="stage" id="stage"></div>
+<script>
+const q = new URLSearchParams(location.search), scene = q.get('scene') || 'open', W = innerWidth, H = innerHeight, V = H > W;
+const LOGO = q.get('logo');
+const S = document.getElementById('stage');
+const ease = t => t <= 0 ? 0 : t >= 1 ? 1 : 1 - Math.pow(1 - t, 3);
+const win = (t, a, b) => ease((t - a) / (b - a));
+const fadeBlur = (el, k) => { el.style.opacity = k; el.style.filter = `blur(${(1 - k) * 10}px)`; };
+let draw = () => {};
+if (scene === 'open' || scene === 'end') {
+  document.body.className = 'solid'; S.insertAdjacentHTML('beforeend', '<div class="grain"></div>');
+  const lw = V ? Math.round(W * 0.78) : 620;
+  S.insertAdjacentHTML('beforeend', `<div id="t1" class="line h" style="top:${V ? 40 : 44}%;font-size:${V ? 54 : 64}px">${scene === 'open' ? 'Seluruh kapal' : ''}</div>
+    <div id="t2" class="line h" style="top:${V ? 46 : 54}%;font-size:${V ? 54 : 64}px;color:#E6121C">${scene === 'open' ? 'dalam satu layar.' : ''}</div>
+    <div id="lg" class="logo" style="opacity:0"><img src="${LOGO}" style="width:${lw}px;height:${Math.round(lw / 3.1)}px" alt=""><div class="sheen" id="sh"></div></div>
+    <div id="tag" class="line" style="top:${V ? 62 : 70}%;font:500 ${V ? 30 : 30}px 'DM Sans';color:#cfd9e6;opacity:0">${scene === 'end' ? 'Seluruh kapal dalam satu layar.' : ''}</div>`);
+  const t1 = document.getElementById('t1'), t2 = document.getElementById('t2'), lg = document.getElementById('lg'), sh = document.getElementById('sh'), tag = document.getElementById('tag');
+  draw = t => {
+    if (scene === 'open') {
+      const a = win(t, 200, 900) * (1 - win(t, 1900, 2400)), b = win(t, 500, 1200) * (1 - win(t, 1900, 2400));
+      fadeBlur(t1, a); fadeBlur(t2, b);
+      const l = win(t, 2300, 3100); lg.style.opacity = l; lg.style.transform = `scale(${0.94 + 0.06 * l})`; lg.style.filter = `blur(${(1 - l) * 8}px)`;
+      sh.style.backgroundPosition = `${130 - 160 * win(t, 3000, 4000)}% 0`;
+    } else {
+      const l = win(t, 200, 1100); lg.style.opacity = l; lg.style.transform = `scale(${0.94 + 0.06 * l})`; lg.style.filter = `blur(${(1 - l) * 8}px)`;
+      sh.style.backgroundPosition = `${130 - 160 * win(t, 1200, 2300)}% 0`;
+      fadeBlur(tag, win(t, 1300, 2100));
+      if (t > 4300) document.body.style.opacity = 1 - win(t, 4300, 5000);
+    }
+  };
+} else if (scene === 'access') {
+  document.body.className = 'solid'; S.insertAdjacentHTML('beforeend', '<div class="grain"></div>');
+  const roles = [['Admin', 'Akses penuh'], ['Komandan', 'Semua kelas'], ['Perwira', 'Departemen'], ['Operator', 'Input data'], ['Viewer', 'Hanya lihat']];
+  const cls = [['I', 1], ['III', 1], ['IV', 1], ['V', 0], ['VIII', 1], ['IX', 0]];
+  S.insertAdjacentHTML('beforeend', `<div style="text-align:center;transform:scale(${V ? 0.7 : 1.3})">
+    <div id="hd" class="h" style="font-size:60px;margin-bottom:42px">Akses sesuai peran. <span style="color:#E6121C">Data terlindungi.</span></div>
+    <div class="roles">${roles.map((r, i) => `<div class="role" id="r${i}"><i>${i < 2 ? '🔓' : '🔒'}</i><b>${r[0]}</b><small>${r[1]}</small></div>`).join('')}</div>
+    <div class="cls">${cls.map((c, i) => `<span id="c${i}" class="${c[1] ? '' : 'off'}">${c[0]}</span>`).join('')}</div></div>`);
+  draw = t => {
+    fadeBlur(document.getElementById('hd'), win(t, 100, 700));
+    roles.forEach((_, i) => { const k = win(t, 500 + i * 140, 1000 + i * 140), el = document.getElementById('r' + i); el.style.opacity = k; el.style.transform = `translateY(${(1 - k) * 24}px)`; });
+    cls.forEach((_, i) => { const k = win(t, 1400 + i * 110, 1800 + i * 110), el = document.getElementById('c' + i); el.style.opacity = k; el.style.transform = `scale(${0.85 + 0.15 * k})`; });
+    if (t > 3300) document.body.style.opacity = 1 - win(t, 3300, 4000);
+  };
+} else if (scene === 'lt') {
+  // transparent lower-third title + "Data simulasi" label, static (faded in ffmpeg)
+  S.insertAdjacentHTML('beforeend', `<div class="lt" style="${V ? 'left:48px;bottom:120px' : ''}"><div class="bar"></div><b style="${V ? 'font-size:46px;max-width:900px;white-space:normal' : ''}">${q.get('t') || ''}</b>${q.get('s') ? `<span>${q.get('s')}</span>` : ''}</div>`);
+} else if (scene === 'sim') {
+  S.insertAdjacentHTML('beforeend', '<div class="sim">Data simulasi</div>');
+}
+// deterministic: the renderer calls window.__draw(ms) for every output frame
+window.__draw = t => draw(t);
+document.fonts.ready.then(() => { draw(0); window.__ready = true; });
+</script>
+</body></html>
