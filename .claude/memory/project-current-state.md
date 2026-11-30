@@ -23,8 +23,9 @@ type: project
   2.1.6 per owner: Komandan editable like other rows); seed functions demo_seed_1..5 refreshed from seed.sql parts 2–6 and verified
   by md5 (30 Nov 2026), so demo_reset() keeps the real Komandan. 2.1.5 demo SQL applied 30 Nov 2026 (alnav_demo_v215, version 20261130070013; md5 = repo file).
   2.1.6 demo SQL applied (alnav_demo_v216: Komandan unlocked, plain NRPs). 2.1.7 demo SQL applied as alnav_demo_v217
-  (20261130120836, pre-R7 text); final v217.sql (md5 c02ad2f3708e34da2b4e37467a3c944c) re-apply: pending at release time (needs the
-  owner's Supabase approval card); update this line once applied.
+  (20261130120836, pre-R7 text); final v217.sql (md5 c02ad2f3708e34da2b4e37467a3c944c) re-applied 30 Nov 2026 as
+  alnav_demo_v217_final (version 20261130124932; md5 verified = repo file): today's demo night order says "Mesin utama dan
+  generator siap", submitted/acknowledged readiness rows all siap, board operasi / Laskar Sakti-26.
 - Versi 2.1.5 contents (released): Laporan Kesiapan with fixed divisions (OPS Senbah/Navkom, SIN MPK/MB, LOG Minlog, EKA
   dept-level) and Tarik kembali; Perintah Malam; Pengumuman; NMEA sensor simulation (labelled,
   memory-only) + onboard NMEA ingest (/api/gps hardware path, public.ingest_vessel_sensor); Pasang Surut. (Rencana Bekal Ulang and Rakit Penolong were removed in 2.1.6.)
