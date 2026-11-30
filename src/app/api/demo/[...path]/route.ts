@@ -30,13 +30,15 @@ import {
      periode, TMT, tempat/tanggal lahir, pendidikan, keterangan, source_label, updated_at); id dibuang dan unit_id selalu
      unit demo; PATCH tetap wajib id=eq.<uuid>, DELETE personel tidak tersedia. Versi 2.1.6: baris personel Komandan KRI
      tidak dikunci lagi dan diteruskan seperti baris lain (trigger kunci database demo dihapus oleh supabase/demo/v216.sql).
-   - Versi 2.1.5 (daftar izin bersama DEMO_V215_SPECS di demo/dataset.ts): readiness_reports, night_orders, resupply_plans
-     (GET/HEAD/POST/PATCH/DELETE), resupply_plan_items (+ DELETE), liferafts (+ DELETE), night_order_acks (GET/HEAD/POST),
-     crew_notices dan tide_entries (GET/HEAD/POST/DELETE). Kolom pelaku dipaksa KABUZEN, kolom yang diisi trigger dibuang;
-     DELETE tetap wajib tepat satu id=eq.<uuid>, hanya ditambah filter eq yang dikirim UI (status / plan_id).
+   - Versi 2.1.5 (daftar izin bersama DEMO_V215_SPECS di demo/dataset.ts): readiness_reports dan night_orders
+     (GET/HEAD/POST/PATCH/DELETE), night_order_acks (GET/HEAD/POST), crew_notices dan tide_entries (GET/HEAD/POST/DELETE).
+     Kolom pelaku dipaksa KABUZEN, kolom yang diisi trigger dibuang; DELETE tetap wajib tepat satu id=eq.<uuid>, hanya
+     ditambah filter eq yang dikirim UI (status). Versi 2.1.6: resupply_plans, resupply_plan_items dan liferafts (Rencana
+     Bekal Ulang dan Rakit Penolong) dihapus dari daftar izin (tabelnya dihapus di database demo oleh supabase/demo/v216.sql),
+     jadi permintaan ke tabel itu dijawab 404/PGRST205 tanpa diteruskan.
      vessel_sensor_readings hanya GET/HEAD (selalu kosong di demo); fungsi ingest sensor/GPS tidak pernah dibuka.
      Sebelum baca tabel 2.1.5, proxy memanggil demo_ensure_v215() paling sering sekali per 10 menit per instance.
-     "Tarik kembali" (PATCH {status:'draft'|'draf'} dengan id + status=eq.diajukan) lewat jalur PATCH biasa; trigger demo
+     "Tarik kembali" (PATCH {status:'draft'} dengan id + status=eq.diajukan) lewat jalur PATCH biasa; trigger demo
      memutuskan. */
 
 export const runtime = "nodejs";

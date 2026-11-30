@@ -23,25 +23,40 @@ atau unit selain unit demo. Folder ini sengaja **tidak** berada di `supabase/mig
 | `gen-seed.ts` | Generator seed (Node 22+). Memeriksa nama kolom terhadap `schema.sql`, id bagian 3D terhadap `src/app/vessel3d/data.ts`, dan konsistensi saldo stok sebelum menulis `seed.sql`. |
 | `verify.sql` | Uji izin/tolak (semua di dalam `BEGIN … ROLLBACK`). |
 | `archive.sql` | Pusat Arsip (versi 2.1.4): tabel `archive_documents` (kolom produksi + `is_seed`, `expires_at`; tanpa FK karena `demo_reset()` mengosongkan `units`/`profiles`), RLS aktif tanpa policy, hak hanya `service_role` (select/insert/delete), trigger (file harus ada di `storage.objects`, ukuran/MIME dari penyimpanan, KABUZEN, kedaluwarsa 24 jam, dokumen contoh tidak dapat dihapus, batas 300 baris pengunjung, audit), bucket privat `arsip-kapal` (4 MB, 7 jenis MIME), RPC `demo_archive_usage()`/`demo_archive_expired(p_limit)` dan 7 dokumen contoh (`static:/demo-docs/*.pdf`). Dijaga dan dapat dijalankan ulang. Bagian seed-nya dibuat oleh `gen-demo-docs.mjs`. |
-| `komandan-lock.sql` | Kunci data personel Komandan KRI (data asli, versi 2.1.4): trigger `demo_lock_komandan_personnel` (BEFORE UPDATE OR DELETE per baris, hanya id `6440d3a0-0001-4000-8000-000000000001`) menolak dengan 42501 "Data Komandan (asli) dikunci di demo dan tidak dapat diubah." kecuali pemilik menyalakan `set_config('alnav.demo_seed', 'on', true)` di transaksinya. Dijaga (berhenti bila `demo_meta`/`demo_reset()` tidak ada atau ada objek produksi) dan dapat dijalankan ulang. `demo_reset()` tetap jalan (TRUNCATE tidak memicu trigger baris; fungsi demo tidak meng-UPDATE/DELETE personel). |
-| `test-personnel.mjs` | Uji Node personel demo (`node --experimental-strip-types supabase/demo/test-personnel.mjs`): aturan bersama `demoPersonnelFilterHitsKomandan`, proxy dengan upstream tiruan (kunci Komandan, semua kolom personel diteruskan, `unit_id` dipaksa) dan mesin offline. |
-| `v215.sql` | Versi 2.1.5: tabel `readiness_reports`, `night_orders`, `night_order_acks`, `crew_notices`, `resupply_plans`, `resupply_plan_items`, `liferafts`, `tide_entries` (kolom/CHECK/indeks unik sama dengan migrasi produksi `20261130120000`–`20261130120200`, plus `is_seed`; tanpa FK agar `demo_reset()` tetap jalan) dan `vessel_sensor_readings` (kosong, hanya baca). RLS aktif tanpa policy, hak hanya `service_role` sesuai alur. Trigger demo memakai nama fungsi, SQLSTATE dan pesan produksi dengan aktor KABUZEN (admin, boleh semua langkah), kunci setelah langkah akhir, "Tarik kembali" laporan/rencana yang diajukan ke draf selama belum Diketahui/Disetujui (isi tidak boleh berubah bersamaan), divisi tetap per departemen (OPS Senbah/Navkom, SIN MPK/MB, LOG Minlog, EKA tanpa divisi; CHECK `readiness_reports_division_check` + ejaan disamakan, sama dengan `src/app/orgDivisions.ts`), data contoh tidak dapat dihapus, batas 2000 baris per tabel, audit. RPC `demo_ensure_v215()` (service_role; konten fiktif "(demo)" bila belum ada, termasuk laporan divisi hari ini) dan `demo_reset_v215()` (hanya pemilik). Tidak ada fungsi ingest sensor. Tidak membuat ulang kunci Komandan; di akhir hanya memeriksa trigger `demo_lock_komandan_personnel` (WARNING bila belum ada). Dijaga dan dapat dijalankan ulang. |
+| `komandan-lock.sql` | **DIGANTIKAN sejak Versi 2.1.6 — jangan dijalankan lagi.** Riwayat Versi 2.1.4: kunci data personel Komandan KRI (trigger `demo_lock_komandan_personnel`, BEFORE UPDATE OR DELETE per baris, hanya id `6440d3a0-0001-4000-8000-000000000001`, galat 42501 "Data Komandan (asli) dikunci di demo dan tidak dapat diubah."). Pemilik memutuskan (30 Nov 2026) baris Komandan tidak dikunci lagi; `v216.sql` menghapus trigger dan fungsinya. Bila file ini terlanjur dijalankan, jalankan `v216.sql` lagi. |
+| `test-personnel.mjs` | Uji Node personel demo (`node --experimental-strip-types supabase/demo/test-personnel.mjs`), Versi 2.1.6: dataset (aturan kunci Komandan sudah tidak ada, Komandan tanpa NRP, NRP fiktif angka biasa, tabel 2.1.5 tanpa Rencana Bekal Ulang/Rakit Penolong, `PersonnelEditor.tsx` tanpa teks kunci), proxy dengan upstream tiruan (PATCH Komandan diteruskan seperti baris lain dengan semua kolom, `unit_id` dipaksa, PATCH tanpa id/DELETE personel tetap ditolak, tabel yang dihapus dijawab PGRST205 tanpa diteruskan) dan mesin offline (Komandan dapat diubah). |
+| `v215.sql` | Versi 2.1.5 (bagian Rencana Bekal Ulang dan Rakit Penolong dihapus lagi oleh `v216.sql`): tabel `readiness_reports`, `night_orders`, `night_order_acks`, `crew_notices`, `resupply_plans`, `resupply_plan_items`, `liferafts`, `tide_entries` (kolom/CHECK/indeks unik sama dengan migrasi produksi `20261130120000`–`20261130120200`, plus `is_seed`; tanpa FK agar `demo_reset()` tetap jalan) dan `vessel_sensor_readings` (kosong, hanya baca). RLS aktif tanpa policy, hak hanya `service_role` sesuai alur. Trigger demo memakai nama fungsi, SQLSTATE dan pesan produksi dengan aktor KABUZEN (admin, boleh semua langkah), kunci setelah langkah akhir, "Tarik kembali" laporan/rencana yang diajukan ke draf selama belum Diketahui/Disetujui (isi tidak boleh berubah bersamaan), divisi tetap per departemen (OPS Senbah/Navkom, SIN MPK/MB, LOG Minlog, EKA tanpa divisi; CHECK `readiness_reports_division_check` + ejaan disamakan, sama dengan `src/app/orgDivisions.ts`), data contoh tidak dapat dihapus, batas 2000 baris per tabel, audit. RPC `demo_ensure_v215()` (service_role; konten fiktif "(demo)" bila belum ada, termasuk laporan divisi hari ini) dan `demo_reset_v215()` (hanya pemilik). Tidak ada fungsi ingest sensor. Tidak membuat ulang kunci Komandan; di akhir hanya memeriksa trigger `demo_lock_komandan_personnel` (WARNING bila belum ada — sejak 2.1.6 WARNING ini wajar dan boleh diabaikan). Dijaga dan dapat dijalankan ulang; **bila dijalankan ulang, jalankan `v216.sql` lagi sesudahnya** (v215.sql membuat ulang tabel dan fungsi yang dihapus 2.1.6). |
+| `v216.sql` | Versi 2.1.6 (keputusan pemilik 30 Nov 2026): (1) menghapus kunci Komandan (`drop trigger if exists demo_lock_komandan_personnel on public.personnel; drop function if exists private.demo_lock_komandan_personnel();`) sehingga baris Komandan dapat diubah seperti baris lain; (2) menulis ulang NRP fiktif `'DEMO-<angka>'` → `'<angka>'` di setiap kolom NRP yang ditemukan dari katalog (kolom teks bernama `*nrp*` di schema `public`/`private`, mis. `personnel.nrp`, `phst_daily_orders.duty_officer_nrp`, `daily_watch_assignments.old/new_watch_nrp`, `private.demo_duty_roster.duty_officer_nrp`, serta kunci `*nrp` di kolom jsonb seperti `daily_watch_reports.report_data`) — nomor lot `DEMO-LOT-…`, kode unit `DEMO-644` dan teks bebas tidak disentuh; trigger tabel yang terkena dimatikan sementara di dalam satu blok DO lalu dinyalakan kembali (tidak ada audit/`updated_at` baru); (3) menghapus tabel `resupply_plan_items`, `resupply_plans`, `liferafts` (tanpa CASCADE) beserta fungsi khususnya (`private.guard_resupply_plan()`, `guard_resupply_plan_item()`, `prepare_liferaft()`, `can_manage_resupply(text)`), setelah `public.demo_ensure_v215()`/`demo_reset_v215()` diganti versi tanpa tabel itu dan dipastikan tidak ada fungsi lain yang merujuknya. Tabel 2.1.5 lain dan semua helper bersama tetap. Diakhiri pemeriksaan (galat bila masih ada kunci, NRP `DEMO-…`, tabel/fungsi yang dihapus) dan WARNING bila seed lama (NRP `DEMO-…`) masih terpasang. Dijaga (menolak database yang tampak produksi atau tanpa `v215.sql`) dan dapat dijalankan ulang. |
 | `gen-demo-docs.mjs` | Generator deterministik 7 PDF contoh fiktif di `src/public/demo-docs/` serta blok seed di `archive.sql` dan `src/app/demo/dataset.ts`. |
 | `test-archive.mjs` | Uji Node arsip demo (`node --experimental-strip-types supabase/demo/test-archive.mjs`): aturan bersama, rantai proxy online, mesin offline. |
 
 ## Menerapkan ke proyek demo yang masih kosong
 
 Urutan wajib: `schema.sql` → `functions.sql` → `seed.sql` → `archive.sql` (Pusat Arsip, versi 2.1.4) →
-`komandan-lock.sql` (kunci data Komandan, versi 2.1.4; boleh dijalankan ulang kapan saja setelah `functions.sql`) →
-`v215.sql` (versi 2.1.5).
-Periksa kunci: `select tgname from pg_trigger where tgname = 'demo_lock_komandan_personnel';` (1 baris).
+`v215.sql` (versi 2.1.5) → `v216.sql` (versi 2.1.6). **`komandan-lock.sql` tidak dijalankan lagi** (digantikan
+`v216.sql`; bila terlanjur dijalankan, jalankan `v216.sql` lagi).
+Periksa sesudah `v216.sql`: `select tgname from pg_trigger where tgname = 'demo_lock_komandan_personnel';` (0 baris),
+`select count(*) from public.personnel where nrp ~ '^DEMO-[0-9]+$';` (0) dan
+`select to_regclass('public.resupply_plans'), to_regclass('public.resupply_plan_items'), to_regclass('public.liferafts');`
+(semua null).
+
+### Pembaruan database demo yang sudah berjalan ke Versi 2.1.6
+
+1. Terapkan `seed.sql` Versi 2.1.6 (per BAGIAN, sama seperti biasa; data yang ada tidak disentuh — hanya templat
+   dan fungsi `private.demo_seed_*()` diganti sehingga `demo_reset()` memakai NRP tanpa "DEMO-").
+2. Terapkan `v216.sql` (satu migrasi, mis. `alnav_demo_v216`). Tidak boleh ada galat; WARNING "Seed demo lama …"
+   berarti langkah 1 belum dilakukan.
+3. Periksa seperti di atas. Proxy/mesin offline Versi 2.1.6 sudah tidak memakai tabel yang dihapus, jadi urutan aman
+   adalah: aplikasi 2.1.6 aktif (Preview/produksi demo) lalu `v216.sql`; aplikasi 2.1.5 yang masih membuka Rencana
+   Bekal Ulang/Rakit Penolong akan mendapat "belum aktif" setelah tabelnya dihapus.
 Periksa sesudahnya: `select category, title, size_bytes, is_seed from public.archive_documents;` (7 baris contoh)
 dan `select public.demo_archive_usage();`. Sebelum `archive.sql` diterapkan, proxy menjawab "Bucket not found" /
 PGRST205 dan tab Dokumen menampilkan "Arsip dokumen belum aktif di database ini."
 Sesudah `v215.sql`: `select public.demo_ensure_v215();` (melaporkan jumlah baris contoh yang dibuat, atau nol bila sudah
 ada) dan `select department_code, division, status from public.readiness_reports where report_date = (now() at time zone
 'Asia/Jakarta')::date order by 1, 2 nulls first;` (4 tingkat departemen + 5 divisi: OPS Senbah/Navkom, SIN MPK/MB,
-LOG Minlog). Tidak boleh ada WARNING "Kunci data Komandan belum terpasang" saat menerapkan `v215.sql`.
+LOG Minlog). Sejak 2.1.6, WARNING "Kunci data Komandan belum terpasang" saat menerapkan `v215.sql` wajar (kunci
+sengaja dihapus) dan boleh diabaikan.
 Sebelum `v215.sql` diterapkan, tabel 2.1.5 dijawab 404/PGRST205 dan layar terkait menampilkan "… belum aktif di
 database ini."; kartu sensor menampilkan "—".
 
@@ -79,20 +94,12 @@ tanggal WIB saat generator dijalankan (aturan `(hari - 2000-01-01) % 3`, sama de
 `demo_ensure_today()`), dan `roster_period` personel = tanggal 1 bulan berjalan. Seed dari hari lain
 tetap valid, hanya urutan rotasinya tidak menyambung dengan yang dibuat `demo_ensure_today()`.
 
-## Mengubah data Komandan (hanya pemilik)
+## Data Komandan
 
-Baris personel Komandan dikunci oleh `komandan-lock.sql`. Perbaikan resmi dari SQL editor proyek demo dilakukan
-dalam satu transaksi:
-
-```sql
-begin;
-select set_config('alnav.demo_seed', 'on', true);   -- hanya berlaku sampai commit/rollback
-update public.personnel set ... where id = '6440d3a0-0001-4000-8000-000000000001';
-commit;
-```
-
-Ubah juga `src/app/demo/dataset.ts` (dan buat ulang `seed.sql`) agar `demo_reset()` dan mesin offline memakai data
-yang sama.
+Sejak Versi 2.1.6 baris personel Komandan **tidak dikunci**: pengunjung demo dapat mengubahnya seperti baris personel
+lain (UI, proxy, mesin offline dan database demo). Pangkat, nama dan jabatan asli Komandan tetap berasal dari
+`src/app/demo/dataset.ts` (`KOMANDAN_NAME`, `KOMANDAN_RANK`; NRP kosong) dan dipulihkan oleh `select public.demo_reset();`.
+Untuk mengganti data asli itu, ubah `dataset.ts`, buat ulang `seed.sql` dan terapkan.
 
 ## Reset data demo
 
@@ -100,7 +107,7 @@ Dari **SQL editor** proyek demo (sebagai pemilik `postgres`):
 
 ```sql
 select public.demo_reset();
-select public.demo_reset_v215();   -- bila v215.sql sudah diterapkan (data versi 2.1.5)
+select public.demo_reset_v215();   -- bila v215.sql (+ v216.sql) sudah diterapkan (data versi 2.1.5)
 ```
 
 Mengosongkan semua tabel demo (TRUNCATE), mengisi ulang dari `private.demo_seed()` dengan

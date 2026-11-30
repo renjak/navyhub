@@ -91,7 +91,9 @@ export default function DashboardHome({ supabase: sb, unitId, userId, role, gree
   /* 2.1.5: haluan dari gyro kapal (≤ 120 s) atau, saat simulasi, dari kalimat NMEA simulasi $HEHDT (berlabel); selain itu "—".
      COG tidak pernah dipakai. Kedalaman/cuaca (SensorReadout) mengikuti simulasi dengan label "SIMULASI NMEA".
      2.1.6 (keputusan pemilik): paragraf penjelasan di bawah kartu Telemetri dihapus (juga hitungan "N posisi tersimpan");
-     sumber posisi nyata tetap tampil pada label Posisi (GPS kapal / perangkat Admin (proksi) / posisi demo). */
+     sumber posisi nyata tetap tampil pada label Posisi (GPS kapal / perangkat Admin (proksi) / posisi demo), dan catatan
+     haluan data nyata ("Gyro kapal · waktu" / "Memerlukan gyro/AHRS; COG bukan haluan.") kini tampil di kotak Haluan;
+     saat simulasi catatan haluan kosong sehingga tidak dirender. */
   const haluan = useHaluan();
   const gpsErr = !!navRt.gpsError;
   const sim = navRt.sim;
@@ -237,7 +239,7 @@ export default function DashboardHome({ supabase: sb, unitId, userId, role, gree
             <div className="dg-well dg-span2"><span>{sim ? "Posisi simulasi (DEMO)" : "Posisi"}{gps && !sim ? " · " + timeWib(gps.position_at) : ""}{!sim && navRt.gps?.source ? " · " + sourceLabel(navRt.gps.source) : ""}</span><b className="dg-mono">{gps ? `${latLonDm(gps.latitude, "U", "S")}  ${latLonDm(gps.longitude, "T", "B")}` : "—"}</b></div>
             <div className="dg-well"><span>SOG</span><b>{gps?.speed_knots != null ? gps.speed_knots.toLocaleString("id-ID", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + " kn" : "—"}</b></div>
             <div className="dg-well"><span>COG</span><b>{gps?.course_degrees != null ? String(Math.round(gps.course_degrees)).padStart(3, "0") + "°" : "—"}</b></div>
-            <div className="dg-well dg-span2"><span>{haluan.label}</span><b>{haluan.value}</b>{sim && haluan.note && <small>{haluan.note}</small>}</div>
+            <div className="dg-well dg-span2"><span>{haluan.label}</span><b>{haluan.value}</b>{haluan.note && <small>{haluan.note}</small>}</div>
           </div>
           <SensorReadout showHeading={false} />
           <NavControls />

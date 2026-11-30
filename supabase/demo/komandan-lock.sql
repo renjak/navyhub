@@ -1,4 +1,11 @@
 -- =====================================================================================
+-- !!! DIGANTIKAN (SUPERSEDED) SEJAK VERSI 2.1.6 — JANGAN DIJALANKAN LAGI !!!
+-- Keputusan pemilik (30 Nov 2026): baris personel Komandan di demo TIDAK dikunci lagi dan dapat diubah seperti baris
+-- lain. supabase/demo/v216.sql menghapus trigger demo_lock_komandan_personnel dan fungsi
+-- private.demo_lock_komandan_personnel(); UI (PersonnelEditor.tsx), proxy (/api/demo) dan mesin offline (demo/data.ts)
+-- juga tidak lagi menguncinya. File ini disimpan hanya sebagai riwayat Versi 2.1.4. Bila terlanjur dijalankan,
+-- jalankan supabase/demo/v216.sql lagi (idempoten) untuk melepas kunci.
+-- =====================================================================================
 -- ALNAV DMS 2.1.4 — KUNCI DATA KOMANDAN (data asli) DI DATABASE DEMO (web demo KABUZEN)
 -- Target: HANYA proyek Supabase demo "ALNAV DMS" (rjuldxmnfljslehxzsom). JANGAN di produksi
 -- (produksi tidak memerlukan kunci ini; di produksi Admin/Komandan tetap dapat mengubah semua personel).

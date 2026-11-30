@@ -1,13 +1,20 @@
-/* Uji lokal Personel demo (Versi 2.1.4). Tanpa jaringan luar, tanpa rahasia, tidak menyentuh Supabase mana pun.
+/* Uji lokal Personel demo (Versi 2.1.4, diperbarui Versi 2.1.6). Tanpa jaringan luar, tanpa rahasia, tidak menyentuh
+   Supabase mana pun.
    Jalankan dari root repo:  node --experimental-strip-types supabase/demo/test-personnel.mjs
+   Versi 2.1.6 (keputusan pemilik): baris personel Komandan KRI TIDAK dikunci lagi — dapat diubah seperti baris lain di
+   UI, proxy, mesin offline dan database demo (supabase/demo/v216.sql); NRP fiktif berupa angka biasa tanpa "DEMO-";
+   tabel Rencana Bekal Ulang/Rakit Penolong tidak lagi ada di daftar izin proxy maupun mesin offline.
    Bagian:
-     A. aturan bersama demoPersonnelFilterHitsKomandan (src/app/demo/dataset.ts);
+     A. dataset bersama (src/app/demo/dataset.ts): aturan kunci Komandan sudah tidak ada, Komandan = data asli tanpa NRP,
+        NRP fiktif lain angka biasa, tabel 2.1.5 tanpa resupply_plans/resupply_plan_items/liferafts; UI PersonnelEditor.tsx
+        tidak lagi memuat teks/aturan kunci;
      B. rantai online seperti di browser: supabase-js → demoFetch (demo/data.ts) → proxy /api/demo (route.ts)
         → upstream Supabase TIRUAN (server HTTP lokal 127.0.0.1) yang mencatat permintaan personel;
      C. mesin offline demo/data.ts (?demo=local).
    Panggilan sama dengan PersonnelEditor.tsx: update(...).eq("id").eq("unit_id").select("id") dan insert(...).
    Keluar dengan kode 1 bila ada yang gagal. */
 import { registerHooks } from "node:module";
+import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -27,8 +34,9 @@ const repo = join(here, "..", "..");
 const mod = p => pathToFileURL(join(repo, p)).href;
 const ds = await import(mod("src/app/demo/dataset.ts"));
 const { createClient } = await import(mod("src/node_modules/@supabase/supabase-js/dist/index.mjs"));
-const { DEMO_UNIT_ID, DEMO_KOMANDAN_PERSONNEL_ID: K, DEMO_KOMANDAN_LOCK_MSG: LOCK, demoPersonnelFilterHitsKomandan: hits } = ds;
+const { DEMO_UNIT_ID, DEMO_KOMANDAN_PERSONNEL_ID: K, KOMANDAN_NAME, KOMANDAN_RANK } = ds;
 const OTHER = "6440d3a0-0001-4000-8000-000000000002";
+const GONE = ["resupply_plans", "resupply_plan_items", "liferafts"];
 
 let pass = 0, failCount = 0;
 const ok = (cond, label, extra = "") => { if (cond) pass++; else { failCount++; console.log(`  GAGAL: ${label}${extra ? " — " + extra : ""}`); } };
@@ -36,25 +44,37 @@ const section = t => console.log(`\n== ${t}`);
 
 /** Semua kolom yang dapat diubah di dialog Personel (PersonnelEditor.tsx KEYS) + updated_at. */
 const FULL = {
-  full_name: "Uji Personel (demo)", rank_title: "Serda Nav", nrp: "DEMO-UJI-1", position: "Uji jabatan", department_code: "OPS",
+  full_name: "Uji Personel (demo)", rank_title: "Serda Nav", nrp: "99001", position: "Uji jabatan", department_code: "OPS",
   roster_period: "2026-10-01", tmt_entry: "010115", tmt_last_promotion: "010122", birth_place: "Uji", birth_date: "2000-01-02",
   education_general: "SMA (uji)", education_military: "Dikmaba (uji)", education_professional: "Dikspes (uji)", remarks: "Catatan uji",
 };
 
 /* =====================================================================================
-   A. aturan bersama
+   A. dataset bersama + UI
    ===================================================================================== */
-section("A. aturan bersama demoPersonnelFilterHitsKomandan");
+section("A. dataset bersama (Versi 2.1.6)");
 ok(K === "6440d3a0-0001-4000-8000-000000000001", "id personel Komandan = uid(T.personnel, 1)");
-ok(LOCK === "Data Komandan (asli) dikunci di demo dan tidak dapat diubah.", "pesan kunci");
-const q = s => new URLSearchParams(s);
-for (const [s, want] of [
-  ["", true], ["unit_id=eq.x", true], [`id=eq.${K}`, true], [`id=eq.${K.toUpperCase()}`, true], [`id=eq.${K}&unit_id=eq.u`, true],
-  [`id=in.(${K})`, true], [`id=in.(${OTHER})`, true], [`id=neq.${OTHER}`, true], [`id=not.eq.${OTHER}`, true], ["id=is.null", true],
-  [`or=(id.eq.${K})`, true], [`id=eq.${OTHER}&or=(full_name.eq.x)`, true], ["full_name=eq.X", true], ["nrp=like.*", true],
-  [`id=eq.${OTHER}&id=eq.${K}`, true], [`id=eq.${OTHER}&id=eq.${OTHER}`, true], ["id=eq.bukan-uuid", true],
-  [`id=eq.${OTHER}`, false], [`id=eq.${OTHER}&unit_id=eq.u&select=id`, false], [`id=eq.${OTHER}&full_name=eq.X`, false],
-]) ok(hits(q(s)) === want, `filter "${s || "(kosong)"}" → ${want ? "ditolak" : "boleh"}`);
+ok(!("DEMO_KOMANDAN_LOCK_MSG" in ds) && !("demoPersonnelFilterHitsKomandan" in ds), "aturan/pesan kunci Komandan sudah dihapus dari dataset");
+const data0 = ds.buildDemoDataset(Date.now());
+const kRow = data0.personnel.find(p => p.id === K);
+ok(!!kRow && kRow.full_name === KOMANDAN_NAME && kRow.rank_title === KOMANDAN_RANK && kRow.position === "Komandan" && kRow.nrp === null,
+  "baris Komandan: nama/pangkat/jabatan asli, NRP kosong");
+const others = data0.personnel.filter(p => p.id !== K);
+ok(others.length === 38 && others.every(p => typeof p.nrp === "string" && /^\d+$/.test(p.nrp)), "NRP fiktif awak lain berupa angka biasa (tanpa \"DEMO-\")",
+  others.filter(p => !/^\d+$/.test(String(p.nrp))).map(p => p.nrp).join(","));
+ok(others.find(p => p.id === OTHER)?.nrp === "10413", "contoh: NRP indeks 1 = 10413");
+ok(data0.phst_daily_orders.every(o => o.duty_officer_nrp == null || /^\d+$/.test(o.duty_officer_nrp)), "NRP Perwira Jaga di order PHST tanpa \"DEMO-\"");
+ok(data0.daily_watch_assignments.every(a => [a.old_watch_nrp, a.new_watch_nrp].every(v => v == null || /^\d+$/.test(v))), "NRP serah terima jaga tanpa \"DEMO-\"");
+ok(ds.demoTemplates().roster.every(r => /^\d+$/.test(r.duty_officer_nrp)), "templat jadwal Perwira Jaga (demo_ensure_today) tanpa \"DEMO-\"");
+const allJson = JSON.stringify(data0);
+ok(!/"[a-z_]*nrp":"DEMO-/.test(allJson) && !/DEMO-1\d{4}/.test(allJson), "tidak ada NRP \"DEMO-…\" di seluruh dataset (termasuk report_data)");
+ok(/DEMO-LOT-/.test(allJson) && /"DEMO-644"/.test(allJson), "nomor lot DEMO-LOT-… dan kode unit DEMO-644 tidak ikut diubah");
+const d215 = ds.buildDemoV215Dataset(Date.now(), data0);
+ok(GONE.every(t => !ds.DEMO_V215_TABLES.includes(t) && !(t in ds.DEMO_V215_SPECS) && !(t in d215)), "tabel Rencana Bekal Ulang/Rakit Penolong tidak ada di daftar 2.1.5 maupun dataset");
+ok(["readiness_reports", "night_orders", "night_order_acks", "crew_notices", "tide_entries", "vessel_sensor_readings"].every(t => ds.DEMO_V215_TABLES.includes(t) && Array.isArray(d215[t])),
+  "tabel 2.1.5 lain tetap ada");
+const editorSrc = readFileSync(join(repo, "src/app/PersonnelEditor.tsx"), "utf8");
+ok(!/terkunci di demo|isDemoLockedPersonnel|DEMO_KOMANDAN|dg-ppl-lock/.test(editorSrc), "PersonnelEditor.tsx tanpa teks/aturan kunci Komandan");
 
 /* =====================================================================================
    B. rantai online: supabase-js → demoFetch → proxy → upstream tiruan
@@ -112,24 +132,38 @@ async function demoClient(query) {
 
 {
   const sb = await demoClient("");
-  /* Komandan: ditolak sebelum diteruskan */
+  /* Komandan: diteruskan seperti baris lain (tidak dikunci lagi) */
   up.calls = [];
-  let r = await sb.from("personnel").update({ nrp: "X", updated_at: new Date().toISOString() }).eq("id", K).eq("unit_id", DEMO_UNIT_ID).select("id");
-  ok(r.error?.code === "42501" && r.error?.message === LOCK, "PATCH Komandan → 42501 + pesan kunci", JSON.stringify(r.error));
-  ok(up.calls.length === 0, "PATCH Komandan tidak diteruskan ke database demo");
+  let r = await sb.from("personnel").update({ ...FULL, nrp: "99000", id: OTHER, unit_id: "00000000-0000-4000-8000-000000000000", updated_at: new Date().toISOString() })
+    .eq("id", K).eq("unit_id", DEMO_UNIT_ID).select("id");
+  const kPatch = up.calls.find(c => c.m === "PATCH");
+  ok(!r.error && Array.isArray(r.data) && r.data.length === 1 && r.data[0].id === K, "PATCH Komandan berhasil (tidak 42501)", JSON.stringify(r.error));
+  ok(!!kPatch && new URLSearchParams(kPatch.qs).get("id") === `eq.${K}`, "PATCH Komandan diteruskan ke database demo dengan id=eq.<Komandan>");
+  ok(!!kPatch && kPatch.body.nrp === "99000" && Object.keys(FULL).filter(k => k !== "nrp").every(k => kPatch.body[k] === FULL[k]),
+    "PATCH Komandan meneruskan semua kolom yang diubah");
+  ok(!!kPatch && !("id" in kPatch.body) && !("unit_id" in kPatch.body), "PATCH Komandan: id dan unit_id tetap dibuang");
+  ok(!!kPatch && new URLSearchParams(kPatch.qs).getAll("unit_id").includes(`eq.${DEMO_UNIT_ID}`), "PATCH Komandan dibatasi unit demo");
+
+  /* aturan umum yang tetap berlaku untuk semua baris */
+  up.calls = [];
   r = await sb.from("personnel").update({ remarks: "x" }).eq("unit_id", DEMO_UNIT_ID);
-  ok(r.error?.code === "42501", "PATCH tanpa filter id → 42501", JSON.stringify(r.error));
+  ok(!!r.error, "PATCH tanpa filter id → ditolak proxy", JSON.stringify(r.error));
   r = await sb.from("personnel").update({ remarks: "x" }).in("id", [OTHER]);
-  ok(r.error?.code === "42501", "PATCH id=in.(…) → 42501", JSON.stringify(r.error));
-  r = await sb.from("personnel").update({ remarks: "x" }).neq("id", OTHER);
-  ok(r.error?.code === "42501", "PATCH id=neq → 42501", JSON.stringify(r.error));
-  r = await sb.from("personnel").update({ remarks: "x" }).eq("full_name", "X");
-  ok(r.error?.code === "42501", "PATCH filter nama tanpa id → 42501", JSON.stringify(r.error));
+  ok(!!r.error, "PATCH id=in.(…) → ditolak proxy", JSON.stringify(r.error));
   r = await sb.from("personnel").delete().eq("id", K);
-  ok(r.error?.code === "42501", "DELETE Komandan → 42501", JSON.stringify(r.error));
+  ok(r.error?.code === "ALNAV405", "DELETE Komandan → tidak tersedia di demo (405), sama dengan personel lain", JSON.stringify(r.error));
   r = await sb.from("personnel").delete().eq("id", OTHER);
-  ok(r.error && r.error.code !== "42501" && up.calls.length === 0, "DELETE personel lain → tetap tidak tersedia di demo (405)", JSON.stringify(r.error));
-  ok(up.calls.length === 0, "tidak ada permintaan yang lolos ke database demo");
+  ok(r.error?.code === "ALNAV405", "DELETE personel lain → tidak tersedia di demo (405)", JSON.stringify(r.error));
+  ok(up.calls.length === 0, "permintaan yang ditolak tidak diteruskan ke database demo");
+
+  /* tabel yang dihapus di 2.1.6: tidak ada di daftar izin, tidak diteruskan */
+  for (const t of GONE) {
+    up.calls = [];
+    r = await sb.from(t).select("*");
+    ok(r.error?.code === "PGRST205" && up.calls.length === 0, `GET ${t} → 404 PGRST205 tanpa diteruskan`, JSON.stringify(r.error));
+    r = await sb.from(t).insert({ unit_id: DEMO_UNIT_ID });
+    ok(r.error?.code === "PGRST205", `POST ${t} → 404 PGRST205`, JSON.stringify(r.error));
+  }
 
   /* personel lain: semua kolom diteruskan, id/unit_id tidak dapat diubah */
   up.calls = [];
@@ -147,7 +181,7 @@ async function demoClient(query) {
   ok(!r.error, "POST personel baru berhasil", JSON.stringify(r.error));
   ok(!!post && Object.keys(FULL).every(k => post.body[k] === FULL[k]) && post.body.source_label === "Input manual ALNAV DMS" && post.body.sequence_no === 40,
     "POST meneruskan semua kolom");
-  ok(!!post && post.body.unit_id === DEMO_UNIT_ID && !("id" in post.body), "POST: unit_id dipaksa unit demo, id dibuang (tidak dapat menimpa Komandan)");
+  ok(!!post && post.body.unit_id === DEMO_UNIT_ID && !("id" in post.body), "POST: unit_id dipaksa unit demo, id dibuang (tidak dapat menimpa baris lain)");
 }
 server.close();
 
@@ -159,27 +193,33 @@ section("C. mesin offline demo/data.ts");
   const sb = await demoClient("?demo=local");
   const sel = "id,full_name,rank_title,nrp,position,department_code,roster_period,tmt_entry,tmt_last_promotion,birth_place,birth_date,education_general,education_military,education_professional,remarks,sequence_no";
   const before = (await sb.from("personnel").select(sel).eq("id", K).maybeSingle()).data;
-  let r = await sb.from("personnel").update({ nrp: "X", roster_period: "2026-01-01" }).eq("id", K).eq("unit_id", DEMO_UNIT_ID).select("id");
-  ok(r.error?.code === "42501" && r.error?.message === LOCK, "update Komandan → 42501 + pesan kunci", JSON.stringify(r.error));
+  ok(!!before && before.full_name === KOMANDAN_NAME && before.nrp === null, "Komandan terbaca (nama asli, NRP kosong)");
+  const list = (await sb.from("personnel").select("id,nrp")).data || [];
+  ok(list.length === 39 && list.filter(x => x.id !== K).every(x => /^\d+$/.test(String(x.nrp))), "NRP fiktif di mesin offline berupa angka biasa");
+  let r = await sb.from("personnel").update({ nrp: "99000", roster_period: "2026-01-01", remarks: "Uji ubah Komandan" }).eq("id", K).eq("unit_id", DEMO_UNIT_ID).select("id");
+  ok(!r.error && r.data?.length === 1, "update Komandan berhasil (tidak 42501)", JSON.stringify(r.error));
+  const kAfter = (await sb.from("personnel").select(sel).eq("id", K).maybeSingle()).data;
+  ok(!!kAfter && kAfter.nrp === "99000" && kAfter.roster_period === "2026-01-01" && kAfter.remarks === "Uji ubah Komandan" && kAfter.full_name === KOMANDAN_NAME,
+    "perubahan Komandan tersimpan dan terbaca kembali");
   r = await sb.from("personnel").update({ remarks: "x" }).eq("unit_id", DEMO_UNIT_ID);
-  ok(r.error?.code === "42501", "update tanpa filter id → 42501");
-  r = await sb.from("personnel").update({ remarks: "x" }).eq("id", OTHER).eq("id", K);
-  ok(r.error?.code === "42501", "update dua filter id → 42501");
+  ok(r.error?.code === "ALNAV400", "update tanpa filter id → ditolak (ALNAV400)", JSON.stringify(r.error));
   r = await sb.from("personnel").delete().eq("id", K);
-  ok(r.error?.code === "42501", "hapus Komandan → 42501");
+  ok(r.error?.code === "ALNAV405", "hapus Komandan → tidak tersedia (riwayat personel dijaga), sama dengan personel lain", JSON.stringify(r.error));
   r = await sb.from("personnel").delete().eq("id", OTHER);
   ok(r.error?.code === "ALNAV405", "hapus personel lain → tidak tersedia (riwayat personel dijaga)", JSON.stringify(r.error));
-  const after = (await sb.from("personnel").select(sel).eq("id", K).maybeSingle()).data;
-  ok(!!before && JSON.stringify(before) === JSON.stringify(after), "baris Komandan tidak berubah");
+  for (const t of GONE) {
+    r = await sb.from(t).select("*");
+    ok(r.error?.code === "PGRST205", `mesin offline: ${t} tidak tersedia (PGRST205)`, JSON.stringify(r.error));
+  }
 
   r = await sb.from("personnel").update({ ...FULL, updated_at: new Date().toISOString() }).eq("id", OTHER).eq("unit_id", DEMO_UNIT_ID).select("id");
   ok(!r.error && r.data?.length === 1, "update personel lain (semua kolom) berhasil", JSON.stringify(r.error));
   const saved = (await sb.from("personnel").select(sel).eq("id", OTHER).maybeSingle()).data;
   ok(!!saved && Object.keys(FULL).every(k => saved[k] === FULL[k]), "semua kolom tersimpan dan terbaca kembali");
 
-  r = await sb.from("personnel").insert({ ...FULL, nrp: "DEMO-UJI-2", unit_id: DEMO_UNIT_ID, source_label: "Input manual ALNAV DMS", sequence_no: 40 });
+  r = await sb.from("personnel").insert({ ...FULL, nrp: "99002", unit_id: DEMO_UNIT_ID, source_label: "Input manual ALNAV DMS", sequence_no: 40 });
   ok(!r.error, "insert personel baru berhasil", JSON.stringify(r.error));
-  const added = (await sb.from("personnel").select(sel + ",source_label").eq("nrp", "DEMO-UJI-2").maybeSingle()).data;
+  const added = (await sb.from("personnel").select(sel + ",source_label").eq("nrp", "99002").maybeSingle()).data;
   ok(!!added && Object.keys(FULL).filter(k => k !== "nrp").every(k => added[k] === FULL[k]) && added.source_label === "Input manual ALNAV DMS" && added.sequence_no === 40,
     "personel baru terbaca dengan semua kolom");
   r = await sb.from("personnel").insert({ unit_id: DEMO_UNIT_ID, roster_period: "2026-11-01" });

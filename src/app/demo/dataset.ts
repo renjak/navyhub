@@ -9,7 +9,7 @@
    dan lolos CHECK/trigger produksi (kategori aset SEWACO/PLATFORM, kode keperluan mutasi,
    kondisi stok per kategori, approval_text hanya 'APPROVED'). Data posisi kapal TIDAK ada di sini:
    posisi nyata tetap dari /api/demo-position dan simulasi tidak pernah disimpan sebagai telemetri. */
-import { STOCK_GROUPS, groupOf, isMainTank, type StockGroupId } from "../stockGroups";
+import { STOCK_GROUPS, groupOf, type StockGroupId } from "../stockGroups";
 
 export type DemoRow = Record<string, any>;
 
@@ -588,30 +588,29 @@ export const DEMO_ARCHIVE_SEED: ReadonlyArray<Readonly<DemoRow>> = [
 /* <<< ARSIP SEED */
 
 /* =====================================================================================
-   Versi 2.1.5 (demo): Laporan Kesiapan, Perintah Malam, Pengumuman, Rencana Bekal Ulang, Rakit Penolong,
-   Pasang Surut & Arus. Seluruh isi FIKTIF dan bertanda "(demo)". Tidak ada data sensor onboard yang tersimpan:
+   Versi 2.1.5 (demo): Laporan Kesiapan, Perintah Malam, Pengumuman, Pasang Surut & Arus. (Rencana Bekal Ulang dan
+   Rakit Penolong dihapus di Versi 2.1.6 — keputusan pemilik: fitur dan tabelnya tidak dipakai lagi; database demo:
+   supabase/demo/v216.sql.) Seluruh isi FIKTIF dan bertanda "(demo)". Tidak ada data sensor onboard yang tersimpan:
    vessel_sensor_readings selalu kosong di demo. Haluan gyro, kedalaman dan cuaca di layar demo berasal dari
    simulasi kalimat NMEA di memori (src/app/nmeaSim.ts, berlabel "SIMULASI NMEA"), tidak pernah disimpan.
-   Isi dan aturan sama dengan supabase/demo/v215.sql (public.demo_ensure_v215):
+   Isi dan aturan sama dengan supabase/demo/v215.sql (public.demo_ensure_v215, versi akhir di v216.sql):
      - Laporan Kesiapan tingkat departemen kemarin dan hari ini untuk OPS/SIN/EKA/LOG (draf, diajukan, diketahui
        Komandan), ditambah laporan divisi hari ini menurut struktur organisasi (src/app/orgDivisions.ts):
        OPS Senbah + Navkom, SIN MPK + MB, LOG Minlog (draf/diajukan); EKA tanpa divisi;
        snapshot dihitung dari kerusakan terbuka dan stok di bawah minimum (sama dengan trigger snapshot);
      - satu Perintah Malam terbit untuk hari ini + tanda baca tiga awak;
-     - tiga pengumuman; satu draf Rencana Bekal Ulang DEPLOG yang barisnya DIHITUNG dari stok/tangki dataset
-       (stok < minimum → minimum − stok; tangki BBM/Air Tawar < 70% → kapasitas − stok), tidak dikarang;
-     - empat rakit penolong (satu servis lewat, satu servis ≤ 30 hari);
+     - tiga pengumuman;
      - pasang surut & arus hari ini dan besok, sumber "Tabel contoh (demo)".
    Akun pelaku memakai akun demo yang sudah ada (Komandan = data asli dari pemilik; tidak diubah).
    ===================================================================================== */
-export const DEMO_V215_TABLES = ["readiness_reports", "night_orders", "night_order_acks", "crew_notices", "resupply_plans",
-  "resupply_plan_items", "liferafts", "tide_entries", "vessel_sensor_readings"] as const;
+export const DEMO_V215_TABLES = ["readiness_reports", "night_orders", "night_order_acks", "crew_notices", "tide_entries",
+  "vessel_sensor_readings"] as const;
 export type DemoV215Table = (typeof DEMO_V215_TABLES)[number];
 
 /** Aturan daftar izin bersama untuk proxy /api/demo (route.ts) dan mesin offline (demo/data.ts).
     m: G=GET H=HEAD P=POST U=PATCH D=DELETE. required/optional = kolom pelaku yang dipaksa KABUZEN;
     strip = kolom yang selalu diisi trigger (dibuang dari body POST/PATCH); deleteFilters = filter eq tambahan
-    yang boleh menyertai DELETE id=eq.<uuid> (UI mengirim mis. status=eq.draft / plan_id=eq.<uuid>). */
+    yang boleh menyertai DELETE id=eq.<uuid> (UI mengirim mis. status=eq.draft). */
 export type DemoV215Spec = { m: string; required?: string[]; optional?: string[]; strip?: string[]; maxRows?: number; deleteFilters?: string[]; updatedAt?: boolean };
 export const DEMO_V215_SPECS: Readonly<Record<DemoV215Table, DemoV215Spec>> = {
   readiness_reports: {
@@ -625,13 +624,6 @@ export const DEMO_V215_SPECS: Readonly<Record<DemoV215Table, DemoV215Spec>> = {
   },
   night_order_acks: { m: "GHP", required: ["user_id"], strip: ["user_name", "acknowledged_at", "is_seed"] },
   crew_notices: { m: "GHPD", required: ["posted_by"], strip: ["posted_by_name", "created_at", "is_seed"] },
-  resupply_plans: {
-    m: "GHPUD", required: ["created_by"], deleteFilters: ["status"], updatedAt: true,
-    strip: ["created_by_name", "created_at", "updated_at", "submitted_by", "submitted_by_name", "submitted_at",
-      "approved_by", "approved_by_name", "approved_at", "is_seed"],
-  },
-  resupply_plan_items: { m: "GHPUD", maxRows: 200, deleteFilters: ["plan_id"], updatedAt: true, strip: ["created_at", "updated_at", "is_seed"] },
-  liferafts: { m: "GHPUD", optional: ["updated_by"], updatedAt: true, strip: ["created_at", "updated_at", "updated_by_name", "is_seed"] },
   tide_entries: { m: "GHPD", required: ["created_by"], maxRows: 200, strip: ["created_by_name", "created_at", "is_seed"] },
   /* hanya baca dan selalu kosong di demo; tidak ada penulisan dan fungsi ingest tidak pernah dibuka */
   vessel_sensor_readings: { m: "GH" },
@@ -639,7 +631,8 @@ export const DEMO_V215_SPECS: Readonly<Record<DemoV215Table, DemoV215Spec>> = {
 /** Pesan bersama (mesin offline dan trigger database demo). */
 export const DEMO_V215_MSG = { seed: "Data contoh tidak dapat dihapus di demo." } as const;
 
-const T215 = { readiness: 0x15, night: 0x16, ack: 0x17, notice: 0x18, plan: 0x19, planItem: 0x1a, liferaft: 0x1b, tide: 0x1c };
+/* 0x19–0x1b dipakai Rencana Bekal Ulang / baris rencana / Rakit Penolong sampai Versi 2.1.5 (dihapus); jangan dipakai ulang. */
+const T215 = { readiness: 0x15, night: 0x16, ack: 0x17, notice: 0x18, tide: 0x1c };
 const nameOf = (rows: DemoRow[] | undefined, id: string | null | undefined): string | null => {
   const p = (rows || []).find(x => x.id === id);
   return p ? rankName(p.rank_title, String(p.full_name ?? "")) || null : null;
@@ -671,29 +664,6 @@ export function demoReadinessSnapshot(db: Record<string, DemoRow[]>, unitId: str
     taken_at: takenAt, open_faults: openFaults, low_stock_total: low.length,
     low_stock: low.slice(0, 20).map(({ i }) => ({ item_code: i.item_code ?? null, item_name: i.item_name ?? null, stock: Number(i.stock_ready), min: Number(i.minimum_stock), uom: i.unit_of_measure ?? null })),
   };
-}
-
-/** Baris draf Rencana Bekal Ulang dari stok nyata (aturan sama dengan Resupply.tsx draftResupplyLines dan v215.sql):
-    tangki BBM/Air Tawar dengan kapasitas dan stok < 70% → kapasitas − stok; selain itu stok < minimum → minimum − stok. */
-export function demoResupplyDraftLines(items: DemoRow[], unitId: string, dept: string): DemoRow[] {
-  const round2 = (n: number) => Math.round(n * 100) / 100;
-  const out: DemoRow[] = [];
-  for (const it of items) {
-    if (it.unit_id !== unitId || it.is_active === false || String(it.department_code ?? "").toUpperCase() !== dept) continue;
-    const stock = num215(it.stock_ready), min = num215(it.minimum_stock), cap = num215(it.capacity_liters);
-    if (stock === null || stock < 0) continue;
-    const tank = isMainTank(it) && cap !== null && cap > 0;
-    let requested: number | null = null;
-    if (tank && stock / cap! < 0.7) requested = cap! - stock;
-    else if (min !== null && min > 0 && stock < min) requested = min - stock;
-    if (requested === null || round2(requested) <= 0) continue;
-    out.push({
-      item_id: it.id, item_name: String(it.item_name ?? "").trim() || String(it.item_code ?? "—"), unit_of_measure: it.unit_of_measure ? String(it.unit_of_measure) : null,
-      supply_class: it.supply_class ? String(it.supply_class) : null, current_qty: stock, minimum_qty: min !== null && min > 0 ? min : null,
-      capacity_qty: tank ? cap : null, requested_qty: round2(requested), notes: null,
-    });
-  }
-  return out.sort((a, b) => String(a.item_name).localeCompare(String(b.item_name), "id"));
 }
 
 type DemoAspect = "siap" | "siap_terbatas" | "tidak_siap";
@@ -751,13 +721,6 @@ const NOTICES: Array<{ n: number; d: number; t: string; by: string; priority: "b
   { n: 3, d: 0, t: "08:00", by: ACC.kabuzen, priority: "biasa", title: "Pengisian air tawar (demo)",
     body: "Pengisian air tawar dari darat direncanakan sore ini. Bintara Jaga menyiapkan selang dan mencatat angka sounding sebelum dan sesudah pengisian. (demo)" },
 ];
-const LIFERAFTS: Array<{ n: number; code: string; location: string; cap: number; type: string; last: number; next: number; condition: string; notes: string | null }> = [
-  { n: 1, code: "RK-01", location: "Geladak atas, lambung kiri depan (demo)", cap: 25, type: "Rakit kembung 25 orang (demo)", last: -200, next: 165, condition: "Baik", notes: null },
-  { n: 2, code: "RK-02", location: "Geladak atas, lambung kanan depan (demo)", cap: 25, type: "Rakit kembung 25 orang (demo)", last: -340, next: 25, condition: "Baik", notes: null },
-  { n: 3, code: "RK-03", location: "Geladak utama, lambung kiri buritan (demo)", cap: 20, type: "Rakit kembung 20 orang (demo)", last: -380, next: -15, condition: "Perlu Perhatian",
-    notes: "Jadwal servis tahunan terlewat; sudah diajukan ke fasilitas servis. (demo)" },
-  { n: 4, code: "RK-04", location: "Geladak utama, lambung kanan buritan (demo)", cap: 20, type: "Rakit kembung 20 orang (demo)", last: -90, next: 275, condition: "Baik", notes: null },
-];
 export const DEMO_TIDE_STATION = "Dermaga contoh (demo)";
 export const DEMO_TIDE_SOURCE = "Tabel contoh (demo) — bukan data pasang surut resmi";
 /** Pola pasang surut contoh per tanggal: waktu bergeser 50 menit per hari (siklus 15 hari). Sama dengan v215.sql. */
@@ -777,7 +740,7 @@ export function demoTideRows(dateKey: string): Array<{ entry_time: string; kind:
 }
 
 /** Dataset demo Versi 2.1.5 untuk mesin offline, relatif terhadap nowMs, memakai dataset dasar (buildDemoDataset)
-    untuk nama akun, snapshot kesiapan dan baris rencana bekal ulang. Id tetap: 6440d3a0-0015…001c-…. */
+    untuk nama akun dan snapshot kesiapan. Id tetap: 6440d3a0-0015…0018-… dan 6440d3a0-001c-…. */
 export function buildDemoV215Dataset(nowMs: number, base: Record<string, DemoRow[]>): Record<DemoV215Table, DemoRow[]> {
   const today0 = wibDayStart(nowMs);
   const day = (off: number) => wibDateKey(today0 + off * DAY);
@@ -817,28 +780,11 @@ export function buildDemoV215Dataset(nowMs: number, base: Record<string, DemoRow
     created_at: at(n.d, n.t), expires_at: null, is_seed: true,
   }));
 
-  const planId = uid(T215.plan, 1), planAt = at(0, "08:30");
-  const resupply_plans: DemoRow[] = [{
-    id: planId, unit_id: DEMO_UNIT_ID, department_code: "LOG", plan_date: day(0), title: "Rencana bekal ulang Departemen Logistik (demo)",
-    notes: "Draf contoh: baris dihitung otomatis dari stok dan tangki saat draf dibuat. (demo)", status: "draf",
-    created_by: ACC.bagus, created_by_name: name(ACC.bagus), created_at: planAt, updated_at: planAt,
-    submitted_by: null, submitted_by_name: null, submitted_at: null, approved_by: null, approved_by_name: null, approved_at: null, commander_note: null, is_seed: true,
-  }];
-  const resupply_plan_items: DemoRow[] = demoResupplyDraftLines(base.inventory_items || [], DEMO_UNIT_ID, "LOG").map((l, i) => ({
-    id: uid(T215.planItem, i + 1), plan_id: planId, unit_id: DEMO_UNIT_ID, ...l, created_at: planAt, updated_at: planAt, is_seed: true,
-  }));
-
-  const liferafts: DemoRow[] = LIFERAFTS.map(r => ({
-    id: uid(T215.liferaft, r.n), unit_id: DEMO_UNIT_ID, code: r.code, location: r.location, capacity_persons: r.cap, raft_type: r.type,
-    last_service_date: day(r.last), next_service_date: day(r.next), condition: r.condition, notes: r.notes, created_at: at(-60, "09:00", r.n),
-    updated_by: ACC.dimas, updated_by_name: name(ACC.dimas), updated_at: at(-7, "10:00", r.n), is_seed: true,
-  }));
-
   const tide_entries: DemoRow[] = [];
   [0, 1].forEach(off => demoTideRows(day(off)).forEach((t, i) => tide_entries.push({
     id: uid(T215.tide, off * 10 + i + 1), unit_id: DEMO_UNIT_ID, station: DEMO_TIDE_STATION, entry_date: day(off), ...t,
     source_ref: DEMO_TIDE_SOURCE, notes: null, created_by: ACC.dimas, created_by_name: name(ACC.dimas), created_at: at(-1, "15:00", i), is_seed: true,
   })));
 
-  return { readiness_reports, night_orders, night_order_acks, crew_notices, resupply_plans, resupply_plan_items, liferafts, tide_entries, vessel_sensor_readings: [] };
+  return { readiness_reports, night_orders, night_order_acks, crew_notices, tide_entries, vessel_sensor_readings: [] };
 }

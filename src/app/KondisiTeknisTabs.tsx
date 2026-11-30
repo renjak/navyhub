@@ -4,8 +4,8 @@ import Readiness, { OpsTabs, takeOpsTab, type OpsProps } from "./Readiness";
 import "./styles/ops.css";
 
 /* Kondisi Teknis — tab modul (Versi 2.1.6): "Kerusakan & Aset" | "Laporan Kesiapan".
-   Dipindahkan dari Liferafts.tsx. Tab "Rakit Penolong" dihapus atas keputusan pemilik (30 Nov 2026); tabel
-   public.liferafts tetap ada di database (tidak dihapus/diubah), hanya tidak dipakai aplikasi.
+   Dipindahkan dari Liferafts.tsx. Tab "Rakit Penolong" dihapus atas keputusan pemilik (30 Nov 2026), termasuk tabel
+   public.liferafts (migrasi 20261130140000_v216_drop_resupply_liferafts.sql, dipasang saat rilis 2.1.6).
    `maint` = elemen MaintenanceWorkspace yang sudah ada (tidak diubah). Ubin dasbor "Kesiapan Kapal" membuka tab
    Laporan Kesiapan lewat requestOpsTab("NAVYMAINT", "kesiapan"). */
 

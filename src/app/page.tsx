@@ -442,7 +442,7 @@ setDocName("")}} onChange={randuQueue.reload} date={darDate} onDateChange={setDa
 </div>}
 {selected?.table && <>
 {module==="NAVYDOCS"&&<ArchiveCenter supabase={sb} unitId={unitId} userId={user.id} role={profile.role} departmentCode={profile.department_code} viewer={isViewer}/>}
-{/* Stok & Logistik: hanya StockWorkspace (2.1.6: tab Rencana Bekal Ulang dihapus atas keputusan pemilik; tabel DB tetap, tidak dipakai). */}
+{/* Stok & Logistik: hanya StockWorkspace (2.1.6: Rencana Bekal Ulang dihapus atas keputusan pemilik, termasuk tabelnya di database). */}
 {module==="NAVYSTOCK"&&<StockWorkspace rows={rows} movements={movements} busy={busy} search={search} setSearch={setSearch} canOperate={canOperate} canManage={canManage} allowedClasses={profile.stock_classes||undefined}
 canAccessClassV={canAccessClassV} departmentCode={profile.department_code} supabase={sb} canAdjustTanks={isAdmin} selectedClass={expandedStockClass} setSelectedClass={setExpandedStockClass} onReload={()=>void loadModule()} notice={notice}
 onNewMovement={itemId=>setStockEditor({mode:"movement",itemId})} onNewItem={d=>setStockEditor({mode:"item",draft:d})} onEditItem={r=>setStockEditor({mode:"edit",itemId:r.id})}
@@ -459,7 +459,7 @@ value={skiffFuelDraft.target_stock??""} onChange={e=>setSkiffFuelDraft((v:any)=>
 {skiffFuelDraft._err&&<p className="dg-err" role="alert">{skiffFuelDraft._err}</p>}
 <div className="editor-actions"><button className="outline" type="button" onClick={()=>setSkiffFuelDraft(null)} disabled={skiffFuelSaving}>Batal</button><button type="button" onClick={saveSkiffFuelData} disabled={skiffFuelSaving}>
 {skiffFuelSaving?"Menyimpan…":"Simpan liter"}</button></div></section></div>}</>}/>}
-{/* Kondisi Teknis: tab Kerusakan & Aset (MaintenanceWorkspace, tidak diubah) + Laporan Kesiapan (2.1.6: tab Rakit Penolong dihapus atas keputusan pemilik; tabel DB tetap, tidak dipakai). */}
+{/* Kondisi Teknis: tab Kerusakan & Aset (MaintenanceWorkspace, tidak diubah) + Laporan Kesiapan (2.1.6: Rakit Penolong dihapus atas keputusan pemilik, termasuk tabelnya di database). */}
 {module==="NAVYMAINT"&&<KondisiTeknisTabs supabase={sb} unitId={unitId} userId={user.id} role={profile.role} departmentCode={profile.department_code} isDepartmentHead={profile.is_department_head} viewer={isViewer} maint={<MaintenanceWorkspace assets={rows} faults={maintenanceRows} busy={busy} section={maintSection as any} setSection={s=>{setMaintSection(s);
 setSearch("")}} search={search} setSearch={setSearch} canOperate={canOperate} canManage={canManage} onReload={()=>void loadModule()} notice={notice}
 onReportFault={()=>setMaintenanceDraft(newFaultDraft())}

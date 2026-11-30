@@ -184,14 +184,24 @@ Nilai bervariasi halus dan masuk akal untuk perairan pesisir tropis — udara 27
 `Date.now`/`Math.random`).
 
 **Jalur "seolah dari NMEA".** `NavRuntime` mengurai kalimat itu dengan `parseNmeaSentence` yang sama dengan ingest
-asli (parser tidak dilonggarkan), dan nilai hasil uraian itulah yang tampil (`useNav().simSensors`, kalimat mentah
-terakhir per jenis di `useNav().simNmea`). `$WIMWV` berstatus angin semu (R) dikenali parser dan, sesuai rancangan,
-tidak dipakai nilainya; kalimat itu hanya tampil di daftar mentah. Uji `node src/app/nmeaSim.test.mjs` membuktikan
-checksum, round-trip lewat parser, rentang, determinisme, kehalusan antar-detak dan hitungan angin relatif.
+asli (parser tidak dilonggarkan), dan nilai hasil uraian itulah yang tampil (`useNav().simSensors`). `$WIMWV`
+berstatus angin semu (R) dikenali parser dan, sesuai rancangan, tidak dipakai nilainya. Sejak Versi 2.1.6 kalimat
+mentah tidak lagi ditampilkan dan tidak lagi disediakan konteks (`simNmea` dihapus); `simulatedSensors()` tetap
+mengembalikan kalimatnya untuk uji. Uji `node src/app/nmeaSim.test.mjs` membuktikan checksum, round-trip lewat
+parser, rentang, determinisme, kehalusan antar-detak dan hitungan angin relatif.
 
-**Label.** Haluan: "Haluan · Gyro (SIMULASI NMEA)" dengan catatan "Simulasi NMEA $HEHDT — bukan data kapal.".
-Kedalaman dan Cuaca: label teks "SIMULASI NMEA" (bukan hanya warna) dan catatan "bukan echo sounder kapal" /
-"bukan stasiun cuaca kapal". Daftar lipat "Kalimat NMEA (simulasi)" memperlihatkan kalimat mentah terbaru.
+**Label (Versi 2.1.6, keputusan pemilik 30 Nov 2026).** Haluan: label "Haluan · Gyro (SIMULASI NMEA)" tanpa catatan
+(`haluanView` memberi catatan kosong untuk simulasi dan setiap permukaan — Telemetri dasbor, `SensorReadout`, Jaga Laut,
+panel model 3D — tidak merender catatan kosong). Kedalaman dan Cuaca: label teks "SIMULASI NMEA" (bukan hanya warna),
+tanpa catatan kecil di bawah nilai. Yang dihapus dari tampilan: catatan "Simulasi NMEA $HEHDT — bukan data kapal.",
+"Simulasi NMEA $SDDPT/$SDDBT, di bawah transduser — bukan echo sounder kapal · waktu", "Simulasi NMEA $WIMDA — bukan
+stasiun cuaca kapal; nilai sintetis, tidak disimpan.", catatan setara di panel model 3D, paragraf penjelasan di bawah
+kartu Telemetri dasbor ("Haluan, kedalaman dan cuaca dari kalimat NMEA simulasi …", termasuk "N posisi tersimpan"),
+catatan kontrol "Keduanya tetap berjalan saat Anda pindah modul …" dan daftar lipat "Kalimat NMEA (simulasi)".
+Penanda simulasi yang tetap terlihat: chip "SIMULASI NMEA", label "Posisi simulasi (DEMO)", pil status "Simulasi (DEMO)"
+dan chip "Simulasi berjalan (DEMO)". Catatan data nyata tidak berubah ("Echo sounder, di bawah transduser · waktu",
+"Belum ada data … ≤ 10 menit", "Gyro kapal · waktu", "Memerlukan gyro/AHRS; COG bukan haluan."); di kartu Telemetri
+dasbor catatan haluan data nyata kini tampil di kotak Haluan dan sumber posisi nyata di label Posisi.
 
 **Di mana tampil.**
 

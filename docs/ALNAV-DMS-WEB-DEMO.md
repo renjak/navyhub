@@ -51,8 +51,9 @@ supabase-js → demoFetch (demo/data.ts)                                        
 
 Isi variabel demo **setelah** `schema.sql` → `functions.sql` → `seed.sql` berhasil di proyek demo
 dan `verify.sql` lulus. Tambahan (semuanya idempoten), dijalankan berurutan sesudahnya: `archive.sql` (Pusat Arsip,
-2.1.4) → `komandan-lock.sql` (kunci baris Komandan, 2.1.4) → `v215.sql` (fitur Versi 2.1.5). Preview tanpa variabel ini
-otomatis berjalan dengan mesin lokal (offline).
+2.1.4) → `v215.sql` (fitur Versi 2.1.5) → `v216.sql` (Versi 2.1.6: kunci Komandan dilepas, NRP tanpa "DEMO-", tabel
+Rencana Bekal Ulang/Rakit Penolong dihapus). `komandan-lock.sql` (2.1.4) sudah digantikan dan **tidak dijalankan lagi**.
+Preview tanpa variabel ini otomatis berjalan dengan mesin lokal (offline).
 
 ## Pengaman proxy `/api/demo/[...path]`
 - **Bukan produksi:** menolak berjalan (503 offline + log server) bila host `DEMO_SUPABASE_URL`
@@ -70,10 +71,11 @@ otomatis berjalan dengan mesin lokal (offline).
   `activity_logs`, `phst_daily_orders`, `phst_checklist_items`, `sea_watch_rotations` (tanpa PATCH),
   `daily_watch_reports`; `phst_commander_reviews` hanya GET/HEAD/POST (Randu final);
   `archive_documents` GET/HEAD/POST + DELETE satu `id` (lihat "Pusat Arsip" di bawah).
-  Versi 2.1.5 (lihat bagian "Versi 2.1.5" di bawah): `readiness_reports`, `night_orders`, `resupply_plans`,
-  `resupply_plan_items`, `liferafts` GET/HEAD/POST/PATCH/DELETE; `crew_notices`, `tide_entries` GET/HEAD/POST/DELETE;
-  `night_order_acks` GET/HEAD/POST; `vessel_sensor_readings` hanya GET/HEAD (selalu kosong).
-  Ditolak (404): `vessel_gps_positions`, `audit_logs`, `units`, `departments`, `demo_meta` dan tabel lain.
+  Versi 2.1.5 (lihat bagian "Versi 2.1.5" di bawah): `readiness_reports`, `night_orders` GET/HEAD/POST/PATCH/DELETE;
+  `crew_notices`, `tide_entries` GET/HEAD/POST/DELETE; `night_order_acks` GET/HEAD/POST; `vessel_sensor_readings` hanya
+  GET/HEAD (selalu kosong).
+  Ditolak (404): `vessel_gps_positions`, `audit_logs`, `units`, `departments`, `demo_meta`, `resupply_plans`,
+  `resupply_plan_items`, `liferafts` (dihapus di Versi 2.1.6) dan tabel lain.
 - **RPC:** `personnel_directory` (baca), `admin_update_account`, `report_maintenance_fault`
   (argumen harus sesuai tanda tangan). `demo_reset`, `demo_ensure_today`, `demo_ensure_v215`,
   `demo_reset_v215`, `ingest_vessel_gps`/`ingest_vessel_sensor` dan RPC lain tidak bisa dipanggil dari browser.
@@ -86,8 +88,8 @@ otomatis berjalan dengan mesin lokal (offline).
   (`unit_id,activity_date`, `daily_order_id,sequence_no`, `unit_id,duty_date,watch_code`).
   `or`, `and`, `offset` ditolak. **PATCH wajib `id=eq.<uuid>`** (400). **DELETE wajib tepat satu
   `id=eq.<uuid>`** dan hanya untuk `archive_documents` (filter lain 400) serta tabel 2.1.5 yang mengizinkan hapus;
-  tabel 2.1.5 hanya boleh menambah filter `eq` yang dikirim UI (`status=eq.<kode>` pada laporan kesiapan,
-  Perintah Malam dan rencana; `plan_id=eq.<uuid>` pada baris rencana). Tabel lain 405.
+  tabel 2.1.5 hanya boleh menambah filter `eq` yang dikirim UI (`status=eq.<kode>` pada laporan kesiapan dan
+  Perintah Malam). Tabel lain 405.
 - **Body ≤ 64 KB** (413), setiap string ≤ 10.000 karakter, jumlah baris per simpan dibatasi per
   tabel (mis. `activity_logs` 1000). Klien memecah insert massal (impor PHST) menjadi beberapa
   POST ≤ 56 KB secara otomatis.
@@ -153,40 +155,43 @@ Versi 2.1.4. Pengunjung dapat mengunggah, membuka, mengunduh dan menghapus dokum
 - **Offline:** mesin lokal menyimpan file sebagai Blob di memori tab (batas dan pesan sama, 24 jam,
   dokumen contoh dari `DEMO_ARCHIVE_SEED`); hilang saat halaman dimuat ulang.
 
-## Personel dan kunci data Komandan (Versi 2.1.4)
+## Personel (Versi 2.1.4) dan data Komandan (Versi 2.1.6: tidak dikunci)
 - **Personel di demo:** KABUZEN (admin) dapat menambah personel dan mengubah semua kolom data (Nama, Pangkat, NRP,
   Jabatan, Departemen, Periode, TMT pangkat, TMT masuk, tempat/tanggal lahir, pendidikan umum/militer/kejuruan,
   keterangan). Proxy dan mesin offline meneruskan semua kolom itu; `id` selalu dibuang, `unit_id` dipaksa unit demo
-  (POST) atau dibuang (PATCH). Personel tidak dapat dihapus (proxy: `personnel` hanya GHPU → DELETE 405; mesin
-  offline sama). Daftar selalu urut pangkat tertinggi di atas (`src/app/rankOrder.ts`).
-- **Baris Komandan KRI (data asli dari pemilik) dikunci:** id personel `6440d3a0-0001-4000-8000-000000000001`
-  (`DEMO_KOMANDAN_PERSONNEL_ID` = `uid(T.personnel, 1)` di `src/app/demo/dataset.ts`).
-  - UI (`PersonnelEditor.tsx`, hanya bila `IS_WEB_DEMO`): baris itu menampilkan pil "Data asli · terkunci di demo"
-    sebagai ganti tombol Ubah; dialog tidak dapat dibuka untuk baris itu. Di aplikasi asli (login) tidak ada kunci.
-  - Proxy (`route.ts`) dan mesin offline (`demo/data.ts`) memakai aturan bersama `demoPersonnelFilterHitsKomandan`:
-    PATCH/DELETE `personnel` ditolak **403 / 42501 "Data Komandan (asli) dikunci di demo dan tidak dapat diubah."**
-    bila filternya dapat mengenai baris Komandan — `id=eq.<id Komandan>`, tanpa filter id, lebih dari satu filter
-    id, `in.()`, `neq`, `not.`, `is`, `or`/`and`, atau filter nama tanpa id. Hanya tepat satu `id=eq.<uuid baris
-    lain>` (boleh ditambah filter lain yang mempersempit) yang diteruskan. Proxy menolak sebelum meneruskan.
-  - Database demo: `supabase/demo/komandan-lock.sql` (trigger `demo_lock_komandan_personnel`, BEFORE UPDATE OR
-    DELETE per baris untuk id itu, 42501 dengan pesan yang sama). Pengecualian hanya untuk pemilik dari SQL editor:
-    `select set_config('alnav.demo_seed', 'on', true);` di transaksi yang sama. `demo_reset()` tetap jalan
-    (TRUNCATE tidak memicu trigger baris; seed hanya INSERT).
-- **Uji:** `node --experimental-strip-types supabase/demo/test-personnel.mjs` (aturan bersama 20 bentuk filter,
-  proxy dengan upstream tiruan, mesin offline; tanpa jaringan luar).
+  (POST) atau dibuang (PATCH). PATCH wajib `id=eq.<uuid>`. Personel tidak dapat dihapus (proxy: `personnel` hanya
+  GHPU → DELETE 405; mesin offline sama). Daftar selalu urut pangkat tertinggi di atas (`src/app/rankOrder.ts`).
+- **Baris Komandan KRI (pangkat, nama dan jabatan asli dari pemilik; NRP kosong) TIDAK dikunci lagi** sejak Versi
+  2.1.6 (keputusan pemilik 30 Nov 2026): baris itu memakai tombol Ubah seperti baris lain dan dapat diubah di UI
+  (`PersonnelEditor.tsx`), proxy (`route.ts`), mesin offline (`demo/data.ts`) dan database demo. Aturan bersama
+  `demoPersonnelFilterHitsKomandan`/`DEMO_KOMANDAN_LOCK_MSG` dan pil "Data asli · terkunci di demo" dihapus;
+  `supabase/demo/v216.sql` menghapus trigger `demo_lock_komandan_personnel` dan fungsinya (`komandan-lock.sql`, Versi
+  2.1.4, tetap di repo sebagai riwayat dan tidak dijalankan lagi). `select public.demo_reset();` memulihkan data asli
+  Komandan dari `src/app/demo/dataset.ts` (`KOMANDAN_NAME`, `KOMANDAN_RANK`).
+- **NRP fiktif tanpa "DEMO-" (Versi 2.1.6):** NRP awak fiktif berupa angka biasa (`nrpOf` di `dataset.ts`, mis. indeks 1
+  → `10413`) di mesin offline, `seed.sql` (dibuat ulang oleh `gen-seed.ts`) dan baris database demo yang sudah ada
+  (`v216.sql` menulis ulang `'DEMO-<angka>'` → `'<angka>'` di setiap kolom NRP: `personnel.nrp`,
+  `phst_daily_orders.duty_officer_nrp`, `daily_watch_assignments.old_watch_nrp/new_watch_nrp`,
+  `private.demo_duty_roster.duty_officer_nrp` dan kunci `*nrp` di `daily_watch_reports.report_data`). Nomor lot
+  `DEMO-LOT-…`, kode unit `DEMO-644` dan nomor dokumen contoh tidak berubah.
+- **Uji:** `node --experimental-strip-types supabase/demo/test-personnel.mjs` (dataset, proxy dengan upstream tiruan,
+  mesin offline; tanpa jaringan luar).
 
-## Versi 2.1.5 di demo: Laporan Kesiapan, Perintah Malam, Pengumuman, Rencana Bekal Ulang, Rakit Penolong, Pasang Surut & Arus
+## Versi 2.1.5 di demo: Laporan Kesiapan, Perintah Malam, Pengumuman, Pasang Surut & Arus
 Semua alur baru dapat dicoba oleh KABUZEN (admin) di demo, langkah demi langkah, termasuk langkah yang di produksi
 milik Kepala Departemen atau Komandan. Seluruh isi contoh **fiktif** dan bertanda "(demo)"; akun pelaku contoh adalah
 akun demo yang sudah ada (Komandan = data asli dari pemilik, tidak diubah).
+**Versi 2.1.6:** Rencana Bekal Ulang dan Rakit Penolong dihapus dari aplikasi (keputusan pemilik: tidak dipakai lagi);
+tabelnya (`resupply_plans`, `resupply_plan_items`, `liferafts`) dihapus juga dari database demo oleh `v216.sql`, dan
+tidak lagi ada di daftar izin proxy, mesin offline maupun isi contoh.
 
 - **Aturan bersama:** `DEMO_V215_SPECS` di `src/app/demo/dataset.ts` dipakai proxy dan mesin offline (metode per
   tabel, kolom pelaku yang dipaksa KABUZEN, kolom yang diisi trigger dan dibuang dari body, filter tambahan DELETE,
-  batas baris per simpan: baris rencana dan pasang surut maks. 200, lainnya 1).
-  - Dipaksa KABUZEN: `created_by` (laporan, Perintah Malam, rencana, pasang surut), `user_id` (tanda baca),
-    `posted_by` (pengumuman), `issued_by`/`updated_by` bila dikirim.
+  batas baris per simpan: pasang surut maks. 200, lainnya 1).
+  - Dipaksa KABUZEN: `created_by` (laporan, Perintah Malam, pasang surut), `user_id` (tanda baca),
+    `posted_by` (pengumuman), `issued_by` bila dikirim.
   - Dibuang: nama pelaku (`*_name`), `created_at`/`updated_at`, `snapshot`, `submitted_*`, `acknowledged_*`,
-    `approved_*`, `issued_at`, `user_name`, `acknowledged_at`, `is_seed`. `unit_id` selalu unit demo.
+    `issued_at`, `user_name`, `acknowledged_at`, `is_seed`. `unit_id` selalu unit demo.
 - **Alur (trigger database demo = mesin offline; kode galat dan pesan sama dengan migrasi produksi):**
   - Laporan Kesiapan: draf → "Ajukan ke Komandan" (snapshot kerusakan terbuka + stok di bawah minimum, kelas V
     tidak disalin) → "Diketahui Komandan" (+ catatan) → final. Laporan baru wajib draf; satu laporan per tanggal,
@@ -206,27 +211,18 @@ akun demo yang sudah ada (Komandan = data asli dari pemilik, tidak diubah).
     tanpa kepanjangan karangan. Tidak terkait divisi jaga A/B/C.
   - Perintah Malam: draf → terbit (final); draf dapat dihapus; "Sudah dibaca" sekali per akun, hanya untuk yang terbit.
   - Pengumuman: buat (batas tayang harus di masa depan) dan hapus; tidak ada ubah.
-  - Rencana Bekal Ulang: draf (baris dapat ditambah/diubah/dihapus) → diajukan (wajib ≥ 1 baris) → "Disetujui
-    Komandan" → rencana dan baris terkunci; menghapus draf ikut menghapus barisnya. Kelas bekal baris yang terhubung
-    ke persediaan diambil dari persediaan. **"Tarik kembali"** rencana yang diajukan ke draf selama belum disetujui:
-    PATCH `{status:'draf'}` dengan `id`, `unit_id` dan `status=eq.diajukan`; hanya akun yang boleh mengajukan rencana
-    itu (Admin, Kepala Departemen rencana itu, atau akun DEPLOG non-viewer); submitted_* dikosongkan, isi tidak boleh
-    berubah bersamaan (42501 "Saat menarik kembali rencana, isi rencana tidak dapat diubah sekaligus."), baris dapat
-    diubah lagi karena rencana kembali draf; setelah disetujui tetap final.
-  - Rakit Penolong: tambah/ubah/hapus (kode unik tanpa beda huruf). Pasang Surut & Arus: tambah/hapus, tidak ada ubah.
+  - Pasang Surut & Arus: tambah/hapus, tidak ada ubah.
   - **Data contoh tidak dapat dihapus** ("Data contoh tidak dapat dihapus di demo.") untuk laporan, Perintah Malam,
-    pengumuman, rencana, rakit dan pasang surut; tetapi alurnya tetap bisa dicoba (mis. menandai laporan contoh
-    Diketahui Komandan, mengubah rakit contoh, mengubah baris rencana contoh).
+    pengumuman dan pasang surut; tetapi alurnya tetap bisa dicoba (mis. menandai laporan contoh Diketahui Komandan).
 - **Isi contoh (`public.demo_ensure_v215()` = `buildDemoV215Dataset()` offline, teks identik):** laporan kesiapan
   tingkat departemen OPS/SIN/EKA/LOG kemarin dan hari ini (campuran draf, diajukan, diketahui), ditambah laporan
   divisi FIKTIF hari ini agar rantai divisi → departemen → Komandan terlihat: OPS Senbah (diajukan) + Navkom (draf),
   SIN MPK (diajukan) + MB (draf), LOG Minlog (diajukan), masing-masing bertanda "(demo)" — 5 laporan menunggu
   Komandan, sehingga tombol "Tarik kembali" langsung terlihat; satu Perintah Malam terbit hari ini +
-  tanda baca 3 awak, 3 pengumuman (1 penting), 1 draf Rencana Bekal Ulang DEPLOG yang barisnya **dihitung** dari stok
-  dan tangki saat dibuat (stok < minimum → minimum − stok; tangki BBM/Air Tawar < 70% → kapasitas − stok; tidak ada
-  angka karangan), 4 rakit (1 servis lewat, 1 servis ≤ 30 hari), pasang surut & arus hari ini dan besok (5 baris per
-  hari, `source_ref` "Tabel contoh (demo) — bukan data pasang surut resmi"). Laporan, Perintah Malam dan pasang surut
-  dibuat ulang tiap hari bila belum ada; baris contoh harian > 30 hari dipangkas.
+  tanda baca 3 awak, 3 pengumuman (1 penting), pasang surut & arus hari ini dan besok (5 baris per
+  hari, `source_ref` "Tabel contoh (demo) — bukan data pasang surut resmi"). Versi 2.1.6: tanpa draf Rencana Bekal
+  Ulang dan tanpa rakit contoh (`demo_ensure_v215()` dan `demo_reset_v215()` diganti oleh `v216.sql`). Laporan,
+  Perintah Malam dan pasang surut dibuat ulang tiap hari bila belum ada; baris contoh harian > 30 hari dipangkas.
 - **Sensor onboard:** `vessel_sensor_readings` ada di database demo tetapi **selalu kosong** dan hanya bisa dibaca;
   fungsi ingest tidak dibuat di demo dan proxy menolak POST/PATCH/DELETE (405). Haluan gyro, Kedalaman dan Cuaca di
   demo berasal dari **simulasi kalimat NMEA di memori** (`src/app/nmeaSim.ts`, `$HEHDT`/`$SDDPT`/`$SDDBT`/`$WIMDA`/
@@ -239,13 +235,26 @@ akun demo yang sudah ada (Komandan = data asli dari pemilik, tidak diubah).
   Tabel dengan kolom/CHECK/indeks unik produksi + `is_seed`, **tanpa foreign key ke units/profiles/inventory_items**
   (agar `demo_reset()` tetap jalan), RLS aktif tanpa policy, hak hanya `service_role` sesuai alur (sensor: select
   saja), trigger alur + audit (`write_audit_log`), batas 2000 baris per tabel. `demo_ensure_v215()` hanya untuk
-  `service_role`; `demo_reset_v215()` hanya dari SQL editor.
+  `service_role`; `demo_reset_v215()` hanya dari SQL editor. Wajib diikuti `v216.sql` (juga setiap kali `v215.sql`
+  dijalankan ulang), yang menghapus tabel Rencana Bekal Ulang/Rakit Penolong beserta fungsi khususnya.
 - **Offline:** mesin lokal mendukung semua tabel di atas (filter, urutan, HEAD count, trigger alur termasuk divisi dan
-  "Tarik kembali", cascade baris rencana, perlindungan data contoh); perubahan hilang saat halaman dimuat ulang.
-- **Kunci Komandan tetap berlaku di 2.1.5:** `v215.sql` tidak membuat ulang kunci (satu-satunya kunci =
-  `komandan-lock.sql`, Versi 2.1.4) dan hanya memeriksanya di akhir (WARNING "Kunci data Komandan belum terpasang …"
-  bila trigger belum ada). Fungsi 2.1.5 (`demo_ensure_v215`, `demo_reset_v215`) tidak meng-UPDATE/DELETE personel, jadi
-  tidak perlu flag `alnav.demo_seed`.
+  "Tarik kembali", perlindungan data contoh); perubahan hilang saat halaman dimuat ulang.
+- **Kunci Komandan:** `v215.sql` tidak membuat kunci dan hanya memeriksanya di akhir; sejak 2.1.6 kunci sengaja dihapus
+  (`v216.sql`), jadi WARNING "Kunci data Komandan belum terpasang …" saat `v215.sql` dijalankan ulang wajar dan boleh
+  diabaikan (lalu jalankan `v216.sql` lagi).
+
+## Versi 2.1.6 di demo (keputusan pemilik 30 Nov 2026)
+- **Kunci Komandan dilepas:** lihat "Personel" di atas (UI, proxy, mesin offline, database demo).
+- **NRP tanpa "DEMO-":** lihat "Personel" di atas.
+- **Rencana Bekal Ulang dan Rakit Penolong dihapus** dari aplikasi, proxy (daftar izin `DEMO_V215_SPECS`), mesin offline
+  dan isi contoh; tabel demo `resupply_plan_items`, `resupply_plans`, `liferafts` dihapus (tanpa CASCADE, setelah
+  memastikan tidak ada fungsi lain yang merujuknya) beserta fungsi khususnya `private.guard_resupply_plan()`,
+  `guard_resupply_plan_item()`, `prepare_liferaft()`, `can_manage_resupply(text)`. Tabel 2.1.5 lain dan helper bersama
+  tetap. Permintaan ke tabel yang dihapus dijawab 404/PGRST205 tanpa diteruskan.
+- **Database demo:** `supabase/demo/v216.sql` (dijaga: menolak database yang tampak produksi, tanpa `demo_meta`, tanpa
+  `v215.sql`, atau dengan unit selain unit demo; idempoten). Urutan pembaruan database demo yang sudah berjalan:
+  `seed.sql` 2.1.6 (per BAGIAN; hanya templat dan `private.demo_seed_*()` yang diganti) → `v216.sql`, sebaiknya setelah
+  aplikasi 2.1.6 aktif. Lihat `supabase/demo/README.md`.
 
 ## Mode offline (mesin lokal)
 - Pemicu: jawaban proxy dengan header `x-alnav-demo: offline` (server tidak meneruskan, jadi aman
@@ -289,11 +298,10 @@ Master GPS "Aktifkan" (tanpa sesi asli), auto-logout idle, bucket Storage selain
   potongan sebelumnya tetap tersimpan (galat ditampilkan, tidak diulang lokal).
 - Data bersama dapat diubah pengunjung lain; batas 5000 baris per tabel di database demo (2000 untuk tabel 2.1.5);
   reset hanya oleh pemilik.
-- 2.1.5: langkah pada data contoh (Diketahui/Disetujui Komandan, terbitkan, Tarik kembali) berlaku untuk semua
-  pengunjung (data bersama);
-  laporan kesiapan dan Perintah Malam contoh baru muncul lagi keesokan harinya, sedangkan draf rencana contoh tidak
-  dibuat ulang (pengunjung tetap dapat membuat rencana baru). Tanggal servis rakit contoh relatif terhadap hari
-  `v215.sql` pertama kali dijalankan (tidak bergeser).
+- 2.1.5: langkah pada data contoh (Diketahui Komandan, terbitkan, Tarik kembali) berlaku untuk semua
+  pengunjung (data bersama); laporan kesiapan dan Perintah Malam contoh baru muncul lagi keesokan harinya.
+- 2.1.6: data personel Komandan dapat diubah pengunjung mana pun (data bersama) sampai pemilik menjalankan
+  `select public.demo_reset();`.
 - Emulasi edge function menjawab 200 + `success:false` untuk galat validasi (fungsi asli: 4xx).
 - Arsip: batas 20 unggahan/jam per IP dan pembersihan 10 menit berlaku per instance (best effort);
   batas 300 file dicek sebelum unggah (balapan dapat sedikit melampauinya; trigger database tetap
@@ -310,8 +318,22 @@ Master GPS "Aktifkan" (tanpa sesi asli), auto-logout idle, bucket Storage selain
   `DEMO_WRITES_ENABLED=false` → 403; `content-range` diteruskan).
 - Klien: semua bentuk panggilan supabase-js aplikasi lolos validasi proxy; mode offline diuji lewat
   `?demo=local`.
-- Personel (2.1.4): `node --experimental-strip-types supabase/demo/test-personnel.mjs` (kunci Komandan di proxy dan
-  mesin offline, semua kolom personel diteruskan/tersimpan). `komandan-lock.sql` diuji pada PostgreSQL 16 lokal
+- Personel (2.1.6): `node --experimental-strip-types supabase/demo/test-personnel.mjs` (52 uji: aturan kunci sudah
+  tidak ada di dataset; Komandan tanpa NRP dan NRP fiktif lain angka biasa di seluruh dataset; PATCH Komandan
+  diteruskan proxy dengan semua kolom dan tersimpan di mesin offline; PATCH tanpa id dan DELETE personel tetap
+  ditolak; tabel Rencana Bekal Ulang/Rakit Penolong dijawab PGRST205 di proxy dan mesin offline;
+  `PersonnelEditor.tsx` tanpa teks kunci).
+- `v216.sql` (2.1.6) diuji pada PostgreSQL 16 lokal sekali pakai dengan tiruan skema Supabase: (a) jalur pembaruan
+  nyata — `schema` → `functions` → `seed.sql` 2.1.5 (NRP `DEMO-…`) → `archive` → `komandan-lock` → `v215` + data
+  pengunjung tiruan → `v216.sql`: 69 nilai NRP ditulis ulang (personel 39, order PHST 7, serah terima jaga 7 + 7,
+  laporan jaga 6 termasuk 5 yang sudah disetujui, templat jadwal 3), `DEMO-UJI-1`/`12345`/`DEMO-LOT-…`/`DEMO-644`
+  tidak berubah, isi semua tabel lain identik (md5 sebelum/sesudah, termasuk `updated_at`), katalog hanya berkurang
+  objek yang dihapus (trigger lain tetap aktif, hak tetap), WARNING seed lama muncul; lalu `seed.sql` 2.1.6 +
+  `v216.sql` kedua kali tanpa WARNING, `demo_reset()`/`demo_reset_v215()`/`demo_ensure_today()`/`demo_ensure_v215()`
+  jalan tanpa NRP `DEMO-…`; (b) instalasi baru dengan `seed.sql` 2.1.6, `v216.sql` dua kali; (c) penjaga: database
+  tampak produksi, unit lain, tanpa `v215.sql` ditolak; fungsi lain yang masih merujuk `liferafts` → tidak ada yang
+  dihapus. Komandan dapat diubah (UPDATE berhasil) setelah `v216.sql`; pemangkasan contoh > 30 hari tetap jalan.
+- Riwayat 2.1.4: `komandan-lock.sql` diuji pada PostgreSQL 16 lokal
   (schema + functions + seed, diterapkan dua kali): ubah/hapus Komandan ditolak 42501 (juga UPDATE massal tanpa
   filter), baris lain dapat diubah semua kolom dan dihapus di tingkat database, insert boleh, flag pemilik hanya
   berlaku di transaksinya, `demo_reset()` dan `demo_ensure_today()` tetap jalan dan kunci tetap aktif sesudahnya;
@@ -320,7 +342,8 @@ Master GPS "Aktifkan" (tanpa sesi asli), auto-logout idle, bucket Storage selain
   rantai supabase-js → `demoFetch` → proxy → Supabase tiruan lokal, dan mesin offline; tanpa jaringan
   luar). `archive.sql` diuji dua kali pada Postgres 16 lokal dengan tiruan skema Supabase (idempoten,
   trigger, hak, batas 300, `demo_archive_expired`).
-- Versi 2.1.5: `v215.sql` diuji pada Postgres 16 lokal sekali pakai (urutan README: `schema.sql` + `functions.sql` +
+- Riwayat 2.1.5 (sebelum Rencana Bekal Ulang/Rakit Penolong dihapus): `v215.sql` diuji pada Postgres 16 lokal sekali
+  pakai (urutan README saat itu: `schema.sql` + `functions.sql` +
   `seed.sql` + `archive.sql` + `komandan-lock.sql` + `v215.sql`, kunci dan `v215.sql` diterapkan dua kali) dengan tiruan
   peran Supabase: 203/203 uji izin/tolak sebagai `service_role` + `request.jwt.claims`, `anon`, `authenticated` — alur,
   kunci final, data contoh, hak tabel/fungsi; divisi (pasangan sah, ejaan disamakan, pasangan departemen salah, EKA

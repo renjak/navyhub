@@ -19,7 +19,8 @@ import "./styles/ops.css";
      dibaca pengaju; amunisi (kelas V) tidak pernah disalin.
    - Bila tabel belum ada (sebelum migrasi), modul menampilkan pesan dan tidak mengarang data.
    File ini juga memuat komponen bersama modul 2.1.5 (dialog, tab, galat tabel hilang) yang dipakai
-   Liferafts.tsx, Resupply.tsx dan CrewNotices.tsx. */
+   KondisiTeknisTabs.tsx, CrewNotices.tsx, NightOrders.tsx dan TideTable.tsx (2.1.6: Rakit Penolong dan Rencana Bekal
+   Ulang dihapus). */
 
 type Row = Record<string, any>;
 export type OpsProps = {
@@ -39,9 +40,10 @@ export const longDateId = (d: string) => dateId(d, { weekday: "long", day: "nume
 export const who = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : "—");
 export const isDateKey = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s) && !isNaN(new Date(s + "T00:00:00Z").getTime());
 
-/* Tab awal modul (mis. ubin dasbor "Kesiapan Kapal" membuka Kondisi Teknis pada tab Laporan Kesiapan). */
+/* Tab awal modul (mis. ubin dasbor "Kesiapan Kapal" membuka Kondisi Teknis pada tab Laporan Kesiapan).
+   2.1.6: Stok & Logistik tidak lagi bertab (Rencana Bekal Ulang dihapus), jadi hanya Kondisi Teknis. */
 const requestedTabs: Record<string, string> = {};
-export function requestOpsTab(moduleId: "NAVYMAINT" | "NAVYSTOCK", tab: string) { requestedTabs[moduleId] = tab; }
+export function requestOpsTab(moduleId: "NAVYMAINT", tab: string) { requestedTabs[moduleId] = tab; }
 export function takeOpsTab(moduleId: string): string | null { const t = requestedTabs[moduleId] ?? null; delete requestedTabs[moduleId]; return t; }
 
 const FOCUSABLE = 'a[href],button:not([disabled]),input:not([disabled]):not([type="hidden"]),select:not([disabled]),textarea:not([disabled]),summary,[tabindex]:not([tabindex="-1"])';

@@ -1,6 +1,7 @@
-/* ALNAV DMS — Versi 2.1.5: Laporan Kesiapan, Rakit Penolong, Rencana Bekal Ulang, Pengumuman, tab modul
-   Kondisi Teknis / Stok & Logistik dan ubin dasbor "Kesiapan Kapal". Tema dark-glass (dg-*); target sentuh
-   ≥44px; kartu menyesuaikan isi dan membungkus teks; tanpa luapan horizontal pada 390/820/1180/1440 px. */
+/* ALNAV DMS — Versi 2.1.5: Laporan Kesiapan, Pengumuman, tab modul Kondisi Teknis dan ubin dasbor
+   "Kesiapan Kapal". Tema dark-glass (dg-*); target sentuh ≥44px; kartu menyesuaikan isi dan membungkus teks;
+   tanpa luapan horizontal pada 390/820/1180/1440 px.
+   2.1.6 (keputusan pemilik): gaya Rakit Penolong dan Rencana Bekal Ulang dihapus bersama modulnya. */
 
 /* ---------- tata letak umum ---------- */
 .dg-ops,.dg-ops-module{display:flex;flex-direction:column;gap:16px;min-width:0}
@@ -16,8 +17,6 @@
 .dg-ops-summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:8px}
 .dg-ops-summary .dg-well>span{display:block;margin-bottom:4px;font-size:11.5px;color:var(--dg-dim)}
 .dg-ops-summary .dg-well>b{display:block;font-size:18px;font-weight:700;font-variant-numeric:tabular-nums}
-.dg-ops-bad{color:#FF9EA1}
-.dg-ops-warn{color:#F5C46B}
 .dg-ops-empty{margin:0;font-size:14px;line-height:1.5;color:var(--dg-ink-2)}
 .dg-ops-text{margin:0;font-size:13.5px;line-height:1.5;color:var(--dg-ink-2);white-space:pre-line;overflow-wrap:anywhere}
 .dg-ops-text.is-dim{color:var(--dg-dim)}
@@ -33,15 +32,13 @@
 .dg-ops-rhead b{font-size:15px;font-weight:600;color:var(--dg-ink);overflow-wrap:anywhere}
 .dg-ops-rhead small{font-size:12.5px;color:var(--dg-dim);overflow-wrap:anywhere}
 
-/* ---------- chip tingkat kesiapan / kondisi / status ---------- */
-.dg-ops-lvl,.dg-ops-cond,.dg-ops-status,.dg-ops-due{display:inline-flex;align-items:center;gap:6px;max-width:100%;padding:4px 10px;border-radius:999px;border:1px solid;font-size:12.5px;font-weight:600;line-height:1.3;white-space:normal;overflow-wrap:anywhere}
+/* ---------- chip tingkat kesiapan ---------- */
+.dg-ops-lvl{display:inline-flex;align-items:center;gap:6px;max-width:100%;padding:4px 10px;border-radius:999px;border:1px solid;font-size:12.5px;font-weight:600;line-height:1.3;white-space:normal;overflow-wrap:anywhere}
 .dg-ops-lvl i{flex:none;width:8px;height:8px;border-radius:50%;background:currentColor}
-.dg-ops-lvl.is-siap,.dg-ops-cond.is-ok,.dg-ops-status.is-disetujui{color:#6EE7B7;background:rgba(52,211,153,.12);border-color:rgba(52,211,153,.4)}
-.dg-ops-lvl.is-siap_terbatas,.dg-ops-cond.is-warn,.dg-ops-due.is-dekat{color:#F5C46B;background:rgba(245,181,68,.12);border-color:rgba(245,181,68,.4)}
-.dg-ops-lvl.is-tidak_siap,.dg-ops-cond.is-bad,.dg-ops-due.is-lewat{color:#FF9EA1;background:rgba(255,90,95,.12);border-color:rgba(255,90,95,.45)}
-.dg-ops-lvl.is-none,.dg-ops-cond.is-none,.dg-ops-status.is-draf{color:var(--dg-dim);background:rgba(255,255,255,.05);border-color:var(--dg-line)}
-.dg-ops-status.is-diajukan{color:#A9CCF0;background:rgba(127,178,229,.12);border-color:rgba(127,178,229,.4)}
-.dg-ops-due{align-self:flex-start}
+.dg-ops-lvl.is-siap{color:#6EE7B7;background:rgba(52,211,153,.12);border-color:rgba(52,211,153,.4)}
+.dg-ops-lvl.is-siap_terbatas{color:#F5C46B;background:rgba(245,181,68,.12);border-color:rgba(245,181,68,.4)}
+.dg-ops-lvl.is-tidak_siap{color:#FF9EA1;background:rgba(255,90,95,.12);border-color:rgba(255,90,95,.45)}
+.dg-ops-lvl.is-none{color:var(--dg-dim);background:rgba(255,255,255,.05);border-color:var(--dg-line)}
 
 /* ---------- Laporan Kesiapan ---------- */
 .dg-ops-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:16px;align-items:start}
@@ -98,52 +95,6 @@
 .dg-ops-pendlist small{display:block;font-size:12px;color:var(--dg-dim)}
 .dg-ops-pendlist .dg-btn{min-height:44px}
 
-/* ---------- Rakit Penolong ---------- */
-.dg-ops-rafts,.dg-ops-plans{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:12px;align-items:start}
-.dg-ops-raft,.dg-ops-plan{display:flex;flex-direction:column;gap:10px;padding:16px;min-width:0}
-.dg-ops-raft.is-warn{border-color:rgba(245,181,68,.45)}
-.dg-ops-raft.is-bad{border-color:rgba(255,90,95,.5)}
-.dg-ops-raft .dg-ops-rhead b{font-size:17px}
-.dg-ops-dl{margin:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,130px),1fr));gap:8px}
-.dg-ops-dl>div{min-width:0;padding:8px 10px;border-radius:10px;background:var(--dg-well)}
-.dg-ops-dl>div.is-wide{grid-column:1/-1}
-.dg-ops-dl dt{font-size:11.5px;color:var(--dg-dim)}
-.dg-ops-dl dd{margin:2px 0 0;font-size:13.5px;font-weight:600;color:var(--dg-ink);overflow-wrap:anywhere}
-.dg-ops-dl dd.dg-ops-text{font-weight:400}
-
-/* ---------- Rencana Bekal Ulang ---------- */
-.dg-ops-plan.is-diajukan{border-color:rgba(127,178,229,.45)}
-.dg-ops-plan.is-disetujui{border-color:rgba(52,211,153,.4)}
-.dg-ops-seg{flex-wrap:wrap;max-width:100%}
-.dg-ops-seg button{min-height:44px}
-.dg-ops-lines-head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:4px 12px}
-.dg-ops-lines-head b{font-size:14.5px;color:var(--dg-ink)}
-.dg-ops-lines-head small{font-size:12.5px;color:var(--dg-dim)}
-.dg-ops-lines{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
-.dg-ops-line{display:flex;flex-direction:column;gap:10px;padding:12px;border-radius:12px;background:rgba(0,0,0,.22);box-shadow:inset 0 0 0 1px var(--dg-line);min-width:0}
-.dg-ops-line-top{display:flex;align-items:flex-start;gap:10px;min-width:0}
-.dg-ops-line-no{flex:none;display:grid;place-items:center;min-width:28px;height:28px;border-radius:8px;background:rgba(127,178,229,.12);font-size:12.5px;font-weight:700;color:var(--dg-ink);font-variant-numeric:tabular-nums}
-.dg-ops-grow{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:2px}
-.dg-ops-grow>b{font-size:14.5px;font-weight:600;color:var(--dg-ink);overflow-wrap:anywhere}
-.dg-ops-grow>small{font-size:12px;color:var(--dg-dim);overflow-wrap:anywhere}
-.dg-ops-nbtn{flex:none;min-height:44px;padding:0 12px}
-.dg-ops-line-nums{display:grid;grid-template-columns:repeat(3,minmax(0,1fr)) minmax(min(100%,190px),1.6fr);gap:8px;align-items:end}
-.dg-ops-line-nums>span{display:flex;flex-direction:column;gap:2px;min-width:0;padding:6px 8px;border-radius:10px;background:rgba(255,255,255,.04)}
-.dg-ops-line-nums small{font-size:11px;color:var(--dg-dim)}
-.dg-ops-line-nums>span>b{font-size:13.5px;font-weight:600;color:var(--dg-ink);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
-.dg-ops-line-nums .dg-ops-req{background:rgba(231,19,28,.1)}
-.dg-ops-qtybox{display:flex;align-items:stretch;min-width:0}
-.dg-editor.dg-ops-dialog .dg-ops-qtybox input{flex:1 1 60%;min-width:0;border-top-right-radius:0;border-bottom-right-radius:0;font-variant-numeric:tabular-nums}
-.dg-editor.dg-ops-dialog .dg-ops-qtybox input.dg-ops-uom{flex:1 1 40%;border-radius:0 11px 11px 0;border-left:0}
-.dg-ops-qtybox>b{flex:none;display:flex;align-items:center;max-width:45%;padding:0 12px;border:1px solid rgba(200,215,235,.16);border-left:0;border-radius:0 11px 11px 0;background:rgba(255,255,255,.06);color:var(--dg-ink);font-size:14px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.dg-ops-addrow{display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px}
-.dg-ops-addrow .dg-btn{min-height:44px}
-.dg-ops-pick{display:flex;flex-direction:column;gap:5px;flex:1 1 240px;min-width:0;font-size:12.5px;color:var(--dg-muted)}
-@media (max-width:640px){
-  .dg-ops-line-nums{grid-template-columns:repeat(3,minmax(0,1fr))}
-  .dg-ops-line-nums>.dg-ops-qty,.dg-ops-line-nums>.dg-ops-req{grid-column:1/-1}
-}
-
 /* ---------- Pengumuman (dasbor) ---------- */
 .dg-ops-notices-card{flex:1 1 100%}
 .dg-ops-notices-card .dg-card-head .dg-btn{min-height:44px}
@@ -154,6 +105,7 @@
 .dg-ops-nhead>b{flex:1 1 auto;min-width:0;font-size:14.5px;font-weight:600;line-height:1.35;color:var(--dg-ink);overflow-wrap:anywhere}
 .dg-ops-flag{display:inline-block;margin-right:8px;padding:1px 8px;border-radius:999px;background:var(--dg-accent);color:#fff;font-size:11.5px;font-weight:700;vertical-align:1px}
 .dg-ops-more-btn{align-self:flex-start;min-height:44px}
+.dg-ops-nbtn{flex:none;min-height:44px;padding:0 12px}
 
 /* ---------- ubin dasbor ---------- */
 .dg-ops-tiles{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:12px;min-width:0;max-width:100%}
@@ -206,11 +158,11 @@
 .dg-ops-choice button i{flex:none;width:9px;height:9px;border-radius:50%;background:var(--dg-faint)}
 .dg-ops-choice button:hover{background:rgba(255,255,255,.08)}
 .dg-ops-choice button[aria-pressed=true]{color:#fff;background:var(--dg-accent-soft);border-color:var(--dg-accent-line)}
-.dg-ops-choice button.is-siap i,.dg-ops-choice button.is-ok i{background:var(--dg-ok)}
-.dg-ops-choice button.is-siap_terbatas i,.dg-ops-choice button.is-warn i{background:var(--dg-warn)}
+.dg-ops-choice button.is-siap i{background:var(--dg-ok)}
+.dg-ops-choice button.is-siap_terbatas i{background:var(--dg-warn)}
 .dg-ops-choice button.is-tidak_siap i,.dg-ops-choice button.is-bad i{background:var(--dg-bad)}
-.dg-ops-choice button.is-siap[aria-pressed=true],.dg-ops-choice button.is-ok[aria-pressed=true]{background:rgba(52,211,153,.16);border-color:rgba(52,211,153,.55)}
-.dg-ops-choice button.is-siap_terbatas[aria-pressed=true],.dg-ops-choice button.is-warn[aria-pressed=true]{background:rgba(245,181,68,.16);border-color:rgba(245,181,68,.55)}
+.dg-ops-choice button.is-siap[aria-pressed=true]{background:rgba(52,211,153,.16);border-color:rgba(52,211,153,.55)}
+.dg-ops-choice button.is-siap_terbatas[aria-pressed=true]{background:rgba(245,181,68,.16);border-color:rgba(245,181,68,.55)}
 .dg-ops-choice button.is-tidak_siap[aria-pressed=true],.dg-ops-choice button.is-bad[aria-pressed=true]{background:rgba(255,90,95,.16);border-color:rgba(255,90,95,.6)}
 @media (max-width:640px){
   .dg-ops-dactions .dg-btn{flex:1 1 auto}
