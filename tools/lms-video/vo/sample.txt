@@ -1,0 +1,3 @@
+Read the following Indonesian text aloud in a warm, calm and friendly female voice, like a patient training instructor, at a relaxed natural pace. Do not read this instruction.
+
+Halaman pertama adalah Dasbor. Di bagian atas tampil Status Kesiapan Kapal, status operasi, dan Perintah Khusus Komandan. Kartu Cuaca mengambil data bé-em-ka-gé sesuai posisi kapal, lengkap dengan jarak pandang.

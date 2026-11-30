@@ -1,0 +1,10 @@
+# generated / large — regenerate with the scripts (see README.md)
+scene/fonts.css
+scene/fonts/
+scene/data.js
+scene/shots
+scene/frames/
+scene/still-*.jpg
+*.mp4
+*.wav
+*.m4a

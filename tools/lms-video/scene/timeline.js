@@ -1,0 +1,175 @@
+/* ALNAV DMS LMS video — storyboard as code. Every beat is anchored to a phrase of the narration (plan from build-data.js),
+   so pictures and voice stay in sync whatever the voice's pace. Boxes come from the captured shots (shots.json). */
+"use strict";
+window.buildTimeline = function () {
+  const D = window.DATA, plan = {}; for (const p of D.plan) plan[p.id] = p;
+  const at = (id, phrase, off = 0) => {
+    const p = plan[id], i = p.text.toLowerCase().indexOf(phrase.toLowerCase());
+    return (i < 0 ? p.voStart : p.voStart + p.vo * (i / p.text.length)) + off;
+  };
+  const B = (shot, name) => { const s = D.shots[shot]; return s && s.boxes && s.boxes[name] ? s.boxes[name] : null; };
+  const C = (shot, name, dx = 0, dy = 0) => { const b = B(shot, name); return b ? [b[0] + b[2] / 2 + dx, b[1] + b[3] / 2 + dy] : null; };
+  const shot = (t, s, fx = "blur", dur = 0.7) => TL.shots.push({ t, shot: s, fx, dur });
+  const cam = (t, box, dur = 1.1, max = 1.8) => TL.cam.push({ t, box, dur, max });
+  const spot = (t, box, dur = 0.55) => TL.spot.push({ t, box, dur });
+  const cur = (t, p, dur = 0.8, click = false) => { if (p) TL.cursor.push({ t, at: p, dur, click }); };
+  const hide = (t) => TL.cursor.push({ t, at: null });
+  const call = (t0, t1, title, text, box, side, step) => TL.callouts.push({ t0, t1, title, text, box, side, step });
+  const chap = (t, n, title) => TL.chapters.push({ t, n, title });
+  const sheen = (t, dur = 1.0) => TL.sheen.push({ t, dur });
+  const tr = (t, s, fx = "wipe") => { shot(t, s, fx, fx === "wipe" ? 0.95 : 0.7); cam(t, null, 0.9); spot(t, null, 0.3); hide(t); sheen(t + 0.1, 1.0); };
+
+  /* 0 · pembuka */
+  const I = plan.intro; TL.intro = { t0: I.start, t1: I.end };
+
+  /* 1 · masuk (ponsel) */
+  const M = plan.masuk;
+  chap(M.start, 1, "Masuk");
+  TL.phone.push({ t: M.start - 0.3, on: true, dur: 1.1, x: 360, y: 108, rot: 10 });
+  TL.pshots.push({ t: M.start - 0.3, shot: "M1", dur: 0 });
+  const tEmail = at("masuk", "Masuk dengan"), tPass = at("masuk", "kata sandi"), tRole = at("masuk", "Tampilan");
+  const pt = (s, n) => { const b = B(s, n); return b ? [b[0] + b[2] / 2, b[1] + b[3] / 2] : [195, 500]; };
+  TL.ptaps.push({ t: tEmail - 0.2, at: pt("M1", "email") });
+  TL.pshots.push({ t: tEmail + 0.35, shot: "M2", dur: 0.45 });
+  TL.ptaps.push({ t: tPass - 0.1, at: pt("M2", "password") });
+  TL.pshots.push({ t: tPass + 0.4, shot: "M3", dur: 0.4 });
+  TL.ptaps.push({ t: tRole - 0.35, at: pt("M3", "submit") });
+  TL.pshots.push({ t: tRole + 0.2, shot: "M4", dur: 0.7 });
+  TL.side.push({ t0: M.start, t1: M.end - 0.7, x: 900, y: 300, rows: [
+    { t: at("masuk", "Buka"), icon: "1", title: "Buka navyhub.app", text: "Di komputer, tablet, atau ponsel." },
+    { t: tEmail, icon: "2", title: "Masuk", text: "Email dan kata sandi dari Admin kapal." },
+    { t: tRole, icon: "3", title: "Sesuai peran Anda", text: "Menu dan data mengikuti peran dan departemen.", chips: ["OPS", "Mesin", "Elektronika", "Logistik"] },
+  ] });
+  TL.phone.push({ t: M.end - 0.9, on: false, dur: 0.9, x: 200, y: 108, rot: 25 });
+
+  /* 2 · dasbor */
+  const Dd = plan.dasbor;
+  TL.device.push({ t: M.end - 0.8, on: true, dur: 1.2, from: "zoom" });
+  shot(M.end - 0.8, "D1", "cut", 0);
+  cam(M.end - 0.8, null, 0.1);
+  chap(Dd.start, 2, "Dasbor");
+  const hero = B("D1", "hero");
+  if (hero) TL.ship.push({ t0: M.end - 0.8, t1: at("dasbor", "Perintah Khusus") + 0.4, box: hero });
+  const tSt = at("dasbor", "Status Kesiapan"), tOp = at("dasbor", "status operasi"), tPk = at("dasbor", "Perintah Khusus");
+  cam(tSt - 0.3, B("D1", "status"), 1.1, 1.55); spot(tSt - 0.1, B("D1", "status"));
+  call(tSt, tOp - 0.15, "Status Kesiapan Kapal", "Ringkasan kesiapan seluruh departemen.", B("D1", "status"), "left");
+  cam(tOp - 0.3, B("D1", "board"), 1.0, 1.55); spot(tOp - 0.1, B("D1", "board"));
+  call(tOp, tPk - 0.2, "Status operasi", "OPERASI atau BINPANG.", B("D1", "board"), "left");
+  shot(tPk - 0.35, "D3", "blur", 0.8); cam(tPk - 0.35, B("D3", "special_order"), 1.1, 1.6); spot(tPk + 0.3, B("D3", "special_order"));
+  const tNav = at("dasbor", "Info Navigasi");
+  call(tPk + 0.3, tNav - 0.2, "Perintah Khusus Komandan", "Berlaku sampai diubah Komandan.", B("D3", "special_order"), "left");
+  shot(tNav - 0.45, "D2", "wipe", 0.95); sheen(tNav - 0.4); cam(tNav - 0.45, B("D2", "nav"), 1.1, 1.5); spot(tNav + 0.2, B("D2", "nav"));
+  call(tNav + 0.2, at("dasbor", "Kartu Cuaca") - 0.2, "Info Navigasi", "Posisi · haluan · kecepatan · kedalaman", B("D2", "nav"), "right");
+  cur(at("dasbor", "posisi") - 0.4, C("D2", "nav_pos"), 0.7);
+  cur(at("dasbor", "haluan") - 0.4, C("D2", "nav_heading"), 0.6);
+  cur(at("dasbor", "kecepatan") - 0.4, C("D2", "nav_sog"), 0.6);
+  cur(at("dasbor", "kedalaman") - 0.4, C("D2", "nav_depth"), 0.6);
+  const tW = at("dasbor", "Kartu Cuaca"), tV = at("dasbor", "jarak pandang"), t3d = at("dasbor", "Model tiga dimensi");
+  hide(tW - 0.3); cam(tW - 0.35, B("D2", "weather"), 1.1, 1.6); spot(tW - 0.1, B("D2", "weather"));
+  call(tW, tV - 0.1, "Cuaca BMKG", "Sesuai posisi kapal.", B("D2", "weather"), "right");
+  spot(tV - 0.2, B("D2", "weather_vis"));
+  call(tV, t3d - 0.25, "Jarak pandang", "Dari stasiun cuaca terdekat.", B("D2", "weather_vis"), "right");
+  shot(t3d - 0.4, "D1", "blur", 0.8); cam(t3d - 0.4, hero, 1.2, 1.35); spot(t3d - 0.4, null);
+  if (hero) TL.ship.push({ t0: t3d - 0.4, t1: Dd.end + 0.6, box: hero });
+  call(t3d + 0.2, Dd.end - 0.1, "Model 3D kapal", "Bergerak mengikuti data navigasi.", hero, "right");
+
+  /* 3 · logbook */
+  const L = plan.logbook;
+  chap(L.start, 3, "Logbook"); tr(L.start - 0.2, "L1");
+  const tJD = at("logbook", "Pada Jaga Darat"), tUp = at("logbook", "unggah"), tRs = at("logbook", "Ringkasan"), tCk = at("logbook", "mencentang");
+  spot(tJD, B("L1", "phst_head"));
+  call(tJD, tUp - 0.1, "Jaga Darat", "PHST harian: perwira, bintara, caraka, tenue.", B("L1", "phst_head"), "below");
+  cur(tUp - 0.7, C("L1", "upload_btn"), 0.7, true); spot(tUp - 0.1, B("L1", "upload_btn"));
+  call(tUp + 0.1, tRs - 0.1, "Unggah PHST", "Berkas PDF atau Word.", B("L1", "upload_btn"), "below");
+  hide(tRs - 0.3);
+  spot(tRs, B("L1", "summary_a")); spot(tRs + 1.4, B("L1", "summary_b"));
+  call(tRs, tCk - 0.1, "Ringkasan otomatis", "A · Situasi   B · Tugas pokok   D · Khusus", B("L1", "summary_a"), "below");
+  cam(tCk - 0.4, B("L1", "row_0800"), 1.1, 1.45); spot(tCk - 0.1, B("L1", "row_0800"));
+  cur(tCk, C("L1", "row_0800_terlaksana"), 0.8, true);
+  shot(tCk + 0.9, "L2", "fade", 0.3);
+  call(tCk + 0.1, at("logbook", "Jaga Laut") - 0.15, "Ceklis Bagian C", "Tandai Terlaksana saat kegiatan selesai.", B("L1", "row_0800"), "above");
+  const tJL = at("logbook", "Jaga Laut"), tPM = at("logbook", "Perintah Malam");
+  tr(tJL - 0.4, "L3"); cam(tJL, B("L3", "board"), 1.1, 1.45); spot(tJL + 0.4, B("L3", "board"));
+  call(tJL + 0.3, tPM - 0.15, "Jaga Laut", "Pembagian jaga per divisi.", B("L3", "board"), "right");
+  shot(tPM - 0.35, "L4", "blur", 0.8); cam(tPM - 0.35, B("L4", "order"), 1.1, 1.5); spot(tPM + 0.3, B("L4", "order"));
+  call(tPM + 0.3, L.end - 0.1, "Perintah Malam", "Dibaca dan ditandai para perwira.", B("L4", "order"), "right");
+  if (B("L4", "ack")) { cur(at("logbook", "ditandai") - 0.5, C("L4", "ack"), 0.7, true); spot(at("logbook", "ditandai"), B("L4", "ack")); }
+
+  /* 4 · kondisi teknis */
+  const K = plan.teknis;
+  chap(K.start, 4, "Kondisi Teknis"); tr(K.start - 0.2, "K1");
+  const tLk = at("teknis", "laporkan kerusakan"), tPp = at("teknis", "pilih peralatan"), tPr = at("teknis", "prioritas"), tUr = at("teknis", "uraiannya"), tTk = at("teknis", "tekan Laporkan");
+  cam(tLk - 0.2, B("K1", "form") ? [B("K1", "model")[0], B("K1", "form")[1], B("K1", "form")[0] + B("K1", "form")[2] - B("K1", "model")[0], B("K1", "form")[3]] : null, 1.1, 1.4);
+  spot(tLk, B("K1", "form"));
+  call(tLk, tPp - 0.1, "Lapor kerusakan", "Langsung dari model 3D kapal.", B("K1", "model"), "below");
+  cur(tPp - 0.5, C("K1", "form_part"), 0.7, true); spot(tPp, B("K1", "form_part"));
+  shot(tPp + 0.6, "K2", "fade", 0.35);
+  cur(tPr - 0.5, C("K2", "form_prio"), 0.6, true); spot(tPr, B("K2", "form_prio"));
+  cur(tUr - 0.5, C("K2", "form_desc"), 0.6, true); spot(tUr, B("K2", "form_desc"));
+  call(tPp, tTk - 0.1, "Pilih · Prioritas · Uraian", "Isi tiga hal, lalu kirim.", B("K2", "form"), "left", "LANGKAH");
+  cur(tTk - 0.5, C("K2", "form_submit"), 0.6, true); spot(tTk, B("K2", "form_submit"));
+  const tLl = at("teknis", "Laporan langsung"), tLK = at("teknis", "Laporan Kesiapan");
+  shot(tTk + 0.6, "K3", "blur", 0.8); cam(tTk + 0.6, B("K3", "list"), 1.1, 1.5); spot(tLl, B("K3", "new_item")); hide(tTk + 0.7);
+  call(tLl, tLK - 0.15, "Laporan terkirim", "Terlihat oleh Komandan dan departemen terkait.", B("K3", "new_item"), "below");
+  tr(tLK - 0.45, "R1"); cam(tLK, B("R1", "reports"), 1.1, 1.4);
+  spot(tLK + 0.4, B("R1", "item_diajukan")); spot(at("teknis", "untuk diketahui"), B("R1", "item_diketahui"));
+  call(tLK + 0.4, K.end - 0.1, "Laporan Kesiapan", "Diajukan → Diketahui Komandan.", B("R1", "reports"), "right");
+
+  /* 5 · stock */
+  const S = plan.stock;
+  chap(S.start, 5, "Stock"); tr(S.start - 0.2, "S1");
+  const tKl = at("stock", "per kelas"), tPn = at("stock", "Setiap penerimaan"), tSd = at("stock", "saldo tangki");
+  spot(S.voStart, B("S1", "stats"));
+  shot(tKl - 0.3, "S2", "blur", 0.8); cam(tKl - 0.3, B("S2", "groups"), 1.1, 1.5); spot(tKl + 0.3, B("S2", "groups"));
+  call(tKl + 0.3, tPn - 0.15, "Per kelompok", "Bahan bakar, air tawar, makanan, amunisi, medis, suku cadang.", B("S2", "groups"), "below");
+  shot(tPn - 0.35, "S3", "blur", 0.8); cam(tPn - 0.35, B("S3", "dialog"), 1.1, 1.35); spot(tPn + 0.2, B("S3", "field_qty"));
+  call(tPn + 0.2, tSd - 0.15, "Catat masuk/keluar", "Setiap penerimaan dan pemakaian.", B("S3", "dialog"), "right");
+  cur(tPn + 0.9, C("S3", "save_btn"), 0.7, true);
+  if (B("S4", "new_row")) { shot(tPn + 1.9, "S4", "blur", 0.7); cam(tPn + 1.9, B("S4", "history"), 1.0, 1.4); spot(tPn + 2.3, B("S4", "new_row")); hide(tPn + 2.0); }
+  shot(tSd - 0.4, "S1", "blur", 0.8); cam(tSd - 0.4, B("S1", "tanks"), 1.1, 1.45); spot(tSd + 0.2, B("S1", "gauge_bbm")); spot(tSd + 1.6, B("S1", "gauge_water")); hide(tSd - 0.4);
+  call(tSd + 0.2, S.end - 0.1, "Saldo tangki otomatis", "BBM dan air tawar diperbarui dari catatan.", B("S1", "tanks"), "left");
+
+  /* 6 · personnel */
+  const P = plan.personnel;
+  chap(P.start, 6, "Personnel"); tr(P.start - 0.2, "P1");
+  const tTr = at("personnel", "terurut"), tCr = at("personnel", "dicari");
+  spot(tTr - 0.2, B("P1", "list"));
+  call(tTr - 0.2, tCr - 0.1, "Urut pangkat", "Daftar awak kapal tersusun otomatis.", B("P1", "list"), "right");
+  cur(tCr - 0.6, C("P1", "search"), 0.6, true); spot(tCr - 0.2, B("P1", "search"));
+  shot(tCr + 0.5, "P2", "fade", 0.35); spot(tCr + 0.9, B("P2", "first_row")); hide(tCr + 0.9);
+  call(tCr + 0.2, P.end - 0.1, "Cari awak", "Ketik nama, pangkat, atau jabatan.", B("P2", "first_row"), "right");
+
+  /* 7 · archive */
+  const A = plan.archive;
+  chap(A.start, 7, "Archive"); tr(A.start - 0.2, "A1");
+  const tSf = at("archive", "pilih sifat"), tRh = at("archive", "Dokumen Rahasia");
+  spot(A.voStart + 0.3, B("A1", "row_terbatas"));
+  call(A.voStart + 0.3, tSf - 0.6, "Arsip kapal", "Surat, nota dinas, dan laporan.", B("A1", "row_terbatas"), "below");
+  cur(tSf - 1.1, C("A1", "add_btn"), 0.6, true);
+  shot(tSf - 0.4, "A2", "blur", 0.8); cam(tSf - 0.4, B("A2", "dialog"), 1.1, 1.3);
+  cur(tSf + 0.2, C("A2", "field_sifat"), 0.7, true); spot(tSf + 0.4, B("A2", "field_sifat"));
+  call(tSf + 0.4, tRh - 0.15, "Sifat dokumen", "Biasa · Terbatas · Rahasia", B("A2", "field_sifat"), "right");
+  spot(tRh, B("A2", "sifat_hint"));
+  call(tRh, A.end - 1.4, "Rahasia", "Hanya Admin, Komandan, dan pengunggah.", B("A2", "sifat_hint"), "right");
+  shot(A.end - 1.4, "A1", "blur", 0.8); cam(A.end - 1.4, B("A1", "row_rahasia"), 1.0, 1.5); spot(A.end - 1.0, B("A1", "badge_rahasia")); hide(A.end - 1.4);
+
+  /* 8 · pengumuman */
+  const N = plan.pengumuman;
+  chap(N.start, 8, "Pengumuman"); tr(N.start - 0.2, "N1"); cam(N.start + 0.3, B("N1", "dialog"), 1.0, 1.35);
+  const tSk = at("pengumuman", "sekali"), tTm = at("pengumuman", "langsung tampil");
+  spot(N.voStart, B("N1", "field_title"));
+  cur(tSk - 0.2, C("N1", "save_btn"), 0.7, true);
+  shot(tTm - 0.3, "N2", "blur", 0.8); cam(tTm - 0.3, B("N2", "notices"), 1.1, 1.5); spot(tTm + 0.3, B("N2", "new_notice")); hide(tTm - 0.3);
+  call(tTm + 0.3, N.end + 0.3, "Tampil di Dasbor", "Seluruh awak langsung melihatnya.", B("N2", "new_notice"), "right");
+
+  /* penutup */
+  const Z = plan.penutup;
+  TL.device.push({ t: Z.start - 0.2, on: false, dur: 1.0, from: "zoom" });
+  TL.home = { t0: Z.start + 0.1, t1: at("penutup", "Jika ada kendala") - 0.2, x: 560, y: 108 };
+  TL.side.push({ t0: Z.start + 0.4, t1: at("penutup", "Jika ada kendala") - 0.3, x: 1080, y: 360, rows: [
+    { t: Z.voStart, icon: "✓", title: "Pasang di layar utama", text: "Buka seperti aplikasi, tanpa mencari tautan." },
+    { t: at("penutup", "mudah dibuka") , icon: "✓", title: "Akun pribadi", text: "Jangan bagikan kata sandi Anda." },
+  ] });
+  TL.outro = { t0: at("penutup", "Jika ada kendala") - 0.1 };
+  TL.end = Z.end;
+};

@@ -1,0 +1,1 @@
+Halaman pertama adalah Dasbor. Di bagian atas tampil Status Kesiapan Kapal, status operasi, dan Perintah Khusus Komandan. Kartu Cuaca mengambil data bé-em-ka-gé sesuai posisi kapal, lengkap dengan jarak pandang.
