@@ -41,10 +41,15 @@ const dayNumber = (key: string) => Math.round((Date.parse(key + "T00:00:00Z") - 
 
 /* ---------- akun (Administrasi) ---------- */
 const ALL_CLASSES = ["I", "III", "IV", "V", "VIII", "IX"];
+/** Komandan KRI ALAMANG-644 — data asli dari pemilik (30 Nov 2026). NRP, TMT dan riwayat pendidikan tidak diberikan,
+    jadi dibiarkan kosong ("—"), tidak diisi data karangan. */
+export const KOMANDAN_NAME = "Rudi Sulistiyanto, S.T., M.M.D.S.";
+export const KOMANDAN_RANK = "Letkol Laut (P)";
 type Account = { n: number; full_name: string; rank_title: string; role: "admin" | "commander" | "officer" | "operator" | "viewer"; department_code: string | null; is_department_head: boolean; stock_classes: string[] };
 const ACCOUNTS: Account[] = [
   { n: 0xa1, full_name: "KABUZEN", rank_title: "", role: "admin", department_code: null, is_department_head: false, stock_classes: ALL_CLASSES },
-  { n: 0xa2, full_name: "Arif Wicaksono", rank_title: "Mayor Laut (P)", role: "commander", department_code: null, is_department_head: false, stock_classes: ALL_CLASSES },
+  /* Komandan KRI: data asli (keputusan pemilik, 30 Nov 2026); seluruh awak lain fiktif. */
+  { n: 0xa2, full_name: KOMANDAN_NAME, rank_title: KOMANDAN_RANK, role: "commander", department_code: null, is_department_head: false, stock_classes: ALL_CLASSES },
   { n: 0xa3, full_name: "Dimas Saputra", rank_title: "Lettu Laut (P)", role: "officer", department_code: "OPS", is_department_head: true, stock_classes: ["I", "III", "IV", "V"] },
   { n: 0xa4, full_name: "Rizky Hidayat", rank_title: "Letda Laut (T)", role: "officer", department_code: "SIN", is_department_head: true, stock_classes: ["I", "III", "IX"] },
   { n: 0xa5, full_name: "Yoga Prasetyo", rank_title: "Letda Laut (E)", role: "officer", department_code: "EKA", is_department_head: true, stock_classes: ["I", "IV", "IX"] },
@@ -52,14 +57,14 @@ const ACCOUNTS: Account[] = [
   { n: 0xa7, full_name: "Fajar Nugroho", rank_title: "Kopda Ekl", role: "operator", department_code: "EKA", is_department_head: false, stock_classes: ["I", "IX"] },
 ];
 const ACC = {
-  kabuzen: uid(0, 0xa1), arif: uid(0, 0xa2), dimas: uid(0, 0xa3), rizky: uid(0, 0xa4), yoga: uid(0, 0xa5), bagus: uid(0, 0xa6), fajar: uid(0, 0xa7),
+  kabuzen: uid(0, 0xa1), komandan: uid(0, 0xa2), dimas: uid(0, 0xa3), rizky: uid(0, 0xa4), yoga: uid(0, 0xa5), bagus: uid(0, 0xa6), fajar: uid(0, 0xa7),
 };
 /** "Pangkat Nama" seperti snapshot trigger Randu (btrim(rank || ' ' || name)). */
 const rankName = (rank: string | null | undefined, name: string) => `${rank || ""} ${name}`.trim();
 
-/* ---------- personel (39 awak fiktif) ---------- */
+/* ---------- personel (39 awak: Komandan = data asli, 38 lainnya fiktif) ---------- */
 const ROLES: [string, string, string][] = [
-  ["Mayor Laut (P)", "Komandan", "OPS"], ["Kapten Laut (P)", "Perwira Pelaksana", "OPS"], ["Lettu Laut (P)", "Kadep Operasi", "OPS"], ["Letda Laut (T)", "Kadep Mesin", "SIN"],
+  [KOMANDAN_RANK, "Komandan", "OPS"], ["Kapten Laut (P)", "Perwira Pelaksana", "OPS"], ["Lettu Laut (P)", "Kadep Operasi", "OPS"], ["Letda Laut (T)", "Kadep Mesin", "SIN"],
   ["Letda Laut (E)", "Kadep Elektronika", "EKA"], ["Letda Laut (S)", "Kadep Logistik", "LOG"], ["Peltu Mes", "Bintara Mesin", "SIN"], ["Pelda Nav", "Bintara Navigasi", "OPS"],
   ["Serma Ekl", "Bintara Elektronika", "EKA"], ["Serka Ttu", "Bintara Logistik", "LOG"], ["Serka Mes", "Juru Mesin", "SIN"], ["Sertu Ekl", "Juru Radar", "EKA"],
   ["Sertu Bah", "Juru Mudi", "OPS"], ["Serda Mes", "Juru Mesin", "SIN"], ["Serda Kom", "Juru Komunikasi", "EKA"], ["Serda Ang", "Juru Tembak", "OPS"],
@@ -70,9 +75,9 @@ const ROLES: [string, string, string][] = [
   ["Klk Mes", "Juru Motor", "SIN"], ["Kld Ekl", "Juru Radar", "EKA"], ["Kls Ttu", "Juru Logistik", "LOG"], ["Kld Bah", "Juru Bahari", "OPS"],
   ["Klk Ang", "Juru Senjata", "OPS"], ["Kls Mes", "Juru Mesin", "SIN"], ["Kld Kom", "Juru Komunikasi", "EKA"]];
 /* Nama awak yang juga punya akun demo dibuat sama agar pencatat dan jaga konsisten. */
-const FIXED_NAMES: Record<number, string> = { 0: "Arif Wicaksono", 1: "Hendra Kurniawan", 2: "Dimas Saputra", 3: "Rizky Hidayat", 4: "Yoga Prasetyo", 5: "Taufik Ramadhan", 9: "Bagus Santoso", 18: "Fajar Nugroho" };
+const FIXED_NAMES: Record<number, string> = { 0: KOMANDAN_NAME, 1: "Hendra Kurniawan", 2: "Dimas Saputra", 3: "Rizky Hidayat", 4: "Yoga Prasetyo", 5: "Taufik Ramadhan", 9: "Bagus Santoso", 18: "Fajar Nugroho" };
 const FIRST = ["Andi", "Budi", "Cahyo", "Dedi", "Eko", "Fikri", "Galih", "Irfan", "Joko", "Kurnia", "Lukman", "Made", "Nanda", "Oki", "Putu", "Rahmat", "Sigit", "Wahyu", "Yusuf",
-  "Zainal", "Agus", "Bayu", "Dwi", "Ferry", "Gilang", "Hari", "Ilham", "Krisna", "Rudi", "Slamet", "Teguh"];
+  "Zainal", "Agus", "Bayu", "Dwi", "Ferry", "Gilang", "Hari", "Ilham", "Krisna", "Rizal", "Slamet", "Teguh"];
 const LAST = ["Pratama", "Wibowo", "Setiawan", "Siregar", "Lubis", "Nugraha", "Hakim", "Permana", "Gunawan", "Susanto", "Purnomo", "Firmansyah", "Simanjuntak", "Tanjung", "Harahap", "Maulana", "Sitompul"];
 const personName = (i: number) => FIXED_NAMES[i] ?? `${FIRST[i % FIRST.length]} ${LAST[(i * 7 + 3) % LAST.length]}`;
 const nrpOf = (i: number) => `DEMO-${10400 + i * 13}`;
@@ -232,11 +237,11 @@ const NOT_DONE: Record<number, Array<[number, string, string]>> = {
 };
 /** Randu Komandan untuk hari −6…−2 (hari −1 sengaja belum, agar notifikasi tampil). */
 const REVIEWS: Array<{ d: number; by: string; note: string | null }> = [
-  { d: -6, by: ACC.arif, note: null },
-  { d: -5, by: ACC.arif, note: "Apel divisi jaga tetap dilaksanakan terpisah dari apel malam. (demo)" },
+  { d: -6, by: ACC.komandan, note: null },
+  { d: -5, by: ACC.komandan, note: "Apel divisi jaga tetap dilaksanakan terpisah dari apel malam. (demo)" },
   { d: -4, by: ACC.kabuzen, note: null },
-  { d: -3, by: ACC.arif, note: "Pemeriksaan alat teknis wajib dijadwal ulang bila cuaca buruk, catat jam pelaksanaannya. (demo)" },
-  { d: -2, by: ACC.arif, note: null },
+  { d: -3, by: ACC.komandan, note: "Pemeriksaan alat teknis wajib dijadwal ulang bila cuaca buruk, catat jam pelaksanaannya. (demo)" },
+  { d: -2, by: ACC.komandan, note: null },
 ];
 
 /** Templat yang juga ditulis ke tabel private.demo_* oleh gen-seed.ts untuk demo_ensure_today(). */
@@ -293,6 +298,8 @@ export function buildDemoDataset(nowMs: number): Record<string, DemoRow[]> {
     birth_place: null, birth_date: null, rank_title: rank, nrp: nrpOf(i), tmt_entry: String(2005 + (i * 3) % 17), tmt_last_promotion: String(2021 + i % 5),
     position: pos, education_general: i < 6 ? "S1 (demo)" : "SMA/SMK (demo)", education_military: eduMilitary(rank), education_professional: null,
     remarks: null, source_label: "Daftar Nominatif (demo)", created_at: at(-120, "08:00", i), updated_at: at(-3, "10:00", i), department_code: dep,
+    /* Komandan (indeks 0) = data asli: hanya pangkat, nama dan jabatan yang diberikan pemilik; sisanya kosong ("—"). */
+    ...(i === 0 ? { nrp: null, tmt_entry: null, tmt_last_promotion: null, education_general: null, education_military: null, source_label: "Data Komandan (asli)" } : {}),
   }));
 
   /* stok: saldo awal → mutasi kronologis → saldo akhir (sama seperti trigger apply_stock_movement_balance) */
@@ -394,7 +401,7 @@ export function buildDemoDataset(nowMs: number): Record<string, DemoRow[]> {
           checklists: [],
         },
         additional_notes: approved ? "" : "Mohon pemeriksaan Komandan (demo)", created_by: r.officer_profile_id, status: approved ? "approved" : "submitted",
-        approval_text: approved ? "APPROVED" : null, approved_by: approved ? ACC.arif : null, approved_at: approved ? at(d + 1, "09:00") : null,
+        approval_text: approved ? "APPROVED" : null, approved_by: approved ? ACC.komandan : null, approved_at: approved ? at(d + 1, "09:00") : null,
         created_at: at(d + 1, "08:00"), updated_at: at(d + 1, approved ? "09:00" : "08:00"), department_code: null,
       });
     }

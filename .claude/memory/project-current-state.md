@@ -15,6 +15,9 @@ type: project
   RLS incl. storage; new private bucket arsip-kapal (navyhub-files untouched); web demo uploads shared but limited
   (4 MB, PDF/Word/Excel/JPG/PNG, auto-delete after 24 h, seed docs undeletable). Migration file
   supabase/migrations/20261130090000_archive_documents.sql is NOT applied until the owner says produksi.
+- Demo DB (rjuldxmnfljslehxzsom): live rows already show the real Komandan (migration alnav_demo_komandan_asli, 30 Nov 2026),
+  but the stored seed functions private.demo_seed_1..6 still hold the old seed until seed.sql parts 2–6 are re-applied
+  (do it together with supabase/demo/archive.sql after 2.1.4 is ready), otherwise demo_reset() would bring back the old name.
 - Known open items: Supabase "leaked password protection" disabled (owner action in Dashboard); repo migration
   file versions differ from remote versions (history out of sync, documented in the implementation log).
 

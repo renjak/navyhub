@@ -15,6 +15,9 @@ type: project
 - Web demo (browser tab, no login, account KABUZEN, fictional crew) vs native app + installed PWA (login kept).
   Demo GPS uses the real latest position from the owner's iPad (admin device). Demo data is shared between visitors
   via a SEPARATE Supabase project (same account): rjuldxmnfljslehxzsom "ALNAV DMS".
+- Web demo crew is fictional EXCEPT the Komandan KRI, who uses real data (owner, 30 Nov 2026):
+  Letkol Laut (P) Rudi Sulistiyanto, S.T., M.M.D.S. (dataset KOMANDAN_NAME/KOMANDAN_RANK). NRP, TMT and education were
+  not given → left empty ("—"), never invented. Fictional crew member renamed "Rizal Simanjuntak" to avoid a second "Rudi".
 - Base44 cancelled; keep GitHub + Next.js + Supabase + Vercel.
 
 **Why:** owner answers to the Nov 2026 master prompt and follow-ups.
