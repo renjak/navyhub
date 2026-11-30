@@ -1,0 +1,187 @@
+/* ALNAV DMS — Pusat Arsip (modul NAVYDOCS): tab Dokumen / Laporan Jaga Harian, daftar dokumen (baris tabel di
+   layar lebar, kartu di wadah sempit), dialog Tambah dokumen dan Hapus dokumen. Mengikuti tema dark-glass (dg-*);
+   target sentuh ≥44px di layar sentuh; tanpa luapan horizontal pada 390/820/1180/1440 px. */
+
+.dg-arc{display:flex;flex-direction:column;gap:16px;min-width:0}
+.dg-arc-panel{min-width:0}
+.dg-arc-tabs{position:static}
+.dg-arc-tabs button{flex:1 1 0;min-width:0}
+.dg-arc-tabs button b,.dg-arc-tabs button small{max-width:100%;white-space:normal;overflow-wrap:anywhere;line-height:1.3}
+.dg-arc-docs{gap:14px}
+.dg-arc-docs .dg-card-title:focus{outline:none}
+.dg-arc-docs .dg-card-title:focus-visible{outline:2px solid var(--dg-info);outline-offset:3px;border-radius:6px}
+.dg-arc-docs .dg-head-actions .dg-btn{min-height:44px}
+.dg-arc-tools select{flex:0 1 auto;min-width:0;max-width:100%}
+.dg-arc-tools input[type=search]::-webkit-search-cancel-button{filter:invert(.8)}
+.dg-arc-count{margin-left:auto;font-size:13px;color:var(--dg-dim);white-space:nowrap;font-variant-numeric:tabular-nums}
+.dg-arc-info{color:var(--dg-muted)}
+.dg-arc-warn{background:rgba(245,181,68,.10);box-shadow:inset 0 0 0 1px rgba(245,181,68,.35)}
+
+/* ---------- Ikon jenis file ---------- */
+.dg-arc-icon{flex:none;position:relative;width:40px;height:44px;display:grid;place-items:center;border-radius:10px;background:rgba(127,178,229,.12);color:var(--dg-info)}
+.dg-arc-icon svg{width:26px;height:26px}
+.dg-arc-icon em{position:absolute;left:50%;bottom:5px;transform:translateX(-50%);max-width:36px;overflow:hidden;padding:0 3px;border-radius:4px;color:#0A1424;background:var(--dg-arc-tag,#C9D4E0);font-style:normal;font-size:8.5px;font-weight:800;letter-spacing:.02em;line-height:13px;white-space:nowrap}
+.dg-arc-icon.is-pdf{color:#FF8A8E;background:rgba(255,90,95,.12)}
+.dg-arc-icon.is-word{color:#8FBDF2;background:rgba(127,178,229,.14)}
+.dg-arc-icon.is-excel{color:#6EE7B7;background:rgba(52,211,153,.12)}
+.dg-arc-icon.is-image{color:#D6B4FF;background:rgba(190,150,255,.12)}
+.dg-arc-icon.is-other{color:var(--dg-ink-2);background:rgba(255,255,255,.07)}
+.dg-arc-icon.is-pdf em{--dg-arc-tag:#FF8A8E}.dg-arc-icon.is-word em{--dg-arc-tag:#8FBDF2}.dg-arc-icon.is-excel em{--dg-arc-tag:#6EE7B7}
+.dg-arc-icon.is-image em{--dg-arc-tag:#D6B4FF}.dg-arc-icon.is-other em{--dg-arc-tag:#C9D4E0}
+
+/* ---------- Chip kategori / sifat ---------- */
+.dg-arc-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.dg-arc-chip{display:inline-flex;align-items:center;min-height:22px;padding:1px 9px;border-radius:999px;border:1px solid var(--dg-line-2);background:rgba(255,255,255,.05);color:var(--dg-ink-2);font-size:12px;font-weight:600;line-height:1.3}
+.dg-arc-chip.is-biasa{color:var(--dg-muted);border-color:var(--dg-line)}
+.dg-arc-chip.is-terbatas{color:#F5C46B;background:rgba(245,181,68,.12);border-color:rgba(245,181,68,.4)}
+.dg-arc-chip.is-rahasia{color:#FFB3B5;background:rgba(255,90,95,.14);border-color:rgba(255,90,95,.45)}
+.dg-arc-chip.is-seed{color:#A9CCF0;background:rgba(127,178,229,.12);border-color:rgba(127,178,229,.4)}
+
+/* ---------- Daftar dokumen: baris tabel di wadah lebar ---------- */
+.dg-arc-list{container-type:inline-size;min-width:0}
+/* min-width:0 / max-width:none / white-space:normal menimpa aturan global table{min-width:680px} dan td{max-width:300px;white-space:pre-wrap} */
+.dg-content .dg-arc-table,.dg-arc-table{width:100%;min-width:0;border-collapse:separate;border-spacing:0 6px;margin:-6px 0;font-size:13px;color:var(--dg-ink);table-layout:auto}
+.dg-content .dg-arc-table th,.dg-arc-table th{padding:4px 10px;background:transparent;color:var(--dg-dim);font-size:11.5px;font-weight:600;letter-spacing:.02em;text-align:left;white-space:nowrap}
+.dg-content .dg-arc-table td,.dg-arc-table td{padding:10px;vertical-align:top;background:var(--dg-well);border:0;color:var(--dg-ink);min-width:0;max-width:none;white-space:normal}
+.dg-content .dg-arc-table tbody tr:hover td{background:rgba(255,255,255,.06)}
+.dg-arc-table td:first-child{border-radius:12px 0 0 12px}
+.dg-arc-table td:last-child{border-radius:0 12px 12px 0}
+.dg-arc-table tr.is-terbatas td:first-child{box-shadow:inset 3px 0 0 rgba(245,181,68,.75)}
+.dg-arc-table tr.is-rahasia td:first-child{box-shadow:inset 3px 0 0 rgba(255,90,95,.8)}
+.dg-arc-doc{width:36%;min-width:220px}
+.dg-arc-doc>.dg-arc-icon{float:left;margin-right:12px}
+.dg-arc-docmain{overflow:hidden;min-width:0}
+.dg-arc-title{display:block;font-size:14px;font-weight:600;line-height:1.35;color:var(--dg-ink);overflow-wrap:anywhere}
+.dg-arc-fname{display:block;margin-top:2px;font-size:12px;color:var(--dg-dim);overflow-wrap:anywhere}
+.dg-arc-desc{margin:6px 0 0;font-size:12.5px;line-height:1.45;color:var(--dg-muted);overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.dg-arc-meta{overflow-wrap:anywhere;line-height:1.4}
+.dg-arc-meta.is-num{white-space:nowrap;font-variant-numeric:tabular-nums}
+.dg-arc-by span{display:block}
+.dg-arc-by small{display:block;margin-top:2px;font-size:12px;color:var(--dg-dim)}
+.dg-content .dg-arc-table td.dg-arc-actions,.dg-arc-table td.dg-arc-actions{white-space:nowrap;text-align:right;vertical-align:middle}
+.dg-arc-actions .dg-btn{min-height:36px;padding:0 12px;margin:2px 0 2px 4px;font-size:12.5px}
+.dg-arc-danger-ghost{color:#FFB3B5;border-color:rgba(255,90,95,.4)}
+.dg-arc-danger-ghost:hover{background:rgba(255,90,95,.12)}
+@media (pointer:coarse){.dg-arc-actions .dg-btn{min-height:44px;padding:0 14px}}
+
+/* ---------- Kartu di wadah sempit (ponsel, iPad potret, iPad lanskap dengan sidebar) ---------- */
+@container (max-width:899px){
+  .dg-content .dg-arc-table,.dg-arc-table{display:block;margin:0;border-spacing:0}
+  .dg-arc-table thead{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+  .dg-arc-table tbody{display:flex;flex-direction:column;gap:8px}
+  .dg-arc-table tr{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px 12px;padding:12px;border-radius:12px;background:var(--dg-well)}
+  .dg-content .dg-arc-table tbody tr:hover td{background:transparent}
+  .dg-arc-table tr.is-terbatas{box-shadow:inset 3px 0 0 rgba(245,181,68,.75)}
+  .dg-arc-table tr.is-rahasia{box-shadow:inset 3px 0 0 rgba(255,90,95,.8)}
+  /* sama spesifiknya dengan aturan garis sifat di baris tabel, jadi garisnya hanya satu (pada kartu) */
+  .dg-arc-table tr td:first-child,.dg-arc-table tr.is-terbatas td:first-child,.dg-arc-table tr.is-rahasia td:first-child{box-shadow:none}
+  .dg-content .dg-arc-table td,.dg-arc-table td{display:block;padding:0;background:transparent;border-radius:0}
+  .dg-content .dg-arc-table td.dg-arc-doc,.dg-arc-table td.dg-arc-doc{grid-column:1/-1;width:auto;min-width:0;display:flex;gap:12px}
+  .dg-arc-doc>.dg-arc-icon{float:none;margin:0}
+  .dg-arc-docmain{flex:1 1 auto}
+  .dg-arc-meta::before{content:attr(data-label);display:block;margin-bottom:1px;font-size:11.5px;color:var(--dg-dim)}
+  .dg-arc-meta.is-num{white-space:normal}
+  .dg-arc-by{grid-column:1/-1}
+  .dg-content .dg-arc-table td.dg-arc-actions,.dg-arc-table td.dg-arc-actions{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:8px;text-align:left;white-space:normal}
+  .dg-arc-actions .dg-btn{flex:1 1 96px;max-width:220px;min-width:0;min-height:44px;margin:0}
+}
+@container (max-width:520px){
+  .dg-arc-table tr{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+
+/* ---------- Dialog ---------- */
+.dg-modal-card.dg-editor.dg-arc-dialog{width:min(560px,100%);gap:16px}
+.dg-modal-card.dg-editor.dg-arc-dialog.is-wide{width:min(720px,100%)}
+.dg-arc-dhead{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+.dg-arc-dhead small{display:block;font-size:12px;color:var(--dg-dim)}
+.dg-arc-dhead h3{margin:2px 0 0;overflow-wrap:anywhere}
+.dg-arc-dhead p{margin:4px 0 0;font-size:13.5px;line-height:1.45;color:var(--dg-muted)}
+.dg-arc-x{flex:none;width:44px;height:44px;border-radius:12px;border:1px solid var(--dg-line);background:rgba(255,255,255,.05);color:var(--dg-ink);font-size:24px;line-height:1;cursor:pointer}
+.dg-arc-x:hover{background:rgba(255,255,255,.1)}
+.dg-arc-x:focus-visible,.dg-arc-seg button:focus-visible,.dg-arc-pick:focus-visible{outline:2px solid var(--dg-info);outline-offset:2px}
+.dg-arc-x.is-sm{align-self:center}
+.dg-arc-dactions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:10px;position:sticky;bottom:-18px;margin:2px -18px 0;padding:12px 18px 2px;background:linear-gradient(180deg,rgba(9,18,31,0),#09121F 40%)}
+.dg-arc-dactions .dg-btn{min-height:44px;padding:0 18px;font-size:14px}
+.dg-arc-danger{border:0;background:var(--dg-bad);color:#fff;box-shadow:0 8px 22px rgba(255,90,95,.3)}
+.dg-arc-danger:hover{background:#ff6d71}
+.dg-arc-err{margin:0;font-size:13.5px;line-height:1.45}
+/* galat dialog berada di bilah aksi yang menempel, jadi selalu terlihat di atas tombol (latar padat agar terbaca) */
+.dg-arc-dactions .dg-arc-err{flex:1 0 100%;padding:8px 12px;border-radius:10px;background:#09121F;box-shadow:inset 0 0 0 1px rgba(255,90,95,.4);text-align:left}
+/* kolom yang difokuskan dengan Tab tidak tertutup bilah aksi yang menempel */
+.dg-modal-card.dg-editor.dg-arc-dialog{scroll-padding-block:16px 112px}
+.dg-editor .dg-arc-grid .dg-arc-ferr{font-size:12.5px;font-weight:600;line-height:1.4;color:#FFB3B5}
+.dg-editor.dg-arc-dialog .dg-arc-grid select[aria-invalid=true]{border-color:rgba(255,90,95,.8);box-shadow:0 0 0 1px rgba(255,90,95,.45)}
+
+.dg-arc-drop{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:16px;border:1.5px dashed var(--dg-line-2);border-radius:14px;background:rgba(255,255,255,.025)}
+.dg-arc-drop.is-drag{border-color:var(--dg-info);background:rgba(127,178,229,.1)}
+.dg-arc-pick{min-height:48px;padding:0 18px;font-size:15px}
+.dg-arc-drop-hint{font-size:13.5px;color:var(--dg-muted)}
+.dg-editor .dg-arc-drop small{flex:1 0 100%;font-size:12.5px;line-height:1.45;color:var(--dg-dim)}
+
+.dg-arc-uplist{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.dg-arc-up{display:flex;align-items:flex-start;gap:12px;padding:10px 12px;border-radius:12px;background:var(--dg-well);min-width:0}
+.dg-arc-up.is-tersimpan{box-shadow:inset 3px 0 0 rgba(52,211,153,.75)}
+.dg-arc-up.is-gagal,.dg-arc-up.is-ditolak{box-shadow:inset 3px 0 0 rgba(255,90,95,.8)}
+.dg-arc-up-main{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:4px}
+.dg-editor .dg-arc-up-main input{min-height:44px;font-size:16px}
+.dg-editor .dg-arc-up-file{font-size:12px;color:var(--dg-dim);overflow-wrap:anywhere}
+.dg-editor .dg-arc-up-status{font-size:12.5px;font-weight:600;color:var(--dg-muted)}
+.dg-editor .dg-arc-up-status.is-mengunggah{color:var(--dg-info)}
+.dg-editor .dg-arc-up-status.is-tersimpan{color:#6EE7B7}
+.dg-editor .dg-arc-up-status.is-gagal,.dg-editor .dg-arc-up-status.is-ditolak{color:#FFB3B5;font-weight:500}
+
+.dg-arc-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}
+.dg-arc-grid .is-wide{grid-column:1/-1}
+.dg-editor .dg-arc-grid label,.dg-arc-field{display:flex;flex-direction:column;gap:6px;min-width:0}
+.dg-editor.dg-arc-dialog .dg-arc-grid input,.dg-editor.dg-arc-dialog .dg-arc-grid select,.dg-editor.dg-arc-dialog .dg-arc-grid textarea{min-height:48px;font-size:16px}
+.dg-editor.dg-arc-dialog .dg-arc-grid textarea{min-height:84px;resize:vertical}
+.dg-arc-label{display:flex;align-items:baseline;gap:8px;font-size:13.5px;font-weight:600;color:var(--dg-ink-2)}
+.dg-arc-label em{font-style:normal;font-size:11.5px;font-weight:600;color:#FFB3B5}
+.dg-arc-label em.is-opt{color:var(--dg-dim);font-weight:500}
+.dg-editor .dg-arc-field small{font-size:12.5px;color:var(--dg-dim)}
+.dg-arc-seg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.dg-arc-seg button{min-height:48px;padding:6px 10px;border-radius:12px;border:1px solid var(--dg-line);background:rgba(255,255,255,.04);color:var(--dg-ink-2);font:inherit;font-size:15px;font-weight:600;cursor:pointer}
+.dg-arc-seg button:hover{background:rgba(255,255,255,.08)}
+.dg-arc-seg button[aria-pressed=true]{background:rgba(127,178,229,.16);border-color:rgba(127,178,229,.55);color:#fff}
+.dg-arc-seg button.is-terbatas[aria-pressed=true]{background:rgba(245,181,68,.16);border-color:rgba(245,181,68,.6)}
+.dg-arc-seg button.is-rahasia[aria-pressed=true]{background:rgba(255,90,95,.18);border-color:rgba(255,90,95,.6)}
+.dg-arc-seg button:disabled{opacity:.55;cursor:not-allowed}
+
+.dg-arc-confirm{display:flex;flex-direction:column;gap:10px}
+.dg-arc-confirm p{margin:0;font-size:14px;line-height:1.5;color:var(--dg-ink-2);overflow-wrap:anywhere}
+.dg-arc-confirm b{color:var(--dg-ink)}
+.dg-arc-note{padding:10px 12px;border-radius:12px;background:rgba(127,178,229,.08);box-shadow:inset 0 0 0 1px rgba(127,178,229,.25)}
+.dg-arc-confirm .dg-arc-note.is-warn{background:rgba(245,181,68,.08);box-shadow:inset 0 0 0 1px rgba(245,181,68,.4);color:var(--dg-ink)}
+
+/* ---------- Bilah alat (Dokumen dan Laporan Jaga Harian di dalam Pusat Arsip) ---------- */
+/* kotak pencarian: input di dalamnya tanpa gaya kolom global (garis dan latar ganda), cincin fokus di pembungkus */
+.dg-arc .dg-archive-tools label.dg-search input:not([type=checkbox]):not([type=radio]){flex:1 1 auto;min-width:0;min-height:40px;padding:0;border:0;border-radius:0;background:transparent;box-shadow:none;outline:none}
+/* fokus keyboard yang terlihat (≥3:1); tema dasar hanya memberi bayangan tipis ±1,3:1 */
+.dg-arc .dg-archive-tools select:focus-visible,.dg-arc .dg-archive-tools .dg-field-inline input:focus-visible,
+.dg-modal-card.dg-arc-dialog :is(input,select,textarea):focus-visible{outline:2px solid var(--dg-info);outline-offset:2px}
+.dg-arc .dg-archive-tools .dg-search:focus-within{outline:2px solid var(--dg-info);outline-offset:2px}
+/* layar sentuh: target ≥44px untuk filter, kotak cari dan tab */
+@media (pointer:coarse){
+  .dg-arc .dg-archive-tools .dg-search,.dg-arc .dg-archive-tools select,.dg-arc .dg-archive-tools .dg-field-inline input,
+  .dg-arc .dg-archive-tools .dg-seg button,.dg-arc .dg-arc-tabs button{min-height:44px}
+  .dg-arc .dg-archive .dg-head-actions .dg-btn,.dg-arc .dg-file-actions .dg-btn{min-height:44px;padding:0 14px}
+}
+
+/* ---------- Tab Laporan Jaga Harian (DailyWatchArchive di dalam Pusat Arsip) ---------- */
+/* tanggal dan nama Pa Jaga tidak dipotong: baris keterangan boleh membungkus */
+.dg-arc .dg-file-name small{white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere;line-height:1.4}
+
+@media (max-width:640px){
+  /* nama file dan keterangannya memakai seluruh baris di samping ikon; status pindah ke baris berikutnya */
+  .dg-arc .dg-file-open .dg-file-name{flex:1 1 calc(100% - 50px)}
+  .dg-arc .dg-file-name b{white-space:nowrap}
+  .dg-arc .dg-file-open .dg-pill{margin-left:50px}
+  .dg-arc-count{margin-left:0;flex:1 0 100%}
+  .dg-arc-tools select{flex:1 1 140px}
+  .dg-arc-docs .dg-head-actions{width:100%}
+  .dg-arc-docs .dg-head-actions .dg-btn{flex:1 1 auto}
+  .dg-arc-dactions .dg-btn{flex:1 1 140px}
+}
+@media (prefers-reduced-motion:reduce){
+  .dg-arc-drop,.dg-arc-seg button,.dg-arc-x{transition:none}
+}

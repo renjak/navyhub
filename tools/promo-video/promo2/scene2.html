@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<style>
+/* ALNAV DMS promo v3 — SaaS-explainer concept: grainy gradient that blooms navy → red → light,
+   big centred kinetic headlines, UI rising under the headline, every change overlapped (no cuts).
+   Deterministic: the renderer calls window.__draw(ms). */
+*{box-sizing:border-box}
+html,body{margin:0;width:1920px;height:1080px;overflow:hidden;background:#050B14;font-family:'Inter',sans-serif}
+canvas{position:absolute;left:0;top:0}
+#grain{opacity:.13;mix-blend-mode:overlay}
+#root{position:absolute;inset:0}
+.stage{position:absolute;inset:0;perspective:2400px;perspective-origin:50% 40%}
+.hl{position:absolute;left:0;width:1920px;text-align:center;font-family:'Inter Display','Inter';font-weight:700;letter-spacing:-.04em;white-space:nowrap;transform-origin:50% 50%}
+.hl span{display:inline-block;margin:0 .12em}
+.card{position:absolute;border-radius:28px;overflow:hidden;box-shadow:0 50px 110px rgba(10,20,40,.35),0 0 0 1px rgba(255,255,255,.12);background:#0b1626;transform-style:preserve-3d}
+.card img{display:block;width:100%;height:100%;object-fit:cover;object-position:top left}
+.card:after{content:"";position:absolute;inset:0;background:linear-gradient(115deg,rgba(255,255,255,.12),transparent 30%);pointer-events:none}
+.panel{position:absolute;border-radius:16px;background:rgba(14,26,44,.82);border:1px solid rgba(170,195,225,.18);box-shadow:0 30px 60px rgba(0,0,0,.45)}
+.panel i{position:absolute;display:block;border-radius:6px;background:rgba(170,195,225,.22)}
+.pill{position:absolute;display:flex;align-items:center;gap:12px;padding:15px 24px;border-radius:999px;background:rgba(8,14,24,.94);font:600 25px 'Inter';color:#fff;box-shadow:0 22px 50px rgba(10,20,40,.35);white-space:nowrap;transform-origin:0 50%}
+.pill b{width:12px;height:12px;border-radius:50%;background:#E6121C;box-shadow:0 0 0 6px rgba(230,18,28,.22)}
+.pill.ok b{background:#3ddc97;box-shadow:0 0 0 6px rgba(61,220,151,.22)}
+.cursor{position:absolute;width:38px;height:38px}
+.phone{position:absolute;width:430px;height:900px;border-radius:64px;background:#0d1522;padding:16px;box-shadow:0 70px 140px rgba(10,20,40,.4),inset 0 0 0 2px rgba(190,210,235,.25)}
+.phone .scr{width:100%;height:100%;border-radius:50px;overflow:hidden;background:#050b14}
+.phone .scr img{height:100%;width:auto;display:block;position:relative;left:50%;transform:translateX(-50%)}
+.role{display:inline-block;width:250px;margin:0 10px;padding:30px 10px;border-radius:24px;background:rgba(11,22,38,.92);text-align:center;color:#fff;box-shadow:0 30px 60px rgba(10,20,40,.25)}
+.role b{display:block;font:700 34px 'Inter Display'} .role small{font:500 21px 'Inter';color:#a9b8ca}
+.chip{display:inline-flex;align-items:center;justify-content:center;min-width:120px;padding:20px 0;margin:0 9px;border-radius:20px;font:700 38px 'Inter Display';background:#0b1626;color:#c9f5e1;box-shadow:inset 0 0 0 2px rgba(61,220,151,.55)}
+.chip.off{color:#6c7d92;box-shadow:inset 0 0 0 2px rgba(255,255,255,.12)}
+.m3{position:absolute;perspective:1400px}
+.m3 .spin{position:absolute;inset:0;transform-style:preserve-3d}
+.m3 .ly{position:absolute;inset:0}
+.m3 svg{display:block;width:100%;height:100%}
+.m3 .sh{position:absolute;inset:0;mix-blend-mode:screen;background:linear-gradient(105deg,transparent 35%,rgba(255,255,255,.5) 50%,transparent 65%) no-repeat;background-size:250% 100%;
+ -webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='40 120 370 252'%3E%3Cpolygon points='49,363 274,129 372,130 146,363'/%3E%3Cpolygon points='191,357 398,130 348,357'/%3E%3C/svg%3E") center/100% 100% no-repeat}
+.name{position:absolute;left:0;width:1920px;text-align:center;color:#fff}
+.name b{display:block;font:800 150px/1 'Inter Display';letter-spacing:-.02em}
+.name small{display:block;margin-top:22px;font:600 25px 'Inter';letter-spacing:.38em;opacity:.9}
+.lbl{position:absolute;left:0;width:1920px;text-align:center;font:600 22px 'DejaVu Sans Mono',monospace;letter-spacing:.45em;color:#d4deea}
+.sim{position:absolute;right:36px;bottom:30px;font:500 18px 'Inter';padding:7px 14px;border-radius:10px}
+</style></head>
+<body>
+<canvas id="bg" width="480" height="270" style="width:1920px;height:1080px"></canvas>
+<canvas id="grain" width="980" height="560" style="width:1960px;height:1120px;left:-20px;top:-20px"></canvas>
+<div id="root"></div>
+<script>
+const R = document.getElementById('root');
+const $ = (h, p = R) => { const d = document.createElement('div'); d.innerHTML = h.trim(); const e = d.firstChild; p.appendChild(e); return e; };
+const C = v => Math.max(0, Math.min(1, v));
+const eo = t => 1 - Math.pow(1 - C(t), 3), eio = t => { t = C(t); return t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2; };
+const sm = t => { t = C(t); return t * t * t * (t * (t * 6 - 15) + 10); };        // smootherstep
+const L = (a, b, k) => a + (b - a) * k;
+const vis = (el, o) => { el.style.opacity = o; el.style.visibility = o > .002 ? 'visible' : 'hidden'; };
+const mix = (a, b, k) => a.map((v, i) => L(v, b[i], k));
+
+/* ---------- background: palette blooms navy → red → light → red, never cuts ---------- */
+const PAL = {
+  navy:  { base: [5, 11, 20],    b: [[230, 18, 28, .30], [110, 20, 40, .30], [40, 80, 140, .55], [20, 45, 90, .50]] },
+  red:   { base: [150, 10, 20],  b: [[255, 70, 80, .85], [255, 225, 228, .75], [90, 0, 10, .65], [235, 40, 50, .80]] },
+  light: { base: [232, 235, 241], b: [[255, 190, 196, .65], [255, 255, 255, .95], [205, 216, 232, .85], [255, 150, 158, .40]] },
+};
+const KEYS = [[0, 'navy'], [13.2, 'navy'], [15.2, 'red'], [17.2, 'red'], [18.4, 'light'], [54.6, 'light'], [56.0, 'red']];
+function palAt(t) { let i = 0; while (i < KEYS.length - 1 && t > KEYS[i + 1][0]) i++; const [ta, a] = KEYS[i], [tb, b] = KEYS[Math.min(i + 1, KEYS.length - 1)];
+  const k = tb > ta ? sm((t - ta) / (tb - ta)) : 0; const A = PAL[a], B = PAL[b];
+  return { base: mix(A.base, B.base, k), b: A.b.map((x, j) => mix(x, B.b[j], k)), light: (a === 'light' ? 1 - k : 0) + (b === 'light' ? k : 0) }; }
+const POS = [[.2, .85, .6, .07], [.85, .15, .55, .05], [.5, .45, .45, .06], [.25, .2, .5, .04]];
+const bx = document.getElementById('bg').getContext('2d');
+let LIGHT = 0;
+function drawBg(t) { const W = 480, H = 270, P = palAt(t); LIGHT = P.light;
+  bx.fillStyle = `rgb(${P.base.map(Math.round)})`; bx.fillRect(0, 0, W, H);
+  P.b.forEach((c, i) => { const [x, y, r, s] = POS[i]; const px = (x + Math.sin(t * s * 2 + i * 1.7) * .1) * W, py = (y + Math.cos(t * s * 2.6 + i) * .09) * H, rr = r * W * (1 + .08 * Math.sin(t * .35 + i));
+    const g = bx.createRadialGradient(px, py, 0, px, py, rr); g.addColorStop(0, `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${c[3]})`); g.addColorStop(1, `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},0)`); bx.fillStyle = g; bx.fillRect(0, 0, W, H); });
+  const v = bx.createRadialGradient(W / 2, H / 2, H * .35, W / 2, H / 2, W * .78); v.addColorStop(0, 'rgba(0,0,0,0)'); v.addColorStop(1, `rgba(0,0,0,${.5 * (1 - P.light) + .06})`); bx.fillStyle = v; bx.fillRect(0, 0, W, H); }
+const gc = document.getElementById('grain'), gx = gc.getContext('2d'), GN = [];
+for (let k = 0; k < 4; k++) { const id = gx.createImageData(980, 560); let s = 99 + k * 7777; for (let i = 0; i < id.data.length; i += 4) { s = (s * 16807) % 2147483647; const v = s % 255; id.data[i] = id.data[i + 1] = id.data[i + 2] = v; id.data[i + 3] = 255; } GN.push(id); }
+const inkAt = () => `rgb(${mix([255, 255, 255], [11, 22, 38], LIGHT).map(Math.round)})`;
+
+/* ---------- headline: words blur in, centre → glide to top, blur out upward (overlaps the next) ---------- */
+function headline(text, a, b, { top = true, size = 116, red = [], cy = 540 } = {}) {
+  const el = $(`<div class="hl" style="font-size:${size}px"></div>`), lines = text.split('|');
+  const ws = []; lines.forEach((ln, li) => { if (li) el.appendChild(document.createElement('br')); ln.trim().split(' ').forEach(w => { const s = document.createElement('span'); s.textContent = w; s.dataset.red = red.includes(ws.length) ? 1 : 0; el.appendChild(s); ws.push(s); }); });
+  const h = size * 1.08 * lines.length;
+  return t => {
+    if (t < a - .05 || t > b + .1) { vis(el, 0); return; } vis(el, 1);
+    const up = top ? sm((t - a - 1.15) / .75) : 0;                   // glide to the top
+    const y = L(cy - h / 2, 92, up), s = L(1, .56, up);
+    const out = sm((t - (b - .5)) / .55);
+    el.style.top = (y - 70 * out) + 'px'; el.style.transform = `scale(${s})`; el.style.transformOrigin = '50% 0'; el.style.color = inkAt();
+    ws.forEach((w, i) => { const k = eo((t - a - i * .085) / .6); w.style.opacity = Math.min(k, 1 - out);
+      w.style.filter = `blur(${(1 - k) * 16 + out * 14}px)`; w.style.transform = `translateY(${(1 - k) * 46}px)`; if (w.dataset.red === '1') w.style.color = '#ff3b44'; });
+  };
+}
+/* ---------- UI elements rise in under the headline and leave upward, blurred, overlapping the next beat ---------- */
+const stage = $('<div class="stage"></div>');
+function card(src, w, h) { return $(`<div class="card" style="width:${w}px;height:${h}px"><img src="${src}"></div>`, stage); }
+function rise(el, t, a, b, P) {
+  if (t < a - .05 || t > b + .2) { vis(el, 0); return; }
+  const k = eo((t - a) / 1.0), out = sm((t - (b - .55)) / .65), f = C((t - a) / Math.max(.1, b - a));
+  el.style.left = (P.x - el.offsetWidth / 2) + 'px'; el.style.top = (P.y - el.offsetHeight / 2) + 'px';
+  el.style.transform = `translate3d(${(P.dx || 0) * f}px,${(1 - k) * 170 - out * 140}px,${(1 - k) * -260 + out * 120}px) rotateX(${(P.rx || 0) + (1 - k) * 18}deg) rotateY(${(P.ry || 0) + f * 3}deg) rotateZ(${P.rz || 0}deg) scale(${(P.s || 1) * (1 + (P.zoom || 0) * sm(f))})`;
+  el.style.filter = `blur(${(1 - k) * 14 + out * 16}px)`; vis(el, Math.min(C((t - a) / .4), 1 - out));
+}
+function pill(text, cls = '') { return $(`<div class="pill ${cls}"><b></b>${text}</div>`); }
+function pop(el, t, a, b, x, y) { if (t < a || t > b + .2) { vis(el, 0); return; } const k = eo((t - a) / .5), out = sm((t - (b - .4)) / .45);
+  el.style.left = x + 'px'; el.style.top = y + 'px'; el.style.transform = `translateY(${(1 - k) * 18 - out * 30}px) scale(${.85 + .15 * k})`; el.style.filter = `blur(${(1 - k) * 8 + out * 10}px)`; vis(el, Math.min(k, 1 - out)); }
+
+/* ---------- 3D app mark (geometry/colours of the in-app LogoLoader3D) ---------- */
+function mark3d(w) {
+  const h = w * 252 / 370, N = 22, NAV = '49,363 274,129 372,130 146,363', RED = '191,357 398,130 348,357';
+  const el = $(`<div class="m3" style="width:${w}px;height:${h}px"><div class="spin"></div></div>`), spin = el.querySelector('.spin'), dz = w / 190 * 1.25;
+  for (let i = 0; i < N; i++) { const e = i === 0 || i === N - 1; $(`<div class="ly" style="transform:translateZ(${(i - (N - 1) / 2) * dz}px)"><svg viewBox="40 120 370 252"><polygon points="${NAV}" fill="${e ? '#0C213E' : '#06142A'}"/><polygon points="${RED}" fill="${e ? '#D4332B' : '#8F2019'}"/></svg>${i === N - 1 ? '<div class="sh"></div>' : ''}</div>`, spin); }
+  const sh = el.querySelector('.sh');
+  return { el, w, h, set(cx, cy, s, ry, sheen, o, blur = 0) { el.style.left = (cx - w / 2) + 'px'; el.style.top = (cy - h / 2) + 'px'; el.style.transform = `scale(${s})`;
+    el.style.filter = `blur(${blur}px) drop-shadow(0 ${w * .08}px ${w * .1}px rgba(0,0,0,.45))`; spin.style.transform = `rotateX(10deg) rotateY(${ry}deg)`; sh.style.backgroundPosition = `${120 - 140 * sheen}% 0`; vis(el, o); } };
+}
+
+/* ================= TIMELINE ================= */
+const T = [];
+// --- problem (navy) ---
+const h1 = headline('Every watch.', .25, 1.75, { top: false }), h2 = headline('Every check.', 1.45, 2.95, { top: false }), h3 = headline('By hand.', 2.65, 4.3, { top: false, red: [0, 1] });
+T.push(h1, h2, h3);
+const PAN = []; let seed = 11; const rnd = () => (seed = (seed * 9301 + 49297) % 233280) / 233280;
+for (let i = 0; i < 24; i++) { const w = 150 + rnd() * 170, h = 100 + rnd() * 120; let x = 80 + rnd() * 1760, y = 60 + rnd() * 940;
+  if (Math.abs(x - 960) < 560 && Math.abs(y - 540) < 170) y += y < 540 ? -200 : 200;           // keep the headline area clear
+  const el = $(`<div class="panel" style="width:${w}px;height:${h}px"></div>`);
+  for (let j = 0; j < 3; j++) $(`<i style="left:16px;top:${18 + j * 24}px;width:${30 + rnd() * 60}%;height:10px"></i>`, el);
+  if (rnd() > .45) $(`<i style="right:18px;bottom:16px;width:44px;height:44px;border-radius:50%;background:none;border:5px solid rgba(${rnd() > .6 ? '230,18,28' : '120,170,230'},.6)"></i>`, el);
+  PAN.push({ el, x, y, w, h, r: (rnd() - .5) * 18, d: rnd() * 1.4, sp: .6 + rnd() * .8 }); }
+const h4 = headline('Separate screens.|Separate systems.', 4.0, 9.6, { top: false, size: 104, red: [3] }), h5 = headline('Nothing in one place.', 9.3, 13.4, { top: false, size: 104 });
+T.push(h4, h5);
+// --- reveal: panels are pulled into the spinning 3D mark (red bloom) ---
+const M = mark3d(460), lbl = $('<div class="lbl">INITIALIZING</div>');
+const NM = $('<div class="name"><b>ALNAV DMS</b><small>ALAMANG NAVAL DATA MANAGEMENT SYSTEM</small></div>');
+T.push(t => {
+  PAN.forEach(p => { const kin = eo((t - 3.9 - p.d) / .7), spread = 1 + .3 * sm((t - 9.2) / 4), pull = eio((t - 12.9 - p.d * .25) / 1.1);
+    const cx = 960, cy = 450, x = L(cx + (p.x - cx) * spread, cx, pull), y = L(cy + (p.y - cy) * spread, cy, pull);
+    p.el.style.left = (x - p.w / 2) + 'px'; p.el.style.top = (y - p.h / 2) + 'px';
+    p.el.style.transform = `rotate(${p.r * (1 - pull) + pull * 140}deg) scale(${(.5 + .5 * kin) * (1 - .9 * pull)})`;
+    p.el.style.filter = `blur(${t > 9.2 ? 3 * sm((t - 9.2) / 3) * (1 - pull) + pull * 6 : 0}px)`;
+    vis(p.el, t < 3.9 ? 0 : C((t - 3.9 - p.d) / .35) * (1 - sm((t - 13.4) / .9)) * (1 - .35 * sm((t - 9.2) / 3))); });
+  // mark grows out of the converging panels, spins like the app loader, then the camera flies through it
+  const g = eo((t - 13.4) / 1.2), fly = sm((t - 17.0) / 1.3);
+  M.set(960, L(450, 400, sm((t - 15.4) / 1)), (.25 + .75 * g) * (1 + 5 * fly * fly), -380 + 360 * eio((t - 13.4) / 2.2) + 5 * Math.sin(t), sm((t - 15.2) / 1.2), C((t - 13.3) / .4) * (1 - sm((t - 17.6) / .6)), fly * 18);
+  const lo = C((t - 14.2) / .4) * (1 - sm((t - 15.3) / .4)); lbl.style.top = '640px'; vis(lbl, lo * (.6 + .4 * Math.abs(Math.sin(t * 2.4))));
+  const nk = eo((t - 15.5) / .9), no = sm((t - 17.0) / .9); NM.style.top = L(700, 640, nk) + 'px';
+  NM.style.transform = `scale(${1 + .5 * no})`; NM.style.filter = `blur(${(1 - nk) * 16 + no * 14}px)`; vis(NM, Math.min(nk, 1 - no));
+});
+// --- features (light) ---
+const B = (txt, a, b, o) => { const f = headline(txt, a, b, o); T.push(f); };
+B('One ship. One app.|Real time.', 17.8, 24.2, { red: [4, 5] });
+const cTe = card('../promo/cards/tele-sim-top.png', 540, 379), cTa = card('../promo/cards/tanks.png', 560, 352), cCl = card('../promo/cards/classes-top.png', 560, 251), cKp = card('../promo/cards/kpi.png', 470, 174);
+T.push(t => { rise(cTe, t, 19.3, 24.2, { x: 640, y: 640, ry: 10, rx: 4, dx: -14 }); rise(cTa, t, 19.5, 24.2, { x: 1280, y: 580, ry: -10, rx: 4, dx: 14 });
+  rise(cKp, t, 19.7, 24.2, { x: 700, y: 905, ry: 10, rx: 4, s: .9 }); rise(cCl, t, 19.9, 24.2, { x: 1290, y: 905, ry: -10, rx: 4, s: .9 }); });
+B('Every system,|in real time.', 23.9, 30.2, { red: [3, 4] });
+const cSh = card('../promo/cards/ship.png', 1180, 778), cur = $('<svg class="cursor" viewBox="0 0 24 24"><path d="M3 2l7.5 19 2.6-7.6L21 10.8z" fill="#fff" stroke="#050B14" stroke-width="1.4" stroke-linejoin="round"/></svg>'), pE = pill('Main engine 2 · 1 open fault');
+T.push(t => { rise(cSh, t, 25.2, 30.2, { x: 960, y: 650, rx: 8, zoom: .06 });
+  const ck = eio((t - 26.4) / 1.3); vis(cur, Math.min(C((t - 26.2) / .3), 1 - sm((t - 29.6) / .4))); cur.style.left = L(1500, 960, ck) + 'px'; cur.style.top = L(1000, 690, ck) + 'px'; cur.style.transform = `scale(${t > 27.7 && t < 27.95 ? .82 : 1})`;
+  pop(pE, t, 27.9, 29.8, 1000, 600); });
+B('Position & track,|live.', 29.9, 35.2, { red: [3] });
+const cNv = card('../promo/frames/navsim/00000.jpg', 1180, 778), nvImg = cNv.querySelector('img'), NVN = 90, pG = pill('GPS · live', 'ok'), pH = pill('Heading · DEMO gyro', 'ok');
+T.push(t => { rise(cNv, t, 31.2, 35.2, { x: 960, y: 650, rx: 8, zoom: .07 });
+  const fi = Math.max(0, Math.min(NVN - 1, Math.floor((t - 30.6) * 15))), src = `../promo/frames/navsim/${String(fi).padStart(5, '0')}.jpg`; if (!nvImg.src.endsWith(src.slice(2))) nvImg.src = src;
+  pop(pG, t, 32.2, 34.8, 1490, 300); pop(pH, t, 32.7, 34.8, 1490, 390); });
+B('Report it.|Everyone sees it.', 34.9, 40.2, { red: [2, 3, 4] });
+const ph = $('<div class="phone"><div class="scr" style="position:relative"><img src="../promo/cards/phone-fault-1.png" style="position:absolute;top:0"><img class="p2" src="../promo/cards/phone-fault-2.png" style="position:absolute;top:0;opacity:0"></div></div>', stage), pF = pill('New fault · Main engine 2'), pF2 = pill('Commander notified', 'ok'), pF3 = pill('Maintenance queue · 1 new', 'ok');
+T.push(t => { rise(ph, t, 36.0, 40.2, { x: 900, y: 650, rx: 4, s: .74 }); ph.querySelector('.p2').style.opacity = sm((t - 37.1) / .45); pop(pF, t, 37.4, 39.9, 1100, 470); pop(pF2, t, 37.9, 39.9, 1100, 560); pop(pF3, t, 38.4, 39.9, 1100, 650); });
+B('Fuel & water,|always current.', 39.9, 45.0, { red: [] });
+const cTp = card('../promo/cards/tankpanel.png', 1220, 681);
+T.push(t => { rise(cTp, t, 41.1, 45.0, { x: 960, y: 640, rx: 8, zoom: .06 }); });
+B('The logbook,|digital.', 44.7, 50.2, { red: [2] });
+const cPh = card('../promo/cards/phst-head.png', 1100, 191), cCk = card('../promo/cards/check-top.png', 1100, 523), pOk = pill('Terlaksana · 07:00 Apel pagi', 'ok');
+T.push(t => { rise(cPh, t, 45.9, 50.2, { x: 960, y: 410, rx: 6, s: .92 }); rise(cCk, t, 46.1, 50.2, { x: 960, y: 770, rx: 6, s: .92 }); pop(pOk, t, 47.6, 49.9, 1180, 640); });
+B('Anytime. Anywhere.|Secure.', 49.9, 55.2, { red: [2] });
+const acc = $(`<div style="position:absolute;left:0;width:1920px;top:520px;text-align:center">
+  <div>${[['Commander', 'All classes'], ['Officer', 'Department'], ['Operator', 'Data entry'], ['Viewer', 'Read only']].map(r => `<span class="role"><b>${r[0]}</b><small>${r[1]}</small></span>`).join('')}</div>
+  <div style="margin-top:50px">${[['I', 1], ['III', 1], ['IV', 1], ['V', 0], ['VIII', 1], ['IX', 1]].map(c => `<span class="chip ${c[1] ? '' : 'off'}">${c[0]}</span>`).join('')}</div></div>`);
+const roles = [...acc.querySelectorAll('.role')], chips = [...acc.querySelectorAll('.chip')];
+T.push(t => { const out = sm((t - 54.6) / .6); vis(acc, t > 51 && t < 55.4 ? 1 - out : 0); acc.style.filter = `blur(${out * 14}px)`; acc.style.transform = `translateY(${-out * 120}px)`;
+  roles.forEach((r, i) => { const k = eo((t - 51.1 - i * .12) / .7); r.style.opacity = k; r.style.filter = `blur(${(1 - k) * 12}px)`; r.style.transform = `translateY(${(1 - k) * 60}px)`; });
+  chips.forEach((c, i) => { const k = eo((t - 51.9 - i * .09) / .6); c.style.opacity = k; c.style.filter = `blur(${(1 - k) * 10}px)`; c.style.transform = `scale(${.8 + .2 * k})`; }); });
+// --- end (red): mark + name + tagline ---
+const M2 = mark3d(330), NM2 = $('<div class="name"><b>ALNAV DMS</b><small>ALAMANG NAVAL DATA MANAGEMENT SYSTEM</small></div>'), TAG = headline('The whole ship, on one screen.', 57.2, 61, { top: false, size: 54, cy: 875 });
+T.push(t => { const g = eo((t - 55.3) / 1.2);
+  M2.set(960, 300, .4 + .6 * g, -380 + 360 * eio((t - 55.3) / 2) + 6 * Math.sin(t * .9), sm((t - 56.6) / 1.2), C((t - 55.3) / .5), (1 - g) * 12);
+  const nk = eo((t - 56.0) / 1); NM2.style.top = L(600, 545, nk) + 'px'; NM2.style.filter = `blur(${(1 - nk) * 16}px)`; vis(NM2, nk); TAG(t); });
+const SIM = $('<div class="sim">Simulated data</div>');
+const FADE = $('<div style="position:absolute;inset:0;background:#000;pointer-events:none"></div>');
+window.__draw = ms => { const t = ms / 1000; drawBg(t); gx.putImageData(GN[Math.floor(t * 12) % 4], 0, 0); T.forEach(f => f(t));
+  const so = C((t - 19.3) / .5) * (1 - sm((t - 50.0) / .5)); vis(SIM, so); SIM.style.color = LIGHT > .5 ? '#33445a' : '#cfd9e6'; SIM.style.background = LIGHT > .5 ? 'rgba(255,255,255,.55)' : 'rgba(5,11,20,.6)';
+  FADE.style.opacity = Math.max(1 - C(t / .7), C((t - 59.3) / .7)); };
+Promise.all([document.fonts.ready, ...[...document.images].map(i => i.decode().catch(() => {}))]).then(() => { window.__draw(0); window.__ready = true; });
+</script>
+</body></html>

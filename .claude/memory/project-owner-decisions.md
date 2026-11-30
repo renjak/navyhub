@@ -1,0 +1,51 @@
+---
+name: project-owner-decisions
+description: Durable product decisions by the owner (Komandan Randu, stock groups, Kondisi Teknis, demo, GPS)
+type: project
+---
+
+- Komandan Randu: Logbook has Paga (Perwira Jaga) and Komandan views. When all Section C items are marked, Commander
+  and Admin are notified; the button label is exactly "Komandan Randu" (+ optional "Catatan Komandan", max 2000),
+  final/immutable, locks that day's checklist. Admin may also Randu. Lock covers Section C only.
+- Section C checklist: only two buttons, "Terlaksana" and "Tidak Terlaksana".
+- Stock shown as groups without class: Bahan Bakar, Air Tawar, Bahan Basah, Bahan Kering, Amunisi (separate from
+  Suku Cadang), Medis, Suku Cadang. Transactions simple, quantity + unit, saved immediately, show who recorded.
+- "Maintenance" → "Kondisi Teknis" (incl. menu). A new fault report raises the asset condition (never lowers).
+- "bow gun" → "Meriam 30 MM"; Today/7/30-day tabs removed; "+ Log entry" removed; PHST tab "Arsip Logbook".
+- Web demo (browser tab, no login, account KABUZEN, fictional crew) vs native app + installed PWA (login kept).
+  Demo GPS uses the real latest position from the owner's iPad (admin device). Demo data is shared between visitors
+  via a SEPARATE Supabase project (same account): rjuldxmnfljslehxzsom "ALNAV DMS".
+- Web demo crew is fictional EXCEPT the Komandan KRI, who uses real data (owner, 30 Nov 2026):
+  Letkol Laut (P) Rudi Sulistiyanto, S.T., M.M.D.S. (dataset KOMANDAN_NAME/KOMANDAN_RANK). NRP, TMT and education were
+  not given → left empty ("—"), never invented. Fictional crew member renamed "Rizal Simanjuntak" to avoid a second "Rudi".
+- Organisation (owner, 30 Nov 2026): keep 4 departments OPS/SIN/EKA/LOG. Divisions: OPS → Senbah, Navkom; SIN → MPK, MB;
+  LOG → Minlog; EKA → none (department level only). Abbreviations only, no invented expansions (src/app/orgDivisions.ts,
+  DB CHECK on readiness_reports.division). Unrelated to watch divisions A/B/C.
+- Readiness reports: department head (or admin) may "Tarik kembali" a submitted report until the Komandan
+  acknowledges. Kesiapan Kapal tile counts only submitted/acknowledged reports (drafts excluded).
+- Sensors (owner: "simulasikan langsung, anggap dari NMEA"): gyro heading, depth and weather are simulated as real NMEA
+  sentences ($HEHDT/$SDDPT/$SDDBT/$WIMDA/$WIMWV) parsed by the real parser, labelled "SIMULASI NMEA", memory-only,
+  never persisted. Automatic in the web demo; on navyhub.app only while "Simulasi navigasi" runs; otherwise real data or "—".
+- UI clean-up (owner, 30 Nov 2026, Versi 2.1.6): REMOVE Rencana Bekal Ulang and Rakit Penolong from the app AND drop their DB
+  tables (resupply_plans, resupply_plan_items, liferafts; owner: "supaya tidak penuh"; production drop only after the 2.1.6
+  app is live and only if the tables are empty); hide the long simulation notes, the raw NMEA sentence list, the "Keduanya tetap berjalan…" note, "Lambung baja…",
+  "Master GPS · full access" in the account card, "Demo web · data fiktif" and the "Ringkasan KRI ALAMANG-644 ·" prefix.
+  Keep only short labels (SIMULASI NMEA chip, DEMO chip). Demo: the real Komandan row is editable like any other row (lock
+  removed); fictional NRPs are plain numbers (no "DEMO-").
+- Dashboard layout (owner, 30 Nov 2026, Versi 2.1.7, from a reference image — layout and data only, keep ALNAV colours/glass):
+  row 1 = 3D ship model WITHOUT card frame (left) + Status Kapal & Operasi yang Sedang Dilaksanakan (right); row 2 = Info
+  Navigasi · Cuaca · Hidrografi; row 3 = Informasi Umum (Berita · PHST · Perintah Malam · Perintah Khusus); notifications
+  (Logbook menunggu Komandan Randu, Kesiapan Kapal) at the bottom. Other dashboard cards removed (available in side menus).
+  Side menu "PHST Logbook" renamed "Logbook"; no "Cari modul" box; no date under the greeting.
+- Colour rules (owner, 30 Nov 2026): sea-state bar is a green→red scale (left calm → right dangerous); 3D ship hotspot dots
+  in Kondisi Teknis use ONLY green (siap dan aman) and red (ada masalah).
+- Dashboard corrections (owner, 30 Nov 2026, 2.1.7): no telemetry panel/toolbar on the dashboard 3D model; card title
+  "Status Kesiapan Kapal" (demo shows SIAP); under it only two lines "OPERASI : <nama>" and "BINPANG", one lit, set manually by
+  Komandan/Admin (not from ship condition); current operation "Laskar Sakti-26"; "Perintah Khusus" = Komandan's standing
+  extra order (editable, not per department); Perintah Malam shows its date/time; Cuaca from BMKG with BMKG's condition text
+  (never a bare "—"); Hidrografi sea-state bar green→red (the ONLY colour-graded status bar on the dashboard). Owner gave blanket approval to finish and release 2.1.7.
+- Use the EXISTING demo Supabase project for all demo tables (owner: no new database).
+- Base44 cancelled; keep GitHub + Next.js + Supabase + Vercel.
+
+**Why:** owner answers to the Nov 2026 master prompt and follow-ups.
+**How to apply:** treat as requirements; do not revert without the owner.

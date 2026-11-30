@@ -1,0 +1,69 @@
+{
+  "_catatan": "FIXTURE UJI KETAHANAN - variasi bentuk/isi yang tidak rapi; SEMUA NILAI SINTETIS.",
+  "data": {
+    "lokasi": {
+      "adm4": "31.72.02.1001",
+      "desa": "  Tanjung\nPriok ",
+      "kecamatan": "Tanjung Priok",
+      "kotkab": "Kota Adm. Jakarta Utara",
+      "provinsi": "DKI Jakarta",
+      "lat": "-6.1097",
+      "lon": "106,8805"
+    },
+    "cuaca": [
+      null,
+      42,
+      "x",
+      [],
+      {
+        "foo": 1
+      },
+      {
+        "local_datetime": "2026-11-30 13:00:00",
+        "t": "31",
+        "hu": "68",
+        "weather": "1",
+        "ws": "11,1",
+        "wd_deg": "101",
+        "wd": "E",
+        "vs_text": "> 10 km"
+      },
+      {
+        "local_datetime": "2026-11-30 16:00:00",
+        "t": 999,
+        "hu": -5,
+        "weather_desc": "Berawan",
+        "ws": -3,
+        "wd_deg": 720,
+        "wd": "??",
+        "vs_text": 12
+      },
+      {
+        "local_datetime": "2026-11-30 19:00:00",
+        "t": 27
+      },
+      {
+        "local_datetime": "2026-13-40 10:00:00",
+        "weather_desc": "Cerah"
+      },
+      {
+        "local_datetime": "2026-11-30 16:00:00",
+        "weather_desc": "Duplikat (harus diabaikan)"
+      },
+      {
+        "datetime": "not-a-date",
+        "weather_desc": "Cerah"
+      },
+      [
+        [
+          {
+            "local_datetime": "2026-11-30 22:00",
+            "weather_desc": "Cerah",
+            "wd": "SW",
+            "ws": 3.7
+          }
+        ]
+      ]
+    ]
+  }
+}
