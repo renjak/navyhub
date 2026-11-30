@@ -165,3 +165,14 @@ Owner request after reviewing the 2.1.4 Preview (30 Nov 2026): "all the data in 
   dpl_9R2BCKfhV7EKjJKPc4XgLD8Xow2v created from Preview dpl_9bV2gtJUzcqq5rwYdtsbXXBQapZs (target production).
 - Open owner question (not changed): the existing policy personnel_delete_manage still lets Admin/Komandan delete
   personnel rows through the API although the UI has no delete button.
+
+### 2026-11-30 — Versi 2.1.4 release follow-up (verification completed)
+- Production archive RLS after the apply: `supabase/tests/20261130_archive_rls_tests_postapply.sql` (post-apply variant
+  of the 209-case script: inline migration and before/after snapshot removed, S-05 checks the live navyhub-files bucket
+  and its 4 policies, S-09 live function bodies = repo migration, S-10 migration recorded as version 20261130041138
+  `archive_documents`) — **211/211 pass**, one BEGIN…ROLLBACK batch. Before/after: archive_documents 0/0, arsip-kapal
+  objects 0/0, auth.users 3/3, profiles 3/3, audit_logs max(id) 606/606; 0 fixture rows left (only the audit_logs id
+  sequence advanced, which ROLLBACK cannot undo).
+- Demo DB: stored seed functions demo_seed_1..5 refreshed from seed.sql parts 2–6 (migrations
+  alnav_demo_seed_refresh_part_2..6); md5(prosrc) of demo_seed_1..6 now equals the bodies in supabase/demo/seed.sql, so
+  demo_reset() keeps the real Komandan data. No seed/reset was triggered; live demo rows unchanged.
