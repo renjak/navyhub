@@ -31,6 +31,7 @@ type: project
 - Versi 2.1.9 (branch versi-2-1-9, Preview only, NOT released yet): SOG during simulation = simulated speed (Dashboard,
   Jaga Laut); demo data without "(demo)" markers, air-tawar notice by Kadep Mesin. No production migration. Demo DB:
   alnav_demo_v219_unmark applied 30 Nov 2026 (version 20261130180153) — live for the production web demo too.
+  Also alnav_demo_v219b_arsip_rahasia (8th sample archive doc, Rahasia; its PDF ships with the 2.1.9 app release).
 - Versi 2.1.8 contents (released 30 Nov 2026): sailing 3D, caption-free Dashboard, Dashboard clock, simulation/Master GPS
   ON/OFF switches, BMKG visibility fallback (METAR, reporting Indonesian stations), Admin = ship position (auto Master
   GPS), account name & rank editing, BMKG weather follows the ship position (server-side fix; reviewed three times).

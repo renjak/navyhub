@@ -112,6 +112,19 @@ const DOCS = [
       "Rencana bulan depan: pengisian ulang perbekalan sebelum docking dan pemeriksaan masa berlaku amunisi latihan.",
     ],
   },
+  {
+    /* 2.1.9 (pemilik: "pada Archive tambahkan satu contoh doc fiktif yang sifatnya rahasia"). */
+    file: "nota-dinas-rencana-latihan-pengamanan-pangkalan.pdf", category: "nota_dinas", heading: "NOTA DINAS",
+    title: "Nota Dinas: Rencana Latihan Pengamanan Pangkalan", perihal: "Rencana latihan pengamanan pangkalan",
+    number: "ND/R-007/XI/2026", date: "2026-11-24", dept: "OPS", sifat: "rahasia", at: "2026-11-24T10:20:00+07:00",
+    desc: "Contoh nota dinas dengan sifat Rahasia.",
+    from: "Kepala Departemen Operasi", to: `Komandan ${UNIT}`,
+    body: [
+      "Departemen Operasi merencanakan latihan pengamanan pangkalan pada pekan pertama Desember 2026: penjagaan dermaga, pemeriksaan akses masuk dan prosedur siaga.",
+      "Jadwal rinci, pembagian pos dan sandi latihan disampaikan langsung kepada para Kepala Departemen dan tidak dicantumkan dalam nota ini.",
+      "Nota ini hanya contoh untuk demo aplikasi.",
+    ],
+  },
 ];
 
 /* ---------- PDF 1.4 minimal (Helvetica, WinAnsiEncoding) ---------- */
