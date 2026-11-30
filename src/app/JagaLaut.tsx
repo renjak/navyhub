@@ -35,6 +35,7 @@ type Rot = { watch_code: Code; division: string; set_by: string; updated_at: str
 
 export default function JagaLaut({ replay, supabase, unitId, userId, role, viewer }: { replay?: React.ReactNode; supabase: any; unitId: string; userId: string; role: string; viewer: boolean }) {
   const { gps, sensors, sim, simSensors } = useNav();
+  const motion = sim ?? gps;
   /* 2.1.5: kartu ini memakai posisi nyata (bukan simulasi), jadi di produksi haluan hanya dari gyro kapal ≤ 120 s; tanpa itu "—".
      Haluan simulasi tidak dicampur ke kartu posisi nyata, kecuali di demo web (ALLOW_SIM) dengan label "SIMULASI NMEA". */
   const haluan = useMemo(() => (ALLOW_SIM ? haluanView(sim, sensors, simSensors) : haluanView(null, sensors)), [sim, sensors, simSensors]);
@@ -111,8 +112,9 @@ export default function JagaLaut({ replay, supabase, unitId, userId, role, viewe
         <div className="dg-sub">{gps ? `${srcLabel(gps.source)} · ${age != null && age >= 0 ? (age < 1 ? "baru saja" : age + " menit lalu") : "—"}` : "Belum ada posisi GPS tercatat."}</div></div>
         <NavMapButton lang="id" label="Buka peta" /></div>
       <div className="dg-laut-tele">
-        <div className="dg-well"><span>Kecepatan (SOG)</span><b>{gps?.speed_knots != null ? kn(gps.speed_knots) : "—"}</b></div>
-        <div className="dg-well"><span>Arah gerak (COG)</span><b>{gps?.course_degrees != null ? nfId(Math.round(gps.course_degrees)) + "°" : "—"}</b></div>
+        {/* 2.1.9: selama simulasi, SOG/COG = nilai simulasi (sama dengan Dasbor); posisi tetap GPS tersimpan. */}
+        <div className="dg-well"><span>Kecepatan (SOG)</span><b>{motion?.speed_knots != null ? kn(motion.speed_knots) : "—"}</b></div>
+        <div className="dg-well"><span>Arah gerak (COG)</span><b>{motion?.course_degrees != null ? nfId(Math.round(motion.course_degrees)) + "°" : "—"}</b></div>
         <div className="dg-well"><span>{haluan.label}</span><b>{haluan.value}</b>{haluan.note && <small>{haluan.note}</small>}</div>
       </div>
       {/* 2.1.5: kedalaman & cuaca dari sensor onboard (≤ 10 menit), selain itu "—"; simulasi NMEA hanya di demo web. */}

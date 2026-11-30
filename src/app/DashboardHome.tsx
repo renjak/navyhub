@@ -281,11 +281,12 @@ export default function DashboardHome({ supabase: sb, unitId, userId, role, gree
   const navRt = useNav();
   const haluan = useHaluan();
   const sim = navRt.sim;
-  /* 2.1.8 (pemilik: "GPS tetap asli", "Admin = posisi kapal"): posisi dan kecepatan (SOG) selalu dari GPS tersimpan
-     (GPS kapal / GPS Admin; saat offline posisi terakhir), tidak pernah dari simulasi. Simulasi hanya memberi haluan,
-     kedalaman, angin dan gerak kapal 3D. */
+  /* 2.1.8 (pemilik: "GPS tetap asli", "Admin = posisi kapal"): posisi selalu dari GPS tersimpan (GPS kapal / GPS Admin;
+     saat offline posisi terakhir), tidak pernah dari simulasi.
+     2.1.9 (pemilik: "Saat simulasi kenapa SOG kosong?"): selama simulasi berjalan, SOG = kecepatan simulasi (nilai yang
+     sama yang menggerakkan kapal 3D; hanya di memori, tidak pernah disimpan). Tanpa simulasi: SOG dari GPS tersimpan. */
   const gps = navRt.gps;
-  const sogKn = gps?.speed_knots ?? null;
+  const sogKn = sim ? sim.speed_knots : gps?.speed_knots ?? null;
   const simOn = !!sim && !!navRt.simSensors;
   const view = simOn && navRt.simSensors ? navRt.simSensors : navRt.sensors;
   /* 2.1.8 (pemilik: "Kembalikan simulasi 3D berjalan"): model 3D berlayar — menghadap haluan, laut dan buih mengikuti

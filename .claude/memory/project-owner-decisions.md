@@ -76,4 +76,6 @@ type: project
   Admin/ship fix (src/app/shipFix.server.ts, production service key) → nearest BMKG desa (src/app/data/bmkg-desa.json from
   geografis 1.3.2; provenance/ODbL note in THIRD_PARTY_NOTICES.md) + nearest METAR. Client ?lat&lon is only a cache key in
   production (trusted only on Preview/local). Far offshore → out_of_range, card shows "—", never Jakarta weather.
-
+- SOG during simulation (owner, 30 Nov 2026, 2.1.9: "Saat simulasi kenapa SOG kosong?"): while the simulation runs, SOG
+  (Dashboard, Logbook Jaga Laut; COG there too) shows the simulated speed that also drives the 3D ship; the position
+  stays the stored Admin/ship GPS. Without simulation SOG comes from the stored fix ("—" if the device gives none).
