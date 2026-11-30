@@ -144,6 +144,28 @@ Versi 2.1.4. Pengunjung dapat mengunggah, membuka, mengunduh dan menghapus dokum
 - **Offline:** mesin lokal menyimpan file sebagai Blob di memori tab (batas dan pesan sama, 24 jam,
   dokumen contoh dari `DEMO_ARCHIVE_SEED`); hilang saat halaman dimuat ulang.
 
+## Personel dan kunci data Komandan (Versi 2.1.4)
+- **Personel di demo:** KABUZEN (admin) dapat menambah personel dan mengubah semua kolom data (Nama, Pangkat, NRP,
+  Jabatan, Departemen, Periode, TMT pangkat, TMT masuk, tempat/tanggal lahir, pendidikan umum/militer/kejuruan,
+  keterangan). Proxy dan mesin offline meneruskan semua kolom itu; `id` selalu dibuang, `unit_id` dipaksa unit demo
+  (POST) atau dibuang (PATCH). Personel tidak dapat dihapus (proxy: `personnel` hanya GHPU → DELETE 405; mesin
+  offline sama). Daftar selalu urut pangkat tertinggi di atas (`src/app/rankOrder.ts`).
+- **Baris Komandan KRI (data asli dari pemilik) dikunci:** id personel `6440d3a0-0001-4000-8000-000000000001`
+  (`DEMO_KOMANDAN_PERSONNEL_ID` = `uid(T.personnel, 1)` di `src/app/demo/dataset.ts`).
+  - UI (`PersonnelEditor.tsx`, hanya bila `IS_WEB_DEMO`): baris itu menampilkan pil "Data asli · terkunci di demo"
+    sebagai ganti tombol Ubah; dialog tidak dapat dibuka untuk baris itu. Di aplikasi asli (login) tidak ada kunci.
+  - Proxy (`route.ts`) dan mesin offline (`demo/data.ts`) memakai aturan bersama `demoPersonnelFilterHitsKomandan`:
+    PATCH/DELETE `personnel` ditolak **403 / 42501 "Data Komandan (asli) dikunci di demo dan tidak dapat diubah."**
+    bila filternya dapat mengenai baris Komandan — `id=eq.<id Komandan>`, tanpa filter id, lebih dari satu filter
+    id, `in.()`, `neq`, `not.`, `is`, `or`/`and`, atau filter nama tanpa id. Hanya tepat satu `id=eq.<uuid baris
+    lain>` (boleh ditambah filter lain yang mempersempit) yang diteruskan. Proxy menolak sebelum meneruskan.
+  - Database demo: `supabase/demo/komandan-lock.sql` (trigger `demo_lock_komandan_personnel`, BEFORE UPDATE OR
+    DELETE per baris untuk id itu, 42501 dengan pesan yang sama). Pengecualian hanya untuk pemilik dari SQL editor:
+    `select set_config('alnav.demo_seed', 'on', true);` di transaksi yang sama. `demo_reset()` tetap jalan
+    (TRUNCATE tidak memicu trigger baris; seed hanya INSERT).
+- **Uji:** `node --experimental-strip-types supabase/demo/test-personnel.mjs` (aturan bersama 20 bentuk filter,
+  proxy dengan upstream tiruan, mesin offline; tanpa jaringan luar).
+
 ## Mode offline (mesin lokal)
 - Pemicu: jawaban proxy dengan header `x-alnav-demo: offline` (server tidak meneruskan, jadi aman
   dijawab lokal — baca maupun simpan) atau kegagalan jaringan pada baca. Keputusan diambil di
@@ -199,6 +221,12 @@ Master GPS "Aktifkan" (tanpa sesi asli), auto-logout idle, bucket Storage selain
   `DEMO_WRITES_ENABLED=false` → 403; `content-range` diteruskan).
 - Klien: semua bentuk panggilan supabase-js aplikasi lolos validasi proxy; mode offline diuji lewat
   `?demo=local`.
+- Personel (2.1.4): `node --experimental-strip-types supabase/demo/test-personnel.mjs` (kunci Komandan di proxy dan
+  mesin offline, semua kolom personel diteruskan/tersimpan). `komandan-lock.sql` diuji pada PostgreSQL 16 lokal
+  (schema + functions + seed, diterapkan dua kali): ubah/hapus Komandan ditolak 42501 (juga UPDATE massal tanpa
+  filter), baris lain dapat diubah semua kolom dan dihapus di tingkat database, insert boleh, flag pemilik hanya
+  berlaku di transaksinya, `demo_reset()` dan `demo_ensure_today()` tetap jalan dan kunci tetap aktif sesudahnya;
+  penjaga menolak database tanpa `demo_meta` dan database yang tampak seperti produksi.
 - Pusat Arsip: `node --experimental-strip-types supabase/demo/test-archive.mjs` (aturan bersama,
   rantai supabase-js → `demoFetch` → proxy → Supabase tiruan lokal, dan mesin offline; tanpa jaringan
   luar). `archive.sql` diuji dua kali pada Postgres 16 lokal dengan tiruan skema Supabase (idempoten,

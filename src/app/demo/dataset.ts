@@ -60,7 +60,7 @@ export function demoPersonnelFilterHitsKomandan(sp: URLSearchParams): boolean {
   const m = /^eq\.([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i.exec(ids[0]);
   return !m || m[1].toLowerCase() === DEMO_KOMANDAN_PERSONNEL_ID;
 }
-type Account ={ n: number; full_name: string; rank_title: string; role: "admin" | "commander" | "officer" | "operator" | "viewer"; department_code: string | null; is_department_head: boolean; stock_classes: string[] };
+type Account = { n: number; full_name: string; rank_title: string; role: "admin" | "commander" | "officer" | "operator" | "viewer"; department_code: string | null; is_department_head: boolean; stock_classes: string[] };
 const ACCOUNTS: Account[] = [
   { n: 0xa1, full_name: "KABUZEN", rank_title: "", role: "admin", department_code: null, is_department_head: false, stock_classes: ALL_CLASSES },
   /* Komandan KRI: data asli (keputusan pemilik, 30 Nov 2026); seluruh awak lain fiktif. */

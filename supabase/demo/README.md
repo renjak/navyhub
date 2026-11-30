@@ -23,12 +23,16 @@ atau unit selain unit demo. Folder ini sengaja **tidak** berada di `supabase/mig
 | `gen-seed.ts` | Generator seed (Node 22+). Memeriksa nama kolom terhadap `schema.sql`, id bagian 3D terhadap `src/app/vessel3d/data.ts`, dan konsistensi saldo stok sebelum menulis `seed.sql`. |
 | `verify.sql` | Uji izin/tolak (semua di dalam `BEGIN … ROLLBACK`). |
 | `archive.sql` | Pusat Arsip (versi 2.1.4): tabel `archive_documents` (kolom produksi + `is_seed`, `expires_at`; tanpa FK karena `demo_reset()` mengosongkan `units`/`profiles`), RLS aktif tanpa policy, hak hanya `service_role` (select/insert/delete), trigger (file harus ada di `storage.objects`, ukuran/MIME dari penyimpanan, KABUZEN, kedaluwarsa 24 jam, dokumen contoh tidak dapat dihapus, batas 300 baris pengunjung, audit), bucket privat `arsip-kapal` (4 MB, 7 jenis MIME), RPC `demo_archive_usage()`/`demo_archive_expired(p_limit)` dan 7 dokumen contoh (`static:/demo-docs/*.pdf`). Dijaga dan dapat dijalankan ulang. Bagian seed-nya dibuat oleh `gen-demo-docs.mjs`. |
+| `komandan-lock.sql` | Kunci data personel Komandan KRI (data asli, versi 2.1.4): trigger `demo_lock_komandan_personnel` (BEFORE UPDATE OR DELETE per baris, hanya id `6440d3a0-0001-4000-8000-000000000001`) menolak dengan 42501 "Data Komandan (asli) dikunci di demo dan tidak dapat diubah." kecuali pemilik menyalakan `set_config('alnav.demo_seed', 'on', true)` di transaksinya. Dijaga (berhenti bila `demo_meta`/`demo_reset()` tidak ada atau ada objek produksi) dan dapat dijalankan ulang. `demo_reset()` tetap jalan (TRUNCATE tidak memicu trigger baris; fungsi demo tidak meng-UPDATE/DELETE personel). |
+| `test-personnel.mjs` | Uji Node personel demo (`node --experimental-strip-types supabase/demo/test-personnel.mjs`): aturan bersama `demoPersonnelFilterHitsKomandan`, proxy dengan upstream tiruan (kunci Komandan, semua kolom personel diteruskan, `unit_id` dipaksa) dan mesin offline. |
 | `gen-demo-docs.mjs` | Generator deterministik 7 PDF contoh fiktif di `src/public/demo-docs/` serta blok seed di `archive.sql` dan `src/app/demo/dataset.ts`. |
 | `test-archive.mjs` | Uji Node arsip demo (`node --experimental-strip-types supabase/demo/test-archive.mjs`): aturan bersama, rantai proxy online, mesin offline. |
 
 ## Menerapkan ke proyek demo yang masih kosong
 
-Urutan wajib: `schema.sql` → `functions.sql` → `seed.sql` → `archive.sql` (Pusat Arsip, versi 2.1.4).
+Urutan wajib: `schema.sql` → `functions.sql` → `seed.sql` → `archive.sql` (Pusat Arsip, versi 2.1.4) →
+`komandan-lock.sql` (kunci data Komandan, versi 2.1.4; boleh dijalankan ulang kapan saja setelah `functions.sql`).
+Periksa kunci: `select tgname from pg_trigger where tgname = 'demo_lock_komandan_personnel';` (1 baris).
 Periksa sesudahnya: `select category, title, size_bytes, is_seed from public.archive_documents;` (7 baris contoh)
 dan `select public.demo_archive_usage();`. Sebelum `archive.sql` diterapkan, proxy menjawab "Bucket not found" /
 PGRST205 dan tab Dokumen menampilkan "Arsip dokumen belum aktif di database ini."
@@ -66,6 +70,21 @@ relatif (`private.demo_day(n)`), tetapi rotasi Perwira Jaga dan varian log haria
 tanggal WIB saat generator dijalankan (aturan `(hari - 2000-01-01) % 3`, sama dengan
 `demo_ensure_today()`), dan `roster_period` personel = tanggal 1 bulan berjalan. Seed dari hari lain
 tetap valid, hanya urutan rotasinya tidak menyambung dengan yang dibuat `demo_ensure_today()`.
+
+## Mengubah data Komandan (hanya pemilik)
+
+Baris personel Komandan dikunci oleh `komandan-lock.sql`. Perbaikan resmi dari SQL editor proyek demo dilakukan
+dalam satu transaksi:
+
+```sql
+begin;
+select set_config('alnav.demo_seed', 'on', true);   -- hanya berlaku sampai commit/rollback
+update public.personnel set ... where id = '6440d3a0-0001-4000-8000-000000000001';
+commit;
+```
+
+Ubah juga `src/app/demo/dataset.ts` (dan buat ulang `seed.sql`) agar `demo_reset()` dan mesin offline memakai data
+yang sama.
 
 ## Reset data demo
 

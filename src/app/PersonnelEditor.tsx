@@ -249,8 +249,11 @@ export default function PersonnelEditor({ supabase, unitId, id, rows, onClose, o
 }
 
 /* ---------------- Daftar personel (modul NAVYCREW) ---------------- */
-export function PersonnelPanel({ supabase, unitId, rows, busy, canManage, search, setSearch, notice, sourceNote, onReload }: {
-  supabase: any; unitId: string; rows: Row[]; busy: boolean; canManage: boolean; search: string; setSearch: (v: string) => void;
+/* loaded: rows were read from the personnel table (page.tsx keeps one shared `rows` list for every module). Until then the
+   list shows "Memuat data personel…", and Tambah/Ubah stay unavailable so nothing (sequence_no included) is computed
+   from another module's rows. Tambah also waits for a running reload, so the next number includes the latest row. */
+export function PersonnelPanel({ supabase, unitId, rows, loaded, busy, canManage, search, setSearch, notice, sourceNote, onReload }: {
+  supabase: any; unitId: string; rows: Row[]; loaded: boolean; busy: boolean; canManage: boolean; search: string; setSearch: (v: string) => void;
   notice: string; sourceNote: string; onReload: (message?: string) => void | Promise<void>;
 }) {
   const [edit, setEdit] = useState<{ id: string | null } | null>(null);
@@ -269,20 +272,20 @@ export function PersonnelPanel({ supabase, unitId, rows, busy, canManage, search
         <h2 id={searchId + "-t"} className="dg-h dg-card-title">Daftar Personel</h2>
         <div className="dg-sub">{sourceNote}</div></div>
       <div className="dg-head-actions">
-        {canManage && <button type="button" className="dg-btn dg-btn-accent" onClick={() => setEdit({ id: null })}>+ Tambah personel</button>}
+        {canManage && <button type="button" className="dg-btn dg-btn-accent" onClick={() => setEdit({ id: null })} disabled={!loaded || busy}>+ Tambah personel</button>}
         <button type="button" className="dg-btn" onClick={() => void onReload()} disabled={busy}>{busy ? "Memuat…" : "↻ Muat ulang"}</button>
       </div>
     </div>
     <div className="dg-ppl-tools">
       <label className="dg-search dg-ppl-search" htmlFor={searchId}><span aria-hidden="true">⌕</span>
         <input id={searchId} type="search" value={search} onChange={e => setSearch(e.target.value)} placeholder="Cari nama, pangkat, NRP, jabatan…" aria-label="Cari personel" /></label>
-      <span className="dg-ppl-count" aria-live="polite">{shown.length} / {rows.length} personel</span>
+      <span className="dg-ppl-count" aria-live="polite">{loaded ? `${shown.length} / ${rows.length} personel` : "— personel"}</span>
     </div>
     <p className="dg-note">{canManage
       ? "Pangkat yang sama diurutkan menurut TMT pangkat terlama, lalu TMT masuk terlama, lalu nama. Kolom No. mengikuti urutan ini."
       : "Pangkat yang sama diurutkan menurut nama. Kolom No. mengikuti urutan ini."}</p>
     {notice && <p className="dg-note dg-notice" role="status">{notice}</p>}
-    {busy && !rows.length ? <div className="dg-empty" role="status">Memuat data personel…</div>
+    {!loaded || (busy && !rows.length) ? <div className="dg-empty" role="status">Memuat data personel…</div>
       : !rows.length ? <div className="dg-empty">Tidak ada data personel, atau akun ini tidak memiliki akses baca.</div>
         : !shown.length ? <div className="dg-empty">Tidak ada personel yang cocok dengan pencarian.<span>Ubah kata kunci atau kosongkan kotak pencarian.</span></div>
           : <div className="dg-ppl-list"><table className="dg-ppl-table">
@@ -306,7 +309,7 @@ export function PersonnelPanel({ supabase, unitId, rows, busy, canManage, search
               </tr>;
             })}</tbody>
           </table></div>}
-    {edit && canManage && !isDemoLockedPersonnel(edit.id) && <PersonnelEditor supabase={supabase} unitId={unitId} id={edit.id} rows={rows} onClose={() => setEdit(null)}
+    {edit && canManage && loaded && !isDemoLockedPersonnel(edit.id) && <PersonnelEditor supabase={supabase} unitId={unitId} id={edit.id} rows={rows} onClose={() => setEdit(null)}
       onSaved={msg => { setEdit(null); void onReload(msg); }} />}
   </section>;
 }
