@@ -497,6 +497,42 @@ export function maritimeUrl(area: string | null | undefined): string | null {
 
 export type FetchJson = (url: string, timeoutMs: number) => Promise<unknown | null>;
 
+export const MAX_RESPONSE_BYTES = 1_000_000;
+
+/** fetch → JSON dengan batas waktu dan batas ukuran (dibaca bertahap; berhenti bila > MAX_RESPONSE_BYTES).
+    Status selain 2xx, JSON rusak, waktu habis atau galat jaringan → null (tidak pernah melempar). Tanpa kredensial. */
+export function createFetchJson(fetchImpl?: typeof fetch): FetchJson {
+  return async (url, timeoutMs) => {
+    try {
+      const f = fetchImpl ?? globalThis.fetch;
+      const res = await f(url, {
+        headers: { accept: "application/json", "user-agent": "Mozilla/5.0 (compatible; dms-weather/1.0)" },
+        cache: "no-store",
+        redirect: "follow",
+        signal: AbortSignal.timeout(Math.max(1, Math.min(timeoutMs, 30_000))),
+      });
+      if (!res.ok || !res.body) { await res.body?.cancel().catch(() => undefined); return null; }
+      if (Number(res.headers.get("content-length") || 0) > MAX_RESPONSE_BYTES) { await res.body.cancel().catch(() => undefined); return null; }
+      const reader = res.body.getReader();
+      const chunks: Uint8Array[] = [];
+      let total = 0;
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        total += value.byteLength;
+        if (total > MAX_RESPONSE_BYTES) { await reader.cancel().catch(() => undefined); return null; }
+        chunks.push(value);
+      }
+      const buf = new Uint8Array(total);
+      let off = 0;
+      for (const c of chunks) { buf.set(c, off); off += c.byteLength; }
+      return JSON.parse(new TextDecoder("utf-8").decode(buf)) as unknown;
+    } catch {
+      return null;
+    }
+  };
+}
+
 export type WeatherCache = {
   forecast: { at: number; adm4: string; fc: BmkgForecast } | null;
   marine: { at: number; area: string; json: unknown } | null;

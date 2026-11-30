@@ -105,7 +105,8 @@ function tideSummary(rows: Row[], today: string, nowHm: string): { tide: TideRef
 
 /* ---------- cuaca BMKG (/api/weather; parsing defensif — bentuk respons dapat berubah) ---------- */
 type SeaBmkg = { state: SeaState | null; cat: string | null; lo: number | null; hi: number | null; area: string | null };
-type WxData = { desc: string | null; t: number | null; hu: number | null; ws: number | null; wdDeg: number | null; wd: string | null; vs: string | null; place: string | null; at: string | null; sea: SeaBmkg | null };
+type WxData = { desc: string | null; icon: string | null; isDay: boolean | null; t: number | null; hu: number | null; ws: number | null; wdDeg: number | null; wd: string | null; wdId: string | null;
+  vs: string | null; place: string | null; at: string | null; tz: string | null; stale: boolean; sea: SeaBmkg | null };
 type Wx = { s: "loading" } | { s: "err" } | { s: "ok"; v: WxData };
 /** Kategori gelombang BMKG Maritim → kode WMO (Tenang 0,1–0,5 m … Sangat Ekstrem > 9 m). */
 const BMKG_WAVE: Record<string, number> = { "tenang": 2, "rendah": 3, "sedang": 4, "tinggi": 5, "sangat tinggi": 6, "ekstrem": 7, "sangat ekstrem": 8 };
@@ -120,8 +121,10 @@ function parseSea(m: unknown): SeaBmkg | null {
     const ns = (desc.replace(/(\d),(\d)/g, "$1.$2").match(/\d+(?:\.\d+)?/g) || []).map(Number).filter(Number.isFinite);
     if (ns.length) { hi = Math.max(...ns); if (lo === null && ns.length > 1) lo = Math.min(...ns); }
   }
-  const code = cat ? BMKG_WAVE[cat.toLowerCase().replace(/\s+/g, " ")] : undefined;
-  const state = seaStateFromWaveHeight(hi) ?? (code !== undefined ? SEA_STATES[code] : null);
+  const code = cat ? BMKG_WAVE[cat.toLowerCase().replace(/\s+/g, " ").trim()] : undefined;
+  const given = num(o.sea_state);
+  const state = (given !== null && Number.isInteger(given) && given >= 0 && given <= 9 ? SEA_STATES[given] : null)
+    ?? seaStateFromWaveHeight(hi) ?? (code !== undefined ? SEA_STATES[code] : null);
   if (!state && !cat) return null;
   return { state, cat, lo, hi, area: txt(o.area) ?? txt(o.name) };
 }
@@ -132,21 +135,30 @@ function parseWeather(j: unknown): WxData | null {
   const loc = o.location;
   const place = typeof loc === "string" ? txt(loc)
     : loc && typeof loc === "object" ? ([...new Set([txt(loc.desa), txt(loc.kecamatan)].filter(Boolean))].join(", ") || txt(loc.kotkab)) : null;
-  const d: WxData = { desc: txt(o.weather_desc), t: num(o.t), hu: num(o.hu), ws: num(o.ws), wdDeg: num(o.wd_deg), wd: txt(o.wd), vs: txt(o.vs_text), place, at: txt(o.local_datetime), sea: parseSea(o.maritime ?? o.marine) };
+  const d: WxData = { desc: txt(o.weather_desc), icon: txt(o.icon), isDay: typeof o.is_day === "boolean" ? o.is_day : null, t: num(o.t), hu: num(o.hu), ws: num(o.ws),
+    wdDeg: num(o.wd_deg), wd: txt(o.wd), wdId: txt(o.wd_id), vs: txt(o.vs_text), place, at: txt(o.local_datetime), tz: txt(o.tz), stale: o.stale === true, sea: parseSea(o.marine ?? o.maritime) };
   return d.desc || d.t !== null || d.hu !== null || d.ws !== null ? d : null;
 }
-/** "2026-11-30 15:00:00" (waktu lokal BMKG, WIB untuk Jakarta) → "15.00 WIB" (atau "1 Des 15.00 WIB" bila bukan hari ini). */
-function bmkgTime(v: string | null, today: string): string | null {
+/** "2026-11-30 15:00:00" (waktu lokal BMKG; zona dari respons, WIB untuk pangkalan Jakarta) → "15.00 WIB"
+    (atau "1 Des 15.00 WIB" bila bukan hari ini). */
+function bmkgTime(v: string | null, today: string, tz: string | null): string | null {
   const m = v ? /^(\d{4}-\d{2}-\d{2})[ T](\d{2}):(\d{2})/.exec(v) : null;
   if (!m) return null;
-  return (m[1] === today ? "" : dateId(m[1], { day: "numeric", month: "short" }) + " ") + m[2] + "." + m[3] + " WIB";
+  return (m[1] === today ? "" : dateId(m[1], { day: "numeric", month: "short" }) + " ") + m[2] + "." + m[3] + " " + (tz ?? "WIB");
 }
-type WxKind = "storm" | "rain" | "fog" | "partly" | "cloud" | "sun";
-const wxKind = (d: string): WxKind => /petir|badai/i.test(d) ? "storm" : /hujan|gerimis/i.test(d) ? "rain" : /kabut|kabur|asap/i.test(d) ? "fog"
-  : /cerah\s*berawan/i.test(d) ? "partly" : /berawan|mendung/i.test(d) ? "cloud" : /cerah/i.test(d) ? "sun" : "cloud";
+type WxKind = "storm" | "rain" | "fog" | "partly" | "cloud" | "sun" | "moon";
+/** Ikon dari kode ikon server (bmkg.ts) bila ada, selain itu dari uraian BMKG. Cerah pada malam hari → bulan. */
+function wxKind(icon: string | null, desc: string, isDay: boolean | null): WxKind {
+  const k: WxKind = icon === "petir" ? "storm" : icon && icon.startsWith("hujan") ? "rain" : icon === "kabut" ? "fog" : icon === "cerah-berawan" ? "partly"
+    : icon === "berawan" || icon === "berawan-tebal" ? "cloud" : icon === "cerah" ? "sun"
+      : /petir|badai/i.test(desc) ? "storm" : /hujan|gerimis/i.test(desc) ? "rain" : /kabut|kabur|asap/i.test(desc) ? "fog"
+        : /cerah\s*berawan/i.test(desc) ? "partly" : /berawan|mendung/i.test(desc) ? "cloud" : /cerah/i.test(desc) ? "sun" : "cloud";
+  return isDay === false ? (k === "sun" ? "moon" : k === "partly" ? "cloud" : k) : k;
+}
 function WxIcon({ kind }: { kind: WxKind }) {
   const cloud = <path d="M17.5 19H8a5 5 0 1 1 1.1-9.88A6 6 0 0 1 20.5 12.5 3.5 3.5 0 0 1 17.5 19Z" />;
   return <svg viewBox="0 0 24 24" className="dg-dash-wxicon" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round">
+    {kind === "moon" && <path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5Z" />}
     {kind === "sun" && <><circle cx="12" cy="12" r="4.2" /><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6" /></>}
     {kind === "partly" && <><path d="M8.5 3.2v1.6M3.6 8.2h1.6M5 4.7l1.1 1.1M12 4.7l-1.1 1.1" /><path d="M5.6 11.2a3.6 3.6 0 0 1 6.3-3.3" /><path d="M18 20H9.5a4.2 4.2 0 1 1 .9-8.3A5 5 0 0 1 20.6 14 3 3 0 0 1 18 20Z" /></>}
     {kind === "cloud" && cloud}
@@ -395,8 +407,8 @@ export default function DashboardHome({ supabase: sb, unitId, userId, role, gree
     return () => window.clearInterval(t);
   }, []);
   const wxd = wx.s === "ok" ? wx.v : null;
-  const wxFrom = wxd ? (wxd.wdDeg !== null ? pointOf(wxd.wdDeg) : wxd.wd ? pointOfText(wxd.wd) : null) : null;
-  const wxAt = wxd ? bmkgTime(wxd.at, today) : null;
+  const wxFrom = wxd ? wxd.wdId ?? (wxd.wdDeg !== null ? pointOf(wxd.wdDeg) : wxd.wd ? pointOfText(wxd.wd) : null) : null;
+  const wxAt = wxd ? bmkgTime(wxd.at, today, wxd.tz) : null;
 
   /* ---------- Hidrografi ---------- */
   const tideRows = data.tide.s === "ok" ? data.tide.v : [];
@@ -512,7 +524,7 @@ export default function DashboardHome({ supabase: sb, unitId, userId, role, gree
           </div>
           {wxd ? <>
             <div className="dg-well dg-dash-cond" role="status" aria-live="polite">
-              <WxIcon kind={wxKind(wxd.desc ?? "")} />
+              <WxIcon kind={wxKind(wxd.icon, wxd.desc ?? "", wxd.isDay)} />
               <div><span>Kondisi cuaca</span><b>{wxd.desc ?? "—"}</b></div>
             </div>
             <div className="dg-dash-wells">
@@ -525,7 +537,7 @@ export default function DashboardHome({ supabase: sb, unitId, userId, role, gree
               <div className="dg-well"><span>Kelembapan</span><b>{wxd.hu !== null ? <>{nfId(wxd.hu)}<em className="dg-unit">%</em></> : "—"}</b></div>
               <div className="dg-well"><span>Jarak pandang</span><b className="dg-dash-vs">{wxd.vs ?? "—"}</b></div>
             </div>
-            <p className="dg-note">Sumber: BMKG{wxd.place ? " · " + wxd.place : ""}{wxAt ? " · prakiraan " + wxAt : ""}</p>
+            <p className="dg-note">Sumber: BMKG{wxd.place ? " · " + wxd.place : ""}{wxAt ? " · prakiraan " + wxAt : ""}{wxd.stale ? " · data terakhir yang berhasil diambil (BMKG sedang tidak dapat dihubungi)" : ""}</p>
           </> : <div className={"dg-well dg-dash-cond" + (wx.s === "err" ? " is-err" : "")} role="status" aria-live="polite">
             <div>
               <span>Kondisi cuaca</span>

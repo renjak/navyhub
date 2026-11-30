@@ -1,0 +1,444 @@
+/* Uji unit cuaca BMKG (Versi 2.1.7). Tanpa jaringan, tanpa Supabase, tanpa rahasia.
+   Jalankan dari root repo:  node src/app/bmkg.test.mjs
+   (Node ≥ 22.18 memuat .ts langsung; Node lebih lama: node --experimental-strip-types src/app/bmkg.test.mjs)
+   Fixture di src/app/__fixtures__/ mengikuti bentuk JSON publik BMKG; semua nilainya SINTETIS.
+   Keluar dengan kode 1 bila ada yang gagal. */
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import {
+  parseBmkgForecast, pickClosest, buildWeatherPayload, loadWeather, newWeatherCache, weatherFail, adm4Candidates,
+  forecastUrl, maritimeUrl, parseBmkgMaritime, parseWaveRange, waveCodeFromHeight, waveCodeFromCategory, kmhToKnots,
+  compassId, weatherIcon, tzOffsetHours, parseUtcStamp, parseLocalStamp, formatLocal, cleanNum, cleanText,
+  HOMEPORT_ADM4_CANDIDATES, BMKG_ATTRIBUTION, WEATHER_FAIL_MESSAGE, FORECAST_FRESH_MS, FORECAST_STALE_MS,
+} from "./bmkg.ts";
+
+const fx = name => JSON.parse(readFileSync(new URL("./__fixtures__/" + name, import.meta.url), "utf8"));
+const OK = fx("bmkg-prakiraan-cuaca.json");
+const MESSY = fx("bmkg-prakiraan-cuaca-rusak.json");
+const MAR = fx("bmkg-maritim-perairan.json");
+const T = iso => Date.parse(iso);
+const clone = v => JSON.parse(JSON.stringify(v));
+
+/* Kontrak klien (kunci tingkat atas respons sukses) — dipakai kartu Cuaca di Dasbor. Ubah bersama UI. */
+const OK_KEYS = ["ok", "source", "attribution", "adm4", "location", "valid_at", "local_datetime", "tz", "weather_desc", "weather_desc_en",
+  "weather_code", "icon", "is_day", "t", "hu", "ws", "ws_kmh", "wd_deg", "wd", "wd_id", "wd_to", "vs_text", "vs_m", "tcc", "tp",
+  "analysis_date", "fetched_at", "stale", "marine"];
+
+test("pengurai: fixture BMKG lengkap → lokasi + 10 entri terurut", () => {
+  const fc = parseBmkgForecast(OK);
+  assert.ok(fc);
+  assert.deepEqual(fc.location, { adm4: "31.72.02.1001", desa: "Tanjung Priok", kecamatan: "Tanjung Priok", kotkab: "Kota Adm. Jakarta Utara",
+    provinsi: "DKI Jakarta", lat: -6.1097, lon: 106.8805, timezone: "Asia/Jakarta" });
+  assert.equal(fc.entries.length, 10);
+  assert.equal(fc.tzOffsetH, 7);
+  assert.equal(fc.analysisDate, "2026-11-30T00:00:00");
+  for (let i = 1; i < fc.entries.length; i++) assert.ok(fc.entries[i].validAt > fc.entries[i - 1].validAt);
+  const e = fc.entries[3];
+  assert.equal(e.validAt, T("2026-11-30T09:00:00Z"));
+  assert.equal(e.localDatetime, "2026-11-30 16:00:00");
+  assert.equal(e.weatherDesc, "Hujan Sedang");
+  assert.equal(e.weatherCode, 61);
+  assert.equal(e.wsKmh, 18.5);
+  assert.equal(e.wd, "SE");
+  assert.equal(e.vsText, "< 8 km");
+});
+
+test("entri terdekat ke sekarang; seri → yang lebih awal; terlalu jauh → null", () => {
+  const { entries } = parseBmkgForecast(OK);
+  assert.equal(pickClosest(entries, T("2026-11-30T08:10:00Z")).validAt, T("2026-11-30T09:00:00Z"));
+  assert.equal(pickClosest(entries, T("2026-11-30T07:20:00Z")).validAt, T("2026-11-30T06:00:00Z"));
+  assert.equal(pickClosest(entries, T("2026-11-30T07:30:00Z")).validAt, T("2026-11-30T06:00:00Z")); // tepat di tengah
+  assert.equal(pickClosest(entries, T("2026-11-29T19:00:00Z")).validAt, T("2026-11-30T00:00:00Z")); // 5 jam sebelum entri pertama
+  assert.equal(pickClosest(entries, T("2026-11-29T17:00:00Z")), null);                              // 7 jam: terlalu jauh
+  assert.equal(pickClosest(entries, T("2026-12-01T10:00:00Z")), null);
+  assert.equal(pickClosest([], Date.now()), null);
+});
+
+test("respons sukses: kontrak klien, knot, mata angin, ikon, WIB", () => {
+  const fc = parseBmkgForecast(OK);
+  const now = T("2026-11-30T08:10:00Z");
+  const p = buildWeatherPayload(fc, now, { adm4: "31.72.02.1001", fetchedAt: now - 60_000, stale: false, marine: null });
+  assert.deepEqual(Object.keys(p), OK_KEYS);
+  assert.equal(p.ok, true);
+  assert.equal(p.source, "BMKG");
+  assert.equal(p.attribution, BMKG_ATTRIBUTION);
+  assert.deepEqual(p.location, { desa: "Tanjung Priok", kecamatan: "Tanjung Priok", kotkab: "Kota Adm. Jakarta Utara", provinsi: "DKI Jakarta", lat: -6.1097, lon: 106.8805 });
+  assert.equal(p.valid_at, "2026-11-30T09:00:00.000Z");
+  assert.equal(p.local_datetime, "2026-11-30 16:00:00");
+  assert.equal(p.tz, "WIB");
+  assert.equal(p.weather_desc, "Hujan Sedang");
+  assert.equal(p.icon, "hujan");
+  assert.equal(p.is_day, true);
+  assert.equal(p.t, 30);
+  assert.equal(p.hu, 72);
+  assert.equal(p.ws_kmh, 18.5);
+  assert.equal(p.ws, 10);            // 18,5 km/jam ÷ 1,852 = 9,99 → 10,0 kn
+  assert.equal(p.wd_deg, 135);
+  assert.equal(p.wd, "SE");
+  assert.equal(p.wd_id, "tenggara");
+  assert.equal(p.vs_text, "< 8 km");
+  assert.equal(p.vs_m, 7300);
+  assert.equal(p.fetched_at, new Date(now - 60_000).toISOString());
+  assert.equal(p.stale, false);
+  assert.equal(p.marine, null);
+  // malam: ikon kode 100-an, is_day false
+  const night = buildWeatherPayload(fc, T("2026-11-30T21:00:00Z"), { adm4: "x", fetchedAt: 0, stale: false, marine: null });
+  assert.equal(night.local_datetime, "2026-12-01 04:00:00");
+  assert.equal(night.weather_desc, "Cerah");
+  assert.equal(night.icon, "cerah");
+  assert.equal(night.is_day, false);
+  assert.equal(night.wd_id, "barat daya");
+  // JSON aman (tanpa undefined/NaN/Infinity)
+  const s = JSON.stringify(p);
+  assert.ok(!/NaN|Infinity|undefined/.test(s));
+  assert.deepEqual(JSON.parse(s), p);
+});
+
+test("konversi km/jam → knot (1 desimal)", () => {
+  assert.equal(kmhToKnots(0), 0);
+  assert.equal(kmhToKnots(1.852), 1);
+  assert.equal(kmhToKnots(11.1), 6);
+  assert.equal(kmhToKnots(7.2), 3.9);
+  assert.equal(kmhToKnots(22.2), 12);
+  assert.equal(kmhToKnots(100), 54);
+});
+
+test("pengurai toleran: angka string, tanpa zona, deskripsi dari kode, sampah diabaikan, rentang divalidasi", () => {
+  const fc = parseBmkgForecast(MESSY);
+  assert.ok(fc);
+  assert.equal(fc.location.desa, "Tanjung Priok");
+  assert.equal(fc.location.lat, -6.1097);
+  assert.equal(fc.location.lon, 106.8805);
+  assert.equal(fc.location.timezone, null);
+  assert.equal(fc.tzOffsetH, 7);
+  assert.deepEqual(fc.entries.map(e => e.localDatetime), ["2026-11-30 13:00:00", "2026-11-30 16:00:00", "2026-11-30 22:00:00"]);
+  const [a, b, c] = fc.entries;
+  assert.equal(a.validAt, T("2026-11-30T06:00:00Z"));
+  assert.equal(a.weatherDesc, "Cerah Berawan");   // dari kode "1"
+  assert.equal(a.weatherCode, 1);
+  assert.equal(a.t, 31);
+  assert.equal(a.hu, 68);
+  assert.equal(a.wsKmh, 11.1);                    // "11,1"
+  assert.equal(a.wdDeg, 101);
+  assert.equal(b.weatherDesc, "Berawan");         // duplikat waktu yang sama diabaikan
+  assert.equal(b.t, null);                        // 999 di luar rentang
+  assert.equal(b.hu, null);
+  assert.equal(b.wsKmh, null);
+  assert.equal(b.wdDeg, null);                    // 720
+  assert.equal(compassId(b.wd, b.wdDeg), null);   // "??" tanpa derajat
+  assert.equal(c.wd, "SW");
+  const p = buildWeatherPayload(fc, T("2026-11-30T06:30:00Z"), { adm4: "31.72.02.1001", fetchedAt: 0, stale: false, marine: null });
+  assert.equal(p.weather_desc, "Cerah Berawan");
+  assert.equal(p.ws, 6);
+  assert.equal(p.wd_id, "timur");
+});
+
+test("pengurai: masukan sampah tidak pernah melempar dan memberi null", () => {
+  const junk = [null, undefined, 0, 42, "", "x", [], {}, { data: "x" }, { data: [] }, { data: [{}] }, { data: [{ cuaca: "x" }] },
+    { data: [{ cuaca: [[null, 1, "a", {}]] }] }, { data: [{ cuaca: [[{ datetime: "2026-11-30T00:00:00Z" }]] }] },
+    { lokasi: { adm4: "<script>" }, data: [{ cuaca: [[{ datetime: "2026-11-30T00:00:00Z", weather_desc: "x".repeat(500) }]] }] }];
+  for (const j of junk) assert.equal(parseBmkgForecast(j), null, JSON.stringify(j));
+  assert.equal(parseBmkgMaritime(null, 0), null);
+  assert.equal(parseBmkgMaritime({ data: [{ wave_cat: "" }] }, 0), null);
+  // entri tanpa kondisi cuaca (deskripsi dan kode) tidak dipakai, entri lain tetap
+  const one = clone(OK);
+  for (const day of one.data[0].cuaca) for (const e of day) { delete e.weather_desc; delete e.weather; }
+  one.data[0].cuaca[0][2].weather_desc = "Berawan";
+  const fc = parseBmkgForecast(one);
+  assert.equal(fc.entries.length, 1);
+  assert.equal(fc.entries[0].weatherDesc, "Berawan");
+});
+
+test("lokasi berbahaya/aneh dibersihkan; adm4 tidak sah → null", () => {
+  const j = clone(OK);
+  j.lokasi.adm4 = "31.72.02.1001; drop";
+  j.data[0].lokasi.adm4 = "abc";
+  j.lokasi.desa = "Tanjung\u0000Priok\u0007";
+  const fc = parseBmkgForecast(j);
+  assert.equal(fc.location.adm4, null);
+  assert.equal(fc.location.desa, "Tanjung Priok");
+});
+
+test("zona waktu: WIB/WITA/WIT dan offset; local_datetime dihitung bila tidak dikirim", () => {
+  assert.equal(tzOffsetHours("Asia/Jakarta"), 7);
+  assert.equal(tzOffsetHours("Asia/Makassar"), 8);
+  assert.equal(tzOffsetHours("Asia/Jayapura"), 9);
+  assert.equal(tzOffsetHours("+0700"), 7);
+  assert.equal(tzOffsetHours("UTC+8"), 8);
+  assert.equal(tzOffsetHours("Europe/Nowhere"), null);
+  assert.equal(tzOffsetHours(7), null);
+  const j = clone(OK);
+  j.lokasi.timezone = "Asia/Makassar"; j.data[0].lokasi.timezone = "Asia/Makassar";
+  for (const day of j.data[0].cuaca) for (const e of day) delete e.local_datetime;
+  const fc = parseBmkgForecast(j);
+  assert.equal(fc.entries[0].localDatetime, "2026-11-30 08:00:00");
+  const p = buildWeatherPayload(fc, T("2026-11-30T00:00:00Z"), { adm4: "x", fetchedAt: 0, stale: false, marine: null });
+  assert.equal(p.tz, "WITA");
+  // hanya local_datetime (tanpa datetime/utc_datetime) → UTC dihitung dari zona
+  const k = clone(OK);
+  for (const day of k.data[0].cuaca) for (const e of day) { delete e.datetime; delete e.utc_datetime; }
+  assert.equal(parseBmkgForecast(k).entries[0].validAt, T("2026-11-30T00:00:00Z"));
+});
+
+test("stempel waktu", () => {
+  assert.equal(parseUtcStamp("2026-11-30T09:00:00Z"), T("2026-11-30T09:00:00Z"));
+  assert.equal(parseUtcStamp("2026-11-30T16:00:00+07:00"), T("2026-11-30T09:00:00Z"));
+  assert.equal(parseUtcStamp("2026-11-30 09:00:00"), T("2026-11-30T09:00:00Z"));
+  assert.equal(parseUtcStamp("2026-11-30 12:00 UTC"), T("2026-11-30T12:00:00Z"));
+  assert.equal(parseUtcStamp("2026-02-30 12:00"), null);
+  assert.equal(parseUtcStamp("1999-12-31 12:00"), null);
+  assert.equal(parseUtcStamp("x"), null);
+  assert.equal(parseUtcStamp(1700000000000), null);
+  assert.equal(parseLocalStamp("2026-11-30 16:00:00", 7), T("2026-11-30T09:00:00Z"));
+  assert.equal(formatLocal(T("2026-11-30T17:30:00Z"), 7), "2026-12-01 00:30:00");
+});
+
+test("angka & teks bersih", () => {
+  assert.equal(cleanNum("26", 0, 50), 26);
+  assert.equal(cleanNum(" 3,9 ", 0, 50), 3.9);
+  assert.equal(cleanNum("1e3", 0, 5000), null);
+  assert.equal(cleanNum(NaN, 0, 1), null);
+  assert.equal(cleanNum(Infinity, 0, 1), null);
+  assert.equal(cleanNum(true, 0, 1), null);
+  assert.equal(cleanNum(51, 0, 50), null);
+  assert.equal(cleanText("  a \n b  "), "a b");
+  assert.equal(cleanText(""), null);
+  assert.equal(cleanText({}), null);
+  assert.equal(cleanText("x".repeat(121)), null);
+});
+
+test("mata angin Indonesia (16 arah) dari kode BMKG atau derajat", () => {
+  assert.equal(compassId("N", null), "utara");
+  assert.equal(compassId("ese", null), "timur-tenggara");
+  assert.equal(compassId("NW", 10), "barat laut");   // kode BMKG diutamakan
+  assert.equal(compassId("TG", null), "tenggara");    // singkatan Indonesia
+  assert.equal(compassId("VARIABLE", null), "berubah-ubah");
+  assert.equal(compassId(null, 111), "timur-tenggara");
+  assert.equal(compassId("", 359), "utara");
+  assert.equal(compassId(null, null), null);
+});
+
+test("ikon dari kode BMKG atau teks", () => {
+  assert.equal(weatherIcon(0, null), "cerah");
+  assert.equal(weatherIcon(102, null), "cerah-berawan");
+  assert.equal(weatherIcon(4, null), "berawan-tebal");
+  assert.equal(weatherIcon(45, null), "kabut");
+  assert.equal(weatherIcon(80, null), "hujan-ringan");
+  assert.equal(weatherIcon(63, null), "hujan-lebat");
+  assert.equal(weatherIcon(97, null), "petir");
+  assert.equal(weatherIcon(null, "Hujan Petir"), "petir");
+  assert.equal(weatherIcon(null, "Berawan Tebal"), "berawan-tebal");
+  assert.equal(weatherIcon(999, "Cerah Berawan"), "cerah-berawan");
+  assert.equal(weatherIcon(null, "Udara Kabur"), "kabut");
+  assert.equal(weatherIcon(null, "??"), null);
+});
+
+test("adm4: env (koma, validasi) lalu kandidat pangkalan; tanpa duplikat; URL ter-encode", () => {
+  assert.deepEqual(adm4Candidates(null), [...HOMEPORT_ADM4_CANDIDATES]);
+  assert.equal(HOMEPORT_ADM4_CANDIDATES[0], "31.72.02.1001");
+  assert.deepEqual(adm4Candidates(" 31.72.05.1001, bad, 31.72.02.1001 ;x"), ["31.72.05.1001", ...HOMEPORT_ADM4_CANDIDATES]);
+  assert.deepEqual(adm4Candidates("31.72.05.1001&x=1"), [...HOMEPORT_ADM4_CANDIDATES]);
+  assert.deepEqual(adm4Candidates(null, "31.71.03.1001")[0], "31.71.03.1001");
+  assert.equal(forecastUrl("31.72.02.1001"), "https://api.bmkg.go.id/publik/prakiraan-cuaca?adm4=31.72.02.1001");
+  assert.equal(maritimeUrl(null), null);
+  assert.equal(maritimeUrl("../etc/passwd"), null);
+  assert.equal(maritimeUrl("a/b"), null);
+  assert.equal(maritimeUrl("X.01_Perairan Uji"), "https://peta-maritim.bmkg.go.id/public_api/perairan/X.01_Perairan%20Uji.json");
+});
+
+test("gelombang: rentang, kode WMO, kategori BMKG", () => {
+  assert.deepEqual(parseWaveRange("0.5 - 1.25 m"), { min: 0.5, max: 1.25 });
+  assert.deepEqual(parseWaveRange("0,5–1,25 m"), { min: 0.5, max: 1.25 });
+  assert.deepEqual(parseWaveRange("1.25 s.d. 2.5 m"), { min: 1.25, max: 2.5 });
+  assert.deepEqual(parseWaveRange("2 m"), { min: 2, max: 2 });
+  assert.equal(parseWaveRange("2.5 - 1.0 m"), null);
+  assert.equal(parseWaveRange(""), null);
+  assert.deepEqual([0, 0.05, 0.1, 0.3, 0.5, 1.25, 2, 2.5, 4, 6, 9, 14, 20].map(waveCodeFromHeight), [0, 1, 1, 2, 2, 3, 4, 4, 5, 6, 7, 8, 9]);
+  assert.equal(waveCodeFromHeight(-1), null);
+  assert.equal(waveCodeFromCategory("Rendah"), 3);
+  assert.equal(waveCodeFromCategory("Sangat Tinggi"), 6);
+  assert.equal(waveCodeFromCategory("Sangat Ekstrem"), 8);
+  assert.equal(waveCodeFromCategory("Ekstrem"), 7);
+  assert.equal(waveCodeFromCategory("?"), null);
+});
+
+test("maritim: entri yang berlaku sekarang, kode WMO, peringatan, angin knot", () => {
+  const day = parseBmkgMaritime(MAR, T("2026-11-30T05:00:00Z"));
+  assert.equal(day.source, "BMKG Maritim");
+  assert.equal(day.area, "Perairan Uji Teluk Jakarta");
+  assert.equal(day.wave_cat, "Rendah");
+  assert.equal(day.wave_max_m, 1.25);
+  assert.equal(day.sea_state, 3);
+  assert.equal(day.warning, null);              // "NIL"
+  assert.equal(day.wind_kn_max, 12);
+  assert.equal(day.valid_from, "2026-11-30T00:00:00.000Z");
+  const night = parseBmkgMaritime(MAR, T("2026-11-30T15:00:00Z"));
+  assert.equal(night.sea_state, 4);
+  assert.equal(night.warning, "Waspada hujan disertai angin kencang");
+  const next = parseBmkgMaritime(MAR, T("2026-12-01T03:00:00Z"));
+  assert.equal(next.wave_desc, null);
+  assert.equal(next.sea_state, 2);              // dari kategori "Tenang"
+  assert.equal(next.wind_kn_min, 2);
+  const before = parseBmkgMaritime(MAR, T("2026-11-29T20:00:00Z"));
+  assert.equal(before.wave_cat, "Rendah");      // belum berlaku → entri berikutnya yang terdekat
+  assert.equal(parseBmkgMaritime(MAR, T("2026-12-02T00:00:00Z")), null);
+});
+
+/* ---------------------------------------------------------------- layanan dengan fetch palsu */
+
+function fakeFetch(map) {
+  const calls = [];
+  const fn = async (url, timeoutMs) => {
+    calls.push({ url, timeoutMs });
+    const v = map(url);
+    if (v instanceof Error) throw v;
+    return v === undefined ? null : clone(v);
+  };
+  fn.calls = calls;
+  return fn;
+}
+
+test("layanan: kandidat pertama berhasil → ok, tersimpan di cache, permintaan berikut tanpa jaringan", async () => {
+  const cache = newWeatherCache();
+  const now = T("2026-11-30T08:10:00Z");
+  const f = fakeFetch(() => OK);
+  const r = await loadWeather({ fetchJson: f, nowMs: now, cache });
+  assert.equal(r.ok, true);
+  assert.equal(r.adm4, "31.72.02.1001");
+  assert.equal(r.weather_desc, "Hujan Sedang");
+  assert.equal(r.stale, false);
+  assert.equal(f.calls.length, 1);
+  assert.ok(f.calls[0].timeoutMs <= 5000 && f.calls[0].timeoutMs > 0);
+  const r2 = await loadWeather({ fetchJson: f, nowMs: now + 5 * 60_000, cache });
+  assert.equal(r2.ok, true);
+  assert.equal(f.calls.length, 1);
+  await loadWeather({ fetchJson: f, nowMs: now + FORECAST_FRESH_MS + 1, cache });
+  assert.equal(f.calls.length, 2);
+});
+
+test("layanan: kandidat gagal/lain wilayah dilewati, yang pertama yang memberi data dipakai", async () => {
+  const cache = newWeatherCache();
+  const withAdm4 = (adm4, desa) => { const j = clone(OK); j.lokasi.adm4 = adm4; j.lokasi.desa = desa; j.data[0].lokasi = { ...j.lokasi }; return j; };
+  const wrongArea = withAdm4("31.99.99.9999", "Wilayah lain");   // jawaban untuk wilayah lain → dilewati
+  const kebonBawang = withAdm4("31.72.02.1002", "Kebon Bawang");
+  const f = fakeFetch(url => url.endsWith("31.72.02.1001") ? new Error("timeout")
+    : url.endsWith("31.72.03.1001") ? wrongArea
+    : url.endsWith("31.72.02.1002") ? kebonBawang : undefined);
+  const r = await loadWeather({ fetchJson: f, nowMs: T("2026-11-30T08:10:00Z"), cache });
+  assert.equal(r.ok, true);
+  assert.equal(r.adm4, "31.72.02.1002");
+  assert.equal(r.location.desa, "Kebon Bawang");
+  assert.deepEqual(f.calls.map(c => c.url.split("adm4=")[1]), ["31.72.02.1001", "31.72.03.1001", "31.72.02.1002"]);
+  assert.equal(cache.preferredAdm4, "31.72.02.1002");
+  // berikutnya (setelah cache kedaluwarsa) kode yang berhasil dicoba lebih dulu
+  await loadWeather({ fetchJson: f, nowMs: T("2026-11-30T08:10:00Z") + FORECAST_FRESH_MS + 1, cache });
+  assert.equal(f.calls[3].url.split("adm4=")[1], "31.72.02.1002");
+});
+
+test("layanan: env BMKG_ADM4 dicoba lebih dulu", async () => {
+  const f = fakeFetch(() => OK);
+  const cache = newWeatherCache();
+  const r = await loadWeather({ fetchJson: f, nowMs: T("2026-11-30T08:10:00Z"), cache, adm4Env: "31.72.02.1001" });
+  assert.equal(r.ok, true);
+  const f2 = fakeFetch(() => undefined);
+  await loadWeather({ fetchJson: f2, nowMs: T("2026-11-30T08:10:00Z"), cache: newWeatherCache(), adm4Env: "31.72.05.1001" });
+  assert.equal(f2.calls[0].url.split("adm4=")[1], "31.72.05.1001");
+  assert.equal(f2.calls.length, 4);           // paling banyak 4 percobaan
+});
+
+test("layanan: semua gagal → {ok:false} dengan pesan UI, tanpa rincian galat", async () => {
+  const f = fakeFetch(() => new Error("ECONNRESET secret-detail"));
+  const r = await loadWeather({ fetchJson: f, nowMs: T("2026-11-30T08:10:00Z"), cache: newWeatherCache() });
+  assert.deepEqual(Object.keys(r), ["ok", "source", "reason", "message", "checked_at"]);
+  assert.equal(r.ok, false);
+  assert.equal(r.message, WEATHER_FAIL_MESSAGE);
+  assert.equal(r.message, "Data BMKG tidak dapat dimuat");
+  assert.ok(!JSON.stringify(r).includes("secret"));
+  assert.deepEqual(weatherFail(0).ok, false);
+  // JSON valid tapi data terlalu jauh dari sekarang → gagal juga
+  const r2 = await loadWeather({ fetchJson: fakeFetch(() => OK), nowMs: T("2027-01-01T00:00:00Z"), cache: newWeatherCache() });
+  assert.equal(r2.ok, false);
+});
+
+test("layanan: BMKG gagal → data terakhir ≤ 6 jam dipakai dengan stale:true; lebih tua → gagal", async () => {
+  const cache = newWeatherCache();
+  const t0 = T("2026-11-30T06:00:00Z");
+  assert.equal((await loadWeather({ fetchJson: fakeFetch(() => OK), nowMs: t0, cache })).ok, true);
+  const down = fakeFetch(() => undefined);
+  const r = await loadWeather({ fetchJson: down, nowMs: t0 + 2 * 3600_000, cache });
+  assert.equal(r.ok, true);
+  assert.equal(r.stale, true);
+  assert.equal(r.fetched_at, new Date(t0).toISOString());
+  assert.equal(r.valid_at, "2026-11-30T09:00:00.000Z");   // entri dipilih ulang terhadap waktu sekarang
+  const r2 = await loadWeather({ fetchJson: down, nowMs: t0 + FORECAST_STALE_MS + 1, cache });
+  assert.equal(r2.ok, false);
+});
+
+test("layanan: anggaran waktu menghentikan percobaan", async () => {
+  let clock = 0;
+  const f = async () => { clock += 4000; return null; };
+  const r = await loadWeather({ fetchJson: f, nowMs: T("2026-11-30T08:10:00Z"), cache: newWeatherCache(), clock: () => clock, budgetMs: 8000 });
+  assert.equal(r.ok, false);
+  assert.equal(clock, 8000);   // dua percobaan × 4 s lalu berhenti (sisa < 0,5 s)
+});
+
+test("layanan: maritim opsional (env BMKG_MARITIME_AREA); gagal maritim tidak menggagalkan cuaca", async () => {
+  const now = T("2026-11-30T08:10:00Z");
+  const f = fakeFetch(url => url.includes("peta-maritim") ? MAR : OK);
+  const r = await loadWeather({ fetchJson: f, nowMs: now, cache: newWeatherCache(), marineAreaEnv: "X.00_Perairan Uji Teluk Jakarta" });
+  assert.equal(r.ok, true);
+  assert.equal(r.marine.sea_state, 3);
+  assert.equal(r.marine.wave_cat, "Rendah");
+  assert.ok(f.calls.some(c => c.url === "https://peta-maritim.bmkg.go.id/public_api/perairan/X.00_Perairan%20Uji%20Teluk%20Jakarta.json"));
+  const g = fakeFetch(url => url.includes("peta-maritim") ? new Error("down") : OK);
+  const r2 = await loadWeather({ fetchJson: g, nowMs: now, cache: newWeatherCache(), marineAreaEnv: "X.00_Perairan Uji" });
+  assert.equal(r2.ok, true);
+  assert.equal(r2.marine, null);
+  const h = fakeFetch(() => OK);
+  const r3 = await loadWeather({ fetchJson: h, nowMs: now, cache: newWeatherCache(), marineAreaEnv: "../bad" });
+  assert.equal(r3.marine, null);
+  assert.equal(h.calls.length, 1);             // area tidak sah → tidak ada permintaan maritim
+});
+
+/* ---------------------------------------------------------------- fetch nyata ke server HTTP lokal (bukan BMKG) */
+
+test("createFetchJson: 200 JSON, non-2xx, JSON rusak, terlalu besar, waktu habis → null tanpa melempar", async () => {
+  const { createServer } = await import("node:http");
+  const { createFetchJson, MAX_RESPONSE_BYTES } = await import("./bmkg.ts");
+  const okBody = JSON.stringify(OK);
+  const server = createServer((req, res) => {
+    if (req.headers.authorization || req.headers.cookie) { res.writeHead(400); res.end(); return; } // tidak boleh ada kredensial
+    if (req.url === "/ok") { res.writeHead(200, { "content-type": "application/json" }); res.end(okBody); return; }
+    if (req.url === "/500") { res.writeHead(500); res.end("{}"); return; }
+    if (req.url === "/bad") { res.writeHead(200); res.end("<html>bukan json</html>"); return; }
+    if (req.url === "/big-declared") { res.writeHead(200, { "content-length": String(MAX_RESPONSE_BYTES + 1) }); res.end(); return; }
+    if (req.url === "/big-stream") {
+      res.writeHead(200, { "content-type": "application/json" });
+      const chunk = "x".repeat(64 * 1024); let sent = 0;
+      const pump = () => { while (sent <= MAX_RESPONSE_BYTES + chunk.length) { sent += chunk.length; if (!res.write(chunk)) { res.once("drain", pump); return; } } res.end(); };
+      pump(); return;
+    }
+    if (req.url === "/slow") { setTimeout(() => { res.writeHead(200); res.end(okBody); }, 1500); return; }
+    res.writeHead(404); res.end();
+  });
+  await new Promise(r => server.listen(0, "127.0.0.1", r));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  try {
+    const fj = createFetchJson();
+    const ok = await fj(base + "/ok", 3000);
+    assert.equal(parseBmkgForecast(ok).location.desa, "Tanjung Priok");
+    assert.equal(await fj(base + "/500", 3000), null);
+    assert.equal(await fj(base + "/bad", 3000), null);
+    assert.equal(await fj(base + "/big-declared", 3000), null);
+    assert.equal(await fj(base + "/big-stream", 5000), null);
+    assert.equal(await fj(base + "/404", 3000), null);
+    const t0 = Date.now();
+    assert.equal(await fj(base + "/slow", 200), null);
+    assert.ok(Date.now() - t0 < 1400, "timeout dihormati");
+    assert.equal(await fj("http://127.0.0.1:1/tidak-ada", 1000), null);
+  } finally {
+    server.closeAllConnections?.();
+    await new Promise(r => server.close(r));
+  }
+});

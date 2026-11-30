@@ -1,0 +1,138 @@
+# ALNAV DMS — Cuaca dari BMKG (version 2.1.7)
+
+Owner decision (30 Nov 2026): the dashboard "Cuaca" card shows the **current BMKG data only** (not ship sensors, not the
+navigation simulation) and always shows BMKG's own weather description ("Kondisi cuaca"). It must never be left as a bare
+"—" or empty: when BMKG cannot be reached the card says **"Data BMKG tidak dapat dimuat"**.
+
+## Source
+
+| What | Endpoint | Notes |
+|---|---|---|
+| Weather forecast per kelurahan (adm4) | `GET https://api.bmkg.go.id/publik/prakiraan-cuaca?adm4=<kode>` | Public, no key. 3-hourly entries for ~3 days. |
+| Maritime forecast per sea area (optional) | `GET https://peta-maritim.bmkg.go.id/public_api/perairan/<area>.json` | Public, no key. Only fetched when `BMKG_MARITIME_AREA` is set. |
+
+Documented forecast JSON (fields the parser uses; everything else is ignored):
+
+```
+{ "lokasi": { "adm4", "desa", "kecamatan", "kotkab", "provinsi", "lat", "lon", "timezone" },
+  "data": [ { "lokasi": {...}, "cuaca": [ [ { "datetime" (UTC ISO), "utc_datetime", "local_datetime",
+      "t" (°C), "hu" (%), "weather" (code), "weather_desc", "weather_desc_en", "ws" (km/h), "wd_deg", "wd", "wd_to",
+      "vs" (m), "vs_text", "tcc" (%), "tp" (mm), "analysis_date" }, ... ], [ ...next day... ] ] } ] }
+```
+
+Maritime JSON (fields used): top level `name`, `code`; `data[]` with `valid_from`, `valid_to` (`"YYYY-MM-DD HH:mm UTC"`),
+`weather`, `wave_cat`, `wave_desc` (e.g. `"0.5 - 1.25 m"`), `wind_from`, `wind_to`, `wind_speed_min/max` (knots),
+`warning_desc` (`"NIL"` = none).
+
+**Attribution (required by BMKG's public data terms):** BMKG must be named as the data source wherever the data is shown.
+The card shows `Sumber: BMKG · <desa/kecamatan> · prakiraan <HH.MM WIB>`; the API returns `attribution`
+("BMKG (Badan Meteorologi, Klimatologi, dan Geofisika)") and the location names from BMKG's own response.
+BMKG's public data page also states a request limit (60 requests per minute per IP at the time of writing) — the caching
+below keeps the app far below it. Re-check the current terms at data.bmkg.go.id before changing caching.
+
+## Location (adm4) choice
+
+The homeport of KRI ALAMANG-644 is Tanjung Priok, Jakarta Utara. `adm4` is the Kemendagri level-IV code (kelurahan).
+The route tries, in order (first one that returns usable data wins, at most 4 attempts):
+
+1. `BMKG_ADM4` (Vercel env, optional; one code or a comma-separated list; only the format `NN.NN.NN.NNNN` is accepted),
+2. `31.72.02.1001` — expected: Kel. Tanjung Priok, Kec. Tanjung Priok, Kota Adm. Jakarta Utara,
+3. `31.72.03.1001` — Jakarta Utara, neighbouring port kecamatan (fallback if the kecamatan numbering differs),
+4. `31.72.02.1002` — expected: Kel. Kebon Bawang, Kec. Tanjung Priok,
+5. `31.71.03.1001` — Kel. Kemayoran, Jakarta Pusat (BMKG's own documentation example; last-resort fallback, ~7 km inland).
+
+A response whose `lokasi.adm4` differs from the requested code is rejected. The code that worked is remembered per server
+instance and tried first next time. **Which code is used is visible in every response (`adm4`, `location.desa`,
+`location.kecamatan`)**, and the card shows BMKG's location name, so the display stays honest even if a fallback is used.
+
+Verification status: the build container cannot reach BMKG hosts (network policy), so the codes above are **not yet
+verified live**. On the Vercel Preview open `/api/weather` and check `ok: true`, `adm4` and `location.kecamatan`
+("Tanjung Priok" expected). Then pin the verified code with `BMKG_ADM4` (Preview + Production) and record it here.
+
+## API: `GET /api/weather` (src/app/api/weather/route.ts)
+
+Public, read-only, no auth, no secrets, no unit/user data. Always HTTP 200 with JSON.
+
+Success:
+
+```json
+{
+  "ok": true, "source": "BMKG", "attribution": "BMKG (Badan Meteorologi, Klimatologi, dan Geofisika)",
+  "adm4": "31.72.02.1001",
+  "location": { "desa": "…", "kecamatan": "…", "kotkab": "…", "provinsi": "…", "lat": -6.1, "lon": 106.88 },
+  "valid_at": "2026-11-30T09:00:00.000Z", "local_datetime": "2026-11-30 16:00:00", "tz": "WIB",
+  "weather_desc": "Hujan Sedang", "weather_desc_en": "Rain", "weather_code": 61, "icon": "hujan", "is_day": true,
+  "t": 30, "hu": 72, "ws": 10, "ws_kmh": 18.5, "wd_deg": 135, "wd": "SE", "wd_id": "tenggara", "wd_to": "NW",
+  "vs_text": "< 8 km", "vs_m": 7300, "tcc": 100, "tp": 3.4,
+  "analysis_date": "2026-11-30T00:00:00", "fetched_at": "2026-11-30T08:09:00.000Z", "stale": false,
+  "marine": null
+}
+```
+
+(values above come from the synthetic test fixture, not from BMKG)
+
+- `weather_desc` — BMKG's Indonesian description; always present when `ok` (entries without a description or a known
+  BMKG weather code are discarded; a known code is mapped to BMKG's own wording).
+- `ws` — **knots**, converted from BMKG's km/h (`÷ 1.852`, 1 decimal); `ws_kmh` is the original value.
+- `wd_deg`, `wd`, `wd_id` — direction the wind blows **from** (degrees, BMKG compass code, Indonesian 16-point name as used
+  on the dashboard, e.g. "Dari timur-tenggara"). `wd_to` is BMKG's "towards" code.
+- `icon` — one of `cerah`, `cerah-berawan`, `berawan`, `berawan-tebal`, `kabut`, `hujan-ringan`, `hujan`, `hujan-lebat`,
+  `petir`, or `null`; `is_day` from the local hour (06–18). No BMKG image URL is passed to the browser.
+- `local_datetime` + `tz` — local time of the chosen forecast entry ("prakiraan 16.00 WIB"); `valid_at` is the same in UTC.
+- Any numeric field may be `null` when BMKG did not send it or it was out of range — show "—" for that single value only.
+- `stale: true` — BMKG is failing right now and the last good forecast (≤ 6 h old) is served; the entry is still re-picked
+  for the current time. Show the forecast time as usual (optionally "data terakhir").
+- `marine` — `null`, or `{ source: "BMKG Maritim", area, area_code, valid_from, valid_to, wave_cat, wave_desc,
+  wave_min_m, wave_max_m, sea_state (WMO 0–9), weather, wind_from, wind_to, wind_kn_min, wind_kn_max, warning }`.
+
+Failure (BMKG unreachable, timeout, bad/empty data, no forecast within ±6 h of now):
+
+```json
+{ "ok": false, "source": "BMKG", "reason": "unavailable", "message": "Data BMKG tidak dapat dimuat", "checked_at": "…" }
+```
+
+No error details, URLs or stack traces are ever returned.
+
+### Sea state (Hidrografi bar)
+
+`marine.sea_state` is the WMO sea-state code (table 3700) from the upper bound of BMKG's wave range:
+0 = 0 m, 1 ≤ 0.1, 2 ≤ 0.5, 3 ≤ 1.25, 4 ≤ 2.5, 5 ≤ 4, 6 ≤ 6, 7 ≤ 9, 8 ≤ 14, 9 > 14 m. Without a range, BMKG's category
+is mapped: Tenang 2, Rendah 3, Sedang 4, Tinggi 5, Sangat Tinggi 6, Ekstrem 7, Sangat Ekstrem 8. Show BMKG's own
+`wave_cat` / `wave_desc` next to the bar.
+
+The maritime area is **opt-in**: set `BMKG_MARITIME_AREA` to the area file name used by peta-maritim.bmkg.go.id
+(`<kode>_<nama perairan>`, e.g. the area covering Teluk Jakarta / Kepulauan Seribu; only `A–Z a–z 0–9 . _ - ( )` and
+spaces, no `/` or `..`). The area code was not verifiable from the build container; until it is set, `marine` is `null`
+and the Hidrografi bar falls back to the labelled simulation (only while the navigation simulation runs) or "—".
+
+## Caching, timeouts, failure behaviour
+
+- CDN: success `Cache-Control: public, max-age=300, s-maxage=900, stale-while-revalidate=1800`;
+  failure `public, max-age=30, s-maxage=60, stale-while-revalidate=60` (recovers within a minute).
+- Server instance memory: a good forecast is reused for 15 min (maritime 30 min); if BMKG then fails, the last good forecast
+  is served for up to 6 h with `stale: true`.
+- Each BMKG request: 5 s timeout (`AbortSignal.timeout`), whole forecast lookup ≤ 8 s, at most 4 adm4 attempts; maritime is
+  fetched in parallel and its failure never fails the weather response. `maxDuration` 15 s.
+- Responses larger than 1 MB, non-2xx statuses and invalid JSON are treated as "no data". No cookies or credentials are sent.
+- Route is `force-dynamic` (never pre-rendered at build time, so builds never call BMKG).
+
+## Security
+
+- No API key exists or is needed; nothing secret is stored. `BMKG_ADM4` / `BMKG_MARITIME_AREA` are plain configuration.
+- Outbound hosts are fixed in code (`api.bmkg.go.id`, `peta-maritim.bmkg.go.id`); env values are validated against strict
+  patterns and URL-encoded, so they cannot redirect requests elsewhere.
+- All BMKG text is cleaned (control characters removed, length-limited) and rendered by React as text.
+
+## Files and tests
+
+- `src/app/bmkg.ts` — pure parser + service (`parseBmkgForecast`, `pickClosest`, `parseBmkgMaritime`, `loadWeather`,
+  `createFetchJson`, …). Network is injected.
+- `src/app/api/weather/route.ts` — the route.
+- `src/app/bmkg.test.mjs` — `node src/app/bmkg.test.mjs` (23 tests: parsing, tolerance to malformed data, knots, compass,
+  icons, time zones, closest entry, adm4 fallback/order, stale fallback, time budget, maritime, and the real fetch path
+  against a local HTTP server: non-2xx, bad JSON, oversize, timeout).
+- `src/app/__fixtures__/bmkg-prakiraan-cuaca.json`, `bmkg-prakiraan-cuaca-rusak.json`, `bmkg-maritim-perairan.json` —
+  fixtures in BMKG's documented shape; **all values are synthetic** (marked `_catatan`), never shown as weather.
+
+Not verified yet (needs the Vercel Preview): live BMKG responses, the adm4 code actually used, CDN caching headers in
+practice, the maritime area file name.
