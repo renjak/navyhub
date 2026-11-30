@@ -548,6 +548,10 @@ test("METAR mentah: grup jarak pandang sesudah angin", () => {
   assert.equal(metarVisibilityM("WIHH 301400Z 13004KT 0800NDV FG 25/25 Q1010"), 800);
   assert.equal(metarVisibilityM("WIHH 301400Z 13004KT ////// 27/24"), null);
   assert.equal(metarVisibilityM("bukan metar"), null);
+  // tren tidak dipakai sebagai pengamatan; angin tak terbaca tetap jangkar
+  assert.equal(metarVisibilityM("WIHH 301400Z ///// 27/24 Q1009 TEMPO 27015KT 3000 TSRA"), null);
+  assert.equal(metarVisibilityM("WIHH 301400Z /////KT 6000 FEW020 27/24 Q1009 TEMPO 27015KT 3000 TSRA"), 6000);
+  assert.equal(metarVisibilityM("WIHH 301400Z 13004KT 9999 FEW020 27/24 Q1009 BECMG 2000 BR"), 10000);
 });
 
 test("METAR JSON: urutan stasiun, data basi diabaikan, cadangan visib", () => {

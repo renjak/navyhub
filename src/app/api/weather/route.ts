@@ -18,6 +18,9 @@ export const maxDuration = 15;
    (FAIL_MEMO_MS) dan satu pemuatan bersama untuk permintaan serentak di src/app/bmkg.ts. */
 const CACHE_OK = "public, max-age=300, s-maxage=900, stale-while-revalidate=1800";
 const CACHE_FAIL = "no-store";
+/* 2.1.8: sukses tetapi jarak pandang belum ada (BMKG kosong dan METAR gagal) → simpan sebentar saja, agar CDN tidak
+   menahan jarak pandang kosong selama 15 menit. */
+const CACHE_OK_NO_VS = "public, max-age=60, s-maxage=60";
 
 /* Cache per instance fungsi (data BMKG publik, bukan data pengguna). */
 const cache: WeatherCache = newWeatherCache();
@@ -33,6 +36,6 @@ export async function GET() {
   });
   return NextResponse.json(body, {
     status: 200,
-    headers: { "cache-control": body.ok ? CACHE_OK : CACHE_FAIL },
+    headers: { "cache-control": !body.ok ? CACHE_FAIL : body.vs_text === null && body.vs_m === null ? CACHE_OK_NO_VS : CACHE_OK },
   });
 }

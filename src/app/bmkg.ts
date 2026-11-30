@@ -453,6 +453,8 @@ export const METAR_URL = "https://aviationweather.gov/api/data/metar?ids=" + MET
 export const METAR_MAX_AGE_MS = 3 * 3600_000;
 export const METAR_FRESH_MS = 20 * 60_000;
 export const METAR_TIMEOUT_MS = 3000;
+/** Anggaran total satu pemuatan (prakiraan + METAR) agar tetap di bawah batas klien Dasbor (12 s). */
+export const TOTAL_BUDGET_MS = 9500;
 
 /** Meter → teks gaya BMKG: ≥ 9999 m "> 10 km", ≥ 5 km dibulatkan km, di bawahnya satu desimal ("4,5 km"). */
 export function visibilityText(m: number): string {
@@ -462,10 +464,13 @@ export function visibilityText(m: number): string {
 }
 
 /** Jarak pandang (meter) dari METAR mentah: grup sesudah angin (dan sesudah grup arah angin berubah dddVddd);
-    "9999" → 10000, "CAVOK" → 10000; selain itu null. */
+    "9999" → 10000, "CAVOK" → 10000; selain itu null. Hanya bagian pengamatan (sebelum TEMPO/BECMG/NOSIG/RMK) —
+    prakiraan tren tidak pernah dipakai sebagai pengamatan. Angin tak terbaca ("/////KT") tetap diterima sebagai jangkar. */
 export function metarVisibilityM(raw: string): number | null {
-  const toks = raw.trim().split(/\s+/);
-  const wi = toks.findIndex(t => /^(\d{3}|VRB)\d{2,3}(G\d{2,3})?(KT|MPS)$/.test(t));
+  const all = raw.trim().split(/\s+/);
+  const cut = all.findIndex(t => /^(TEMPO|BECMG|NOSIG|RMK|FM\d{4,6}|TL\d{4}|AT\d{4})$/.test(t));
+  const toks = cut < 0 ? all : all.slice(0, cut);
+  const wi = toks.findIndex(t => /^((\d{3}|VRB)\d{2,3}(G\d{2,3})?|\/{5})(KT|MPS)$/.test(t));
   if (wi < 0) return null;
   for (let i = wi + 1; i < Math.min(toks.length, wi + 3); i++) {
     const t = toks[i];
@@ -687,13 +692,13 @@ async function loadMarine(o: LoadOpts): Promise<MarineView | null> {
 }
 
 /** Cadangan jarak pandang dari METAR (hanya dipanggil bila prakiraan BMKG tidak memuatnya); cache 20 menit, memo gagal. */
-async function loadMetar(o: LoadOpts): Promise<ReturnType<typeof parseMetarVisibility>> {
+async function loadMetar(o: LoadOpts, timeoutMs = METAR_TIMEOUT_MS): Promise<ReturnType<typeof parseMetarVisibility>> {
   const c = o.cache.metar;
   const cached = () => (c ? parseMetarVisibility(c.json, o.nowMs) : null);
   if (c && o.nowMs - c.at >= 0 && o.nowMs - c.at < METAR_FRESH_MS) return cached();
-  if (failMemoActive(o.cache.metarFailAt, o.nowMs)) return cached();
+  if (failMemoActive(o.cache.metarFailAt, o.nowMs) || timeoutMs < 500) return cached();
   let json: unknown = null;
-  try { json = await o.fetchJson(METAR_URL, METAR_TIMEOUT_MS); } catch { json = null; }
+  try { json = await o.fetchJson(METAR_URL, timeoutMs); } catch { json = null; }
   if (Array.isArray(json)) { o.cache.metar = { at: o.nowMs, json }; o.cache.metarFailAt = null; }
   else o.cache.metarFailAt = o.nowMs;
   return parseMetarVisibility(json, o.nowMs) ?? cached();
@@ -714,6 +719,8 @@ export function loadWeather(o: LoadOpts): Promise<WeatherResponse> {
 async function loadWeatherOnce(o: LoadOpts): Promise<WeatherResponse> {
   /* checked_at pada kegagalan = awal percobaan BMKG yang benar-benar terakhir dilakukan (memo), bukan waktu permintaan. */
   const failed = () => weatherFail(failMemoActive(o.cache.forecastFailAt, o.nowMs) ? o.cache.forecastFailAt! : o.nowMs);
+  const clock = o.clock ?? Date.now;
+  const started = clock();
   try {
     const [f, marine] = await Promise.all([
       loadForecast(o).catch(() => null),
@@ -723,7 +730,8 @@ async function loadWeatherOnce(o: LoadOpts): Promise<WeatherResponse> {
     const out = buildWeatherPayload(f.fc, o.nowMs, { adm4: f.adm4, fetchedAt: f.at, stale: f.stale, marine });
     if (!out) return failed();
     if (out.vs_text === null && out.vs_m === null) {
-      const mt = await loadMetar(o).catch(() => null);
+      const left = TOTAL_BUDGET_MS - (clock() - started);
+      const mt = await loadMetar(o, Math.max(0, Math.min(METAR_TIMEOUT_MS, left))).catch(() => null);
       if (mt) { out.vs_text = mt.vsText; out.vs_m = mt.vsM; out.vs_source = "metar:" + mt.station; }
     }
     return out;
