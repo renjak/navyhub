@@ -1,6 +1,8 @@
 "use client";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
-import { OPS_DEPTS, OpsConfirm, OpsDialog, OpsTabs, atWib, isDateKey, isMissingTable, takeOpsTab, who, type OpsProps } from "./Readiness";
+import { OPS_DEPTS, OpsConfirm, OpsDialog, OpsTabs, SeedChip, atWib, isDateKey, isMissingTable, takeOpsTab, who, type OpsProps } from "./Readiness";
+import { byFocusId, useFocusAfterReload } from "./focusReturn";
+import { IS_WEB_DEMO } from "./demo/mode";
 import { dateId, depLabel, friendlyError, nfId, todayWib } from "./displayId";
 import { isMainTank } from "./stockGroups";
 import "./styles/ops.css";
@@ -22,7 +24,7 @@ type Row = Record<string, any>;
 type Plan = {
   id: string; department_code: string; plan_date: string; title: string | null; notes: string | null; status: "draf" | "diajukan" | "disetujui";
   created_by: string; created_by_name: string | null; created_at: string; updated_at: string; submitted_by_name: string | null; submitted_at: string | null;
-  approved_by_name: string | null; approved_at: string | null; commander_note: string | null;
+  approved_by_name: string | null; approved_at: string | null; commander_note: string | null; is_seed?: boolean | null;
 };
 /** Baris di penyunting: angka stok tetap angka (atau null), jumlah diminta berupa teks isian. */
 export type DraftLine = {
@@ -31,7 +33,8 @@ export type DraftLine = {
 };
 type Props = OpsProps & { canAccessClassV?: boolean };
 
-const PLAN_COLS = "id,department_code,plan_date,title,notes,status,created_by,created_by_name,created_at,updated_at,submitted_by_name,submitted_at,approved_by_name,approved_at,commander_note";
+/* is_seed hanya ada di database demo (rencana contoh tidak dapat dihapus); kueri produksi tidak berubah. */
+const PLAN_COLS = "id,department_code,plan_date,title,notes,status,created_by,created_by_name,created_at,updated_at,submitted_by_name,submitted_at,approved_by_name,approved_at,commander_note" + (IS_WEB_DEMO ? ",is_seed" : "");
 const LINE_COLS = "id,plan_id,item_id,item_name,unit_of_measure,supply_class,current_qty,minimum_qty,capacity_qty,requested_qty,notes,created_at";
 const INV_COLS = "id,item_code,item_name,category,supply_class,department_code,unit_of_measure,stock_ready,minimum_stock,capacity_liters,is_active";
 const INACTIVE = "Rencana bekal ulang belum aktif di database ini.";
@@ -43,6 +46,8 @@ const round2 = (n: number) => Math.round(n * 100) / 100;
 let keySeq = 0;
 const newKey = () => `l${Date.now().toString(36)}${(keySeq++).toString(36)}`;
 const planTitle = (p: Pick<Plan, "title" | "department_code">) => (p.title && p.title.trim() ? p.title.trim() : `Rencana Bekal Ulang ${depLabel(p.department_code)}`);
+/** Rencana contoh di demo web (is_seed): tidak dapat dihapus, ditandai "Contoh". Di produksi selalu false. */
+const isSeedPlan = (p: Pick<Plan, "is_seed"> | null | undefined) => IS_WEB_DEMO && p?.is_seed === true;
 
 /** Hak akun (cermin private.can_manage_resupply dan persetujuan Komandan/Admin). Tarik kembali = canManage
     (akun yang berhak mengajukan rencana departemen itu). */
@@ -90,6 +95,10 @@ export default function Resupply(p: Props) {
   const [filter, setFilter] = useState<"semua" | Plan["status"]>("semua");
   const [open, setOpen] = useState<Plan | "new" | null>(null);
   const [withdraw, setWithdraw] = useState<Plan | null>(null), [wBusy, setWBusy] = useState(false), [wErr, setWErr] = useState("");
+  const noticeRef = useRef<HTMLParagraphElement | null>(null);
+  /* fokus setelah aksi: tombol pembuka dapat hilang saat daftar dimuat ulang (focusReturn.ts) */
+  const keepFocus = useFocusAfterReload(plans);
+  const cardOrNotice = (id: unknown) => () => byFocusId(id) ?? noticeRef.current;
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -100,7 +109,8 @@ export default function Resupply(p: Props) {
     setPlans(list);
     if (list.length) {
       const r = await sb.from("resupply_plan_items").select("plan_id").in("plan_id", list.map(x => x.id)).limit(5000);
-      const m: Record<string, number> = {};
+      /* kueri berhasil: rencana tanpa baris = 0 baris (bukan "—"); "— baris" hanya bila jumlah gagal dimuat */
+      const m: Record<string, number> = Object.fromEntries(list.map(x => [x.id, 0]));
       for (const x of (r.error ? [] : r.data || []) as Row[]) m[x.plan_id] = (m[x.plan_id] || 0) + 1;
       setCounts(r.error ? {} : m);
     } else setCounts({});
@@ -116,6 +126,7 @@ export default function Resupply(p: Props) {
       const { data, error } = await sb.from("resupply_plans").update({ status: "draf" }).eq("id", pl.id).eq("unit_id", unitId).eq("status", "diajukan").select("id");
       if (error) { setWErr("Rencana gagal ditarik kembali: " + friendlyError(error)); return; }
       if (!data?.length) { setWErr("Rencana tidak dapat ditarik kembali (sudah diproses atau Anda tidak berwenang)."); void load(); return; }
+      keepFocus(cardOrNotice(pl.id));
       setWithdraw(null);
       setMsg(`${planTitle(pl)} ditarik kembali menjadi draf; baris rencana dapat diubah lagi.`);
       await load();
@@ -144,13 +155,13 @@ export default function Resupply(p: Props) {
       </div>}
       {!inactive && !rights.depts.length && !rights.canApprove && <p className="dg-note">Rencana disusun oleh Kepala Departemen, akun DEPLOG atau Admin; akun ini hanya dapat membaca.</p>}
     </section>
-    {msg && <p className="dg-note dg-notice" role="status">{msg}</p>}
+    {msg && <p ref={noticeRef} className="dg-note dg-notice" role="status">{msg}</p>}
     {inactive ? <div className="dg-empty"><b>{INACTIVE}</b><span>Rencana akan tampil setelah migrasi versi 2.1.5 dipasang.</span></div>
       : loading && !plans.length ? <p className="dg-note">Memuat…</p>
       : !shown.length ? <div className="dg-empty"><b>{plans.length ? "Tidak ada rencana dengan status ini." : "Belum ada rencana bekal ulang."}</b>{!plans.length && rights.depts.length > 0 && <span>Pilih “Buat rencana” untuk menyusun draf dari stok departemen.</span>}</div>
-      : <ul className="dg-ops-plans">{shown.map(pl => <li key={pl.id} className={"dg-glass dg-ops-plan is-" + pl.status}>
+      : <ul className="dg-ops-plans">{shown.map(pl => <li key={pl.id} className={"dg-glass dg-ops-plan is-" + pl.status} data-focus-id={pl.id}>
           <header className="dg-ops-rhead">
-            <div><b>{planTitle(pl)}</b><small>{depLabel(pl.department_code)} · {dateId(pl.plan_date)} · {counts[pl.id] != null ? `${nfId(counts[pl.id])} baris` : "— baris"}</small></div>
+            <div><b>{planTitle(pl)}</b><small>{depLabel(pl.department_code)} · {dateId(pl.plan_date)} · {counts[pl.id] != null ? `${nfId(counts[pl.id])} baris` : "— baris"}{isSeedPlan(pl) && <SeedChip />}</small></div>
             <span className={"dg-ops-status is-" + pl.status}>{STATUS_TEXT[pl.status] ?? "—"}</span>
           </header>
           <ol className="dg-ops-chain" aria-label="Rantai rencana">
@@ -169,15 +180,20 @@ export default function Resupply(p: Props) {
     <p className="dg-foot">Jumlah diminta dihitung dari saldo stok dan kapasitas tangki yang tercatat, atau diketik penyusun. “—” berarti belum ada data.</p>
 
     {open && <PlanDialog p={p} rights={rights} plan={open === "new" ? null : open} onClose={() => setOpen(null)}
-      onDone={(m, keepOpen) => { setMsg(m); if (!keepOpen) setOpen(null); void load(); }} />}
+      returnFocus={cardOrNotice(open === "new" ? null : open.id)}
+      onDone={(m, keepOpen, planId) => { if (!keepOpen) keepFocus(cardOrNotice(planId)); setMsg(m); if (!keepOpen) setOpen(null); void load(); }} />}
     {withdraw && <OpsConfirm kicker={`Rencana Bekal Ulang · ${depLabel(withdraw.department_code)}`} title="Tarik kembali rencana?" busy={wBusy} error={wErr}
       text={<><p><b>{planTitle(withdraw)}</b> kembali menjadi <b>draf</b>; isi dan barisnya dapat diubah lagi. Komandan tidak lagi melihatnya sebagai rencana yang menunggu persetujuan.</p><p>Catatan pengajuan dihapus dan dicatat ulang saat rencana diajukan kembali.</p></>}
-      confirmLabel="Tarik kembali" onCancel={() => { if (!wBusy) { setWithdraw(null); setWErr(""); } }} onConfirm={runWithdraw} />}
+      confirmLabel="Tarik kembali" onCancel={() => { if (!wBusy) { setWithdraw(null); setWErr(""); } }} onConfirm={runWithdraw} returnFocus={cardOrNotice(withdraw.id)} />}
   </div>;
 }
 
 type Confirm = "submit" | "approve" | "delete";
-function PlanDialog({ p, rights, plan, onClose, onDone }: { p: Props; rights: ReturnType<typeof resupplyRights>; plan: Plan | null; onClose: () => void; onDone: (msg: string, keepOpen?: boolean) => void }) {
+function PlanDialog({ p, rights, plan, onClose, onDone, returnFocus }: {
+  p: Props; rights: ReturnType<typeof resupplyRights>; plan: Plan | null; onClose: () => void;
+  /** planId: rencana yang tersimpan/berubah (kartu sasaran fokus setelah dialog ditutup); null bila dihapus. */
+  onDone: (msg: string, keepOpen?: boolean, planId?: string | null) => void; returnFocus?: () => Element | null | undefined;
+}) {
   const { supabase: sb, unitId, userId } = p;
   const own = String(p.departmentCode ?? "").toUpperCase();
   const [dept, setDept] = useState(() => plan?.department_code ?? (rights.depts.includes(own) ? own : rights.depts[0] ?? "LOG"));
@@ -320,7 +336,7 @@ function PlanDialog({ p, rights, plan, onClose, onDone }: { p: Props; rights: Re
       const created = !planRef.current;
       const pid = await persist();
       if (!pid) { if (created && planRef.current) onDone("Rencana tersimpan sebagai draf; sebagian baris belum tersimpan.", true); return; }
-      onDone(plan ? "Perubahan rencana disimpan." : `Draf rencana bekal ulang ${depLabel(dept)} tersimpan.`);
+      onDone(plan ? "Perubahan rencana disimpan." : `Draf rencana bekal ulang ${depLabel(dept)} tersimpan.`, false, pid);
     } catch (e) { setErr(friendlyError(e)); }
     finally { setBusy(false); }
   };
@@ -333,7 +349,7 @@ function PlanDialog({ p, rights, plan, onClose, onDone }: { p: Props; rights: Re
         const { data, error } = await sb.from("resupply_plans").delete().eq("id", planRef.current).eq("unit_id", unitId).eq("status", "draf").select("id");
         if (error) { setConfirmErr("Rencana gagal dihapus: " + friendlyError(error)); return; }
         if (!data?.length) { setConfirmErr("Rencana tidak dihapus: sudah diajukan, sudah dihapus, atau akun ini tidak berhak."); return; }
-        onDone("Draf rencana bekal ulang dihapus."); return;
+        onDone("Draf rencana bekal ulang dihapus.", false, null); return;
       }
       if (confirm === "submit") {
         const v = validate(true);
@@ -344,25 +360,26 @@ function PlanDialog({ p, rights, plan, onClose, onDone }: { p: Props; rights: Re
         const { data, error } = await sb.from("resupply_plans").update({ status: "diajukan" }).eq("id", pid).eq("unit_id", unitId).eq("status", "draf").select("id");
         if (error) { setConfirmErr("Rencana gagal diajukan: " + friendlyError(error)); draftSaved(); return; }
         if (!data?.length) { setConfirmErr("Rencana tidak diajukan: sudah diajukan, dihapus, atau akun ini tidak berhak."); draftSaved(); return; }
-        onDone(`Rencana bekal ulang ${depLabel(dept)} diajukan ke Komandan. Selama belum disetujui, rencana dapat ditarik kembali menjadi draf.`); return;
+        onDone(`Rencana bekal ulang ${depLabel(dept)} diajukan ke Komandan. Selama belum disetujui, rencana dapat ditarik kembali menjadi draf.`, false, pid); return;
       }
       const text = note.trim();
       if (text.length > 2000) { setConfirmErr("Catatan Komandan maksimal 2000 karakter."); return; }
       const { data, error } = await sb.from("resupply_plans").update({ status: "disetujui", commander_note: text || null }).eq("id", planRef.current).eq("unit_id", unitId).eq("status", "diajukan").select("id");
       if (error) { setConfirmErr("Rencana gagal disetujui: " + friendlyError(error)); return; }
       if (!data?.length) { setConfirmErr("Rencana tidak disetujui: sudah disetujui atau akun ini tidak berhak."); return; }
-      onDone(`Rencana bekal ulang ${depLabel(dept)} disetujui Komandan dan kini final.`);
+      onDone(`Rencana bekal ulang ${depLabel(dept)} disetujui Komandan dan kini final.`, false, planRef.current);
     } catch (e) { setConfirmErr(friendlyError(e)); }
     finally { setBusy(false); }
   };
 
   const status = plan?.status ?? "draf";
-  const canDelete = !!plan && plan.status === "draf" && (plan.created_by === userId || rights.canManage(plan.department_code));
+  /* demo web: rencana contoh (is_seed) tidak dapat dihapus, tombol Hapus draf tidak ditampilkan */
+  const canDelete = !!plan && plan.status === "draf" && !isSeedPlan(plan) && (plan.created_by === userId || rights.canManage(plan.department_code));
   const canApprove = !!plan && plan.status === "diajukan" && rights.canApprove;
   const title = plan ? planTitle(plan) : "Buat rencana bekal ulang";
 
   return <>
-    <OpsDialog wide kicker={`Rencana Bekal Ulang · ${depLabel(dept)} · ${STATUS_TEXT[status]}`} title={title}
+    <OpsDialog wide kicker={`Rencana Bekal Ulang · ${depLabel(dept)} · ${STATUS_TEXT[status]}${isSeedPlan(plan) ? " · Contoh" : ""}`} title={title} returnFocus={returnFocus}
       sub={editable ? "Baris otomatis berasal dari stok yang tercatat; ubah jumlah atau hapus baris sebelum diajukan." : status === "draf" ? "Hanya pengelola rencana departemen ini yang dapat mengubah draf." : status === "diajukan" && plan && rights.canManage(plan.department_code) ? "Rencana sudah diajukan. Untuk mengubahnya, pilih “Tarik kembali” pada daftar rencana selama belum disetujui." : status === "diajukan" ? "Rencana sudah diajukan dan tidak dapat diubah." : "Rencana sudah disetujui Komandan dan bersifat final."}
       onClose={onClose} busy={busy} dirty={dirty} status={err}
       actions={<>

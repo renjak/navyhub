@@ -4,6 +4,7 @@ import Portal from "./Portal";
 import { dateId, depLabel, friendlyError, todayWib } from "./displayId";
 import { parseRank, parseTmt, sortPersonnel, tmtLabel } from "./rankOrder";
 import { IS_WEB_DEMO } from "./demo/mode";
+import { useDialogFocus, type FocusTarget } from "./focusReturn";
 import "./styles/people.css";
 
 /* Modul Personel (Versi 2.1.4).
@@ -31,23 +32,14 @@ export const isDemoLockedPersonnel = (id: unknown) => IS_WEB_DEMO && String(id ?
 
 /* ---------------- Dialog bersama (Personel, Perintah Malam, Pasang Surut): fokus terkunci, Escape/× menutup ---------------- */
 const FOCUSABLE = 'a[href],button:not([disabled]),input:not([disabled]):not([type="hidden"]),select:not([disabled]),textarea:not([disabled]),summary,[tabindex]:not([tabindex="-1"])';
-export function PeopleDialog({ kicker, title, sub, onClose, busy, dirty, alert, wide, children, actions, status }: {
+export function PeopleDialog({ kicker, title, sub, onClose, busy, dirty, alert, wide, children, actions, status, returnFocus }: {
   kicker: string; title: string; sub?: string; onClose: () => void; busy: boolean; dirty?: boolean; alert?: boolean; wide?: boolean;
-  children: ReactNode; actions: ReactNode; status?: string;
+  children: ReactNode; actions: ReactNode; status?: string; returnFocus?: FocusTarget;
 }) {
-  const cardRef = useRef<HTMLElement>(null), open = useRef(false), titleId = useId();
-  const [opener] = useState<HTMLElement | null>(() => (typeof document === "undefined" ? null : (document.activeElement as HTMLElement | null)));
-  useEffect(() => {
-    open.current = true;
-    return () => {
-      open.current = false;
-      window.setTimeout(() => {
-        if (open.current || !opener || opener === document.body || !opener.isConnected) return;
-        const a = document.activeElement;
-        if (!a || a === document.body) opener.focus({ preventScroll: true });
-      }, 0);
-    };
-  }, [opener]);
+  const titleId = useId();
+  /* fokus awal ke kartu (isian autoFocus didahulukan), pemulihan setelah proses gagal, dan saat ditutup kembali ke
+     tombol pembuka atau ke returnFocus() bila tombol itu sudah hilang (src/app/focusReturn.ts) */
+  const { cardRef, setCard, onFocus } = useDialogFocus(busy, returnFocus);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") { if (!busy) { e.preventDefault(); onClose(); } return; }
@@ -62,16 +54,10 @@ export function PeopleDialog({ kicker, title, sub, onClose, busy, dirty, alert, 
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [busy, onClose]);
-  /* Portal memasang isi setelah render pertama: fokus awal diatur saat kartu terpasang. Isian dengan autoFocus
-     tetap didahulukan; tanpa itu fokus ke kartu (pembaca layar langsung membaca judul dialog). */
-  const setCard = useCallback((el: HTMLElement | null) => {
-    cardRef.current = el;
-    if (el) window.setTimeout(() => { if (el.isConnected && !el.contains(document.activeElement)) el.focus({ preventScroll: true }); }, 0);
-  }, []);
+  }, [busy, onClose, cardRef]);
   return <Portal><div className="dg-modal dg-ppl-modal" data-lenis-prevent role={alert ? "alertdialog" : "dialog"} aria-modal="true" aria-labelledby={titleId}
     onMouseDown={e => { if (e.target === e.currentTarget && !busy && !dirty) onClose(); }}>
-    <section ref={setCard} tabIndex={-1} className={"dg-modal-card dg-editor dg-ppl-dialog" + (wide ? " is-wide" : "")}>
+    <section ref={setCard} tabIndex={-1} onFocus={onFocus} className={"dg-modal-card dg-editor dg-ppl-dialog" + (wide ? " is-wide" : "")}>
       <header className="dg-ppl-dhead">
         <div><small>{kicker}</small><h3 id={titleId}>{title}</h3>{sub && <p>{sub}</p>}</div>
         <button type="button" className="dg-ppl-x" aria-label="Tutup" onClick={onClose} disabled={busy}>×</button>

@@ -1,6 +1,9 @@
 "use client";
-import { useCallback, useEffect, useId, useMemo, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { PeopleDialog } from "./PersonnelEditor";
+import { SeedChip } from "./Readiness";
+import { byFocusId, useFocusAfterReload } from "./focusReturn";
+import { IS_WEB_DEMO } from "./demo/mode";
 import { dateId, friendlyError, timeId, todayWib } from "./displayId";
 import "./styles/people.css";
 
@@ -14,13 +17,15 @@ import "./styles/people.css";
 type Order = {
   id: string; order_date: string; body: string; status: "draf" | "terbit"; created_by: string | null; created_by_name: string | null;
   created_at: string | null; updated_at: string | null; issued_at: string | null; issued_by: string | null; issued_by_name: string | null;
+  is_seed?: boolean | null;
 };
 type Ack = { id: string; order_id: string; user_id: string; user_name: string | null; acknowledged_at: string | null };
 type Props = { supabase: any; unitId: string; userId: string; role: string; viewer: boolean };
 
 const INACTIVE = "Perintah Malam belum aktif di database ini.";
 const MAX_BODY = 4000;
-const ORDER_COLS = "id,order_date,body,status,created_by,created_by_name,created_at,updated_at,issued_at,issued_by,issued_by_name";
+/* is_seed hanya ada di database demo (perintah contoh tidak dapat dihapus); kueri produksi tidak berubah. */
+const ORDER_COLS = "id,order_date,body,status,created_by,created_by_name,created_at,updated_at,issued_at,issued_by,issued_by_name" + (IS_WEB_DEMO ? ",is_seed" : "");
 export const isMissingTable = (e: any) => {
   const c = String(e?.code ?? ""), m = String(e?.message ?? e?.error ?? "");
   return c === "42P01" || c === "PGRST205" || /could not find the table|relation "?[\w.]*"? does not exist/i.test(m);
@@ -42,6 +47,11 @@ export default function NightOrders({ supabase, unitId, userId, role, viewer }: 
   const [draft, setDraft] = useState(""), [editId, setEditId] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<{ kind: "issue" | "delete"; order: Order | null } | null>(null), [confirmErr, setConfirmErr] = useState("");
   const ids = useId();
+  const noticeRef = useRef<HTMLParagraphElement | null>(null);
+  /* fokus setelah aksi: tombol (Terbitkan, Hapus draf, Sudah dibaca, Simpan draf) nonaktif selama proses lalu hilang
+     atau tetap nonaktif saat daftar dimuat ulang (focusReturn.ts) → kartu perintah, lalu catatan status */
+  const keepFocus = useFocusAfterReload(orders);
+  const cardOrNotice = (id: unknown) => () => byFocusId(id) ?? noticeRef.current;
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -98,7 +108,7 @@ export default function NightOrders({ supabase, unitId, userId, role, viewer }: 
     try {
       const saved = await saveDraft();
       if (typeof saved === "string") { setMsg(saved); return; }
-      { resetComposer(); setMsg("Draf Perintah Malam " + longDate(saved.order_date) + " tersimpan. Draf hanya terlihat oleh Komandan dan Admin."); await load(); }
+      { keepFocus(cardOrNotice(saved.id)); resetComposer(); setMsg("Draf Perintah Malam " + longDate(saved.order_date) + " tersimpan. Draf hanya terlihat oleh Komandan dan Admin."); await load(); }
     } catch (e) { setMsg(friendlyError(e, "Draf gagal disimpan.")); }
     finally { setBusy(false); }
   };
@@ -121,6 +131,7 @@ export default function NightOrders({ supabase, unitId, userId, role, viewer }: 
       }
       if (!data?.length) { setConfirmErr("Perintah tidak diterbitkan: sudah terbit atau dihapus. Muat ulang daftar."); return; }
       if (fromComposer) resetComposer();
+      keepFocus(cardOrNotice(target.id));
       setConfirm(null);
       setMsg("Perintah Malam " + longDate(target.order_date) + " diterbitkan dan tidak dapat diubah lagi.");
       await load();
@@ -136,6 +147,7 @@ export default function NightOrders({ supabase, unitId, userId, role, viewer }: 
       if (error) { setConfirmErr("Draf gagal dihapus: " + friendlyError(error)); return; }
       if (!data?.length) { setConfirmErr("Draf tidak dihapus: sudah terbit, sudah dihapus, atau akun ini tidak berhak."); return; }
       if (editId === o.id) resetComposer();
+      keepFocus(cardOrNotice(null));
       setConfirm(null); setMsg("Draf Perintah Malam dihapus."); await load();
     } catch (e) { setConfirmErr(friendlyError(e, "Draf gagal dihapus.")); }
     finally { setBusy(false); }
@@ -147,6 +159,7 @@ export default function NightOrders({ supabase, unitId, userId, role, viewer }: 
       const { error } = await supabase.from("night_order_acks").insert({ order_id: o.id, unit_id: unitId, user_id: userId });
       if (error && String(error.code) !== "23505") { setMsg("Tanda sudah dibaca gagal disimpan: " + friendlyError(error)); return; }
       setMsg("Perintah Malam " + longDate(o.order_date) + " ditandai sudah dibaca.");
+      keepFocus(cardOrNotice(o.id));
       await load();
     } catch (e) { setMsg(friendlyError(e, "Tanda sudah dibaca gagal disimpan.")); }
     finally { setBusy(false); }
@@ -159,10 +172,12 @@ export default function NightOrders({ supabase, unitId, userId, role, viewer }: 
       {!list.length ? <div className="dg-empty">{canWrite ? "Belum ada Perintah Malam untuk malam ini." : "Belum ada Perintah Malam yang terbit untuk malam ini."}</div>
         : <ol className="dg-nite-list">{list.map((o, i) => {
           const readers = acksOf.get(o.id) || [], mine = readers.find(a => a.user_id === userId);
-          const canDelete = canWrite && o.status === "draf" && (role === "admin" || o.created_by === userId);
-          return <li key={o.id} className={"dg-nite-order is-" + o.status}>
+          /* demo web: perintah contoh (is_seed) tidak dapat dihapus → tanpa Hapus draf, ditandai "Contoh" */
+          const seed = IS_WEB_DEMO && o.is_seed === true;
+          const canDelete = canWrite && o.status === "draf" && !seed && (role === "admin" || o.created_by === userId);
+          return <li key={o.id} className={"dg-nite-order is-" + o.status} data-focus-id={o.id}>
             <div className="dg-nite-ohead">
-              <span className={"dg-pill " + (o.status === "terbit" ? "dg-pill-live" : "dg-pill-stale")}>{o.status === "terbit" ? "Terbit" : "Draf"}</span>
+              <span className={"dg-pill " + (o.status === "terbit" ? "dg-pill-live" : "dg-pill-stale")}>{o.status === "terbit" ? "Terbit" : "Draf"}</span>{seed && <SeedChip />}
               {list.length > 1 && <span className="dg-nite-idx">{i === 0 ? "Perintah utama" : "Adendum " + i}</span>}
               <small>{o.status === "terbit" ? `Diterbitkan ${who(o.issued_by_name)} · ${at(o.issued_at)}` : `Draf oleh ${who(o.created_by_name)} · ${at(o.updated_at || o.created_at)}`}</small>
             </div>
@@ -203,7 +218,7 @@ export default function NightOrders({ supabase, unitId, userId, role, viewer }: 
           <button type="button" aria-pressed={date === addDays(today, 1)} onClick={() => { setDate(addDays(today, 1)); setMsg(""); }}>Besok</button>
         </div>
       </div>
-      {msg && <p className="dg-note dg-notice" role="status">{msg}</p>}
+      {msg && <p ref={noticeRef} className="dg-note dg-notice" role="status">{msg}</p>}
     </section>
 
     {inactive ? <div className="dg-empty" role="status">{INACTIVE}<span>Perintah Malam aktif setelah migrasi database Versi 2.1.5 dipasang.</span></div> : <>
@@ -227,6 +242,7 @@ export default function NightOrders({ supabase, unitId, userId, role, viewer }: 
     </>}
 
     {confirm?.kind === "issue" && <PeopleDialog alert kicker="Perintah Malam" title="Terbitkan Perintah Malam?" onClose={() => setConfirm(null)} busy={busy} status={confirmErr}
+      returnFocus={cardOrNotice(confirm.order?.id)}
       actions={<><button type="button" className="dg-btn" onClick={() => setConfirm(null)} disabled={busy}>Batal</button>
         <button type="button" className="dg-btn dg-btn-accent" onClick={() => void issue()} disabled={busy}>{busy ? "Menerbitkan…" : "Terbitkan"}</button></>}>
       <div className="dg-ppl-confirm">
@@ -236,6 +252,7 @@ export default function NightOrders({ supabase, unitId, userId, role, viewer }: 
       </div>
     </PeopleDialog>}
     {confirm?.kind === "delete" && confirm.order && <PeopleDialog alert kicker="Perintah Malam" title="Hapus draf?" onClose={() => setConfirm(null)} busy={busy} status={confirmErr}
+      returnFocus={cardOrNotice(confirm.order.id)}
       actions={<><button type="button" className="dg-btn" onClick={() => setConfirm(null)} disabled={busy}>Batal</button>
         <button type="button" className="dg-btn dg-ppl-danger" onClick={() => void remove()} disabled={busy}>{busy ? "Menghapus…" : "Hapus draf"}</button></>}>
       <div className="dg-ppl-confirm">

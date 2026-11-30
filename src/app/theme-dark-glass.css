@@ -301,6 +301,8 @@ html body:before,html body:after{display:none}
 .dg-empty{display:flex;flex-direction:column;gap:4px;padding:18px;border-radius:12px;background:var(--dg-well);font-size:13.5px}
 .dg-empty span{color:var(--dg-dim)}
 .dg-notice{padding:10px 12px;border-radius:10px;background:rgba(127,178,229,.10);color:var(--dg-ink-2)}
+/* 2.1.5: tanda baris contoh di demo web (sama dengan "Contoh" Pusat Arsip); data contoh tidak dapat dihapus */
+.dg-seed-chip{display:inline-block;margin-left:8px;padding:1px 8px;border-radius:999px;border:1px solid rgba(127,178,229,.4);background:rgba(127,178,229,.12);color:#A9CCF0;font-family:var(--dg-font);font-stretch:normal;font-size:11.5px;font-weight:600;line-height:1.4;letter-spacing:0;text-transform:none;white-space:nowrap;vertical-align:1px}
 .dg-field-inline{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--dg-muted)}
 .dg-field-inline input{min-height:40px;padding:0 10px}
 

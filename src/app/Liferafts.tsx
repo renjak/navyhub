@@ -1,6 +1,8 @@
 "use client";
-import { useCallback, useEffect, useId, useMemo, useState, type ReactNode } from "react";
-import Readiness, { OpsConfirm, OpsDialog, OpsTabs, atWib, isDateKey, isMissingTable, takeOpsTab, who, type OpsProps } from "./Readiness";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import Readiness, { OpsConfirm, OpsDialog, OpsTabs, SeedChip, atWib, isDateKey, isMissingTable, takeOpsTab, who, type OpsProps } from "./Readiness";
+import { useFocusAfterReload } from "./focusReturn";
+import { IS_WEB_DEMO } from "./demo/mode";
 import { CONDITIONS, dateId, friendlyError, nfId, todayWib } from "./displayId";
 import "./styles/ops.css";
 
@@ -12,7 +14,8 @@ import "./styles/ops.css";
    File ini juga mengekspor KondisiTeknisTabs (tab modul Kondisi Teknis). */
 
 type Row = Record<string, any>;
-const COLS = "id,unit_id,code,location,capacity_persons,raft_type,last_service_date,next_service_date,condition,notes,created_at,updated_by,updated_by_name,updated_at";
+/* is_seed hanya ada di database demo (rakit contoh tidak dapat dihapus); kueri produksi tidak berubah. */
+const COLS = "id,unit_id,code,location,capacity_persons,raft_type,last_service_date,next_service_date,condition,notes,created_at,updated_by,updated_by_name,updated_at" + (IS_WEB_DEMO ? ",is_seed" : "");
 const INACTIVE = "Data rakit penolong belum aktif di database ini.";
 const COND_CLASS: Record<string, string> = { "Baik": "ok", "Perlu Perhatian": "warn", "Rusak Ringan": "warn", "Rusak Berat": "bad" };
 
@@ -34,6 +37,10 @@ export default function Liferafts({ supabase: sb, unitId, role, viewer }: OpsPro
   const [editing, setEditing] = useState<Row | "new" | null>(null);
   const [del, setDel] = useState<Row | null>(null), [busy, setBusy] = useState(false), [delErr, setDelErr] = useState("");
   const today = todayWib();
+  const noticeRef = useRef<HTMLParagraphElement | null>(null);
+  /* fokus setelah hapus: tombol Hapus ikut hilang bersama kartunya (focusReturn.ts) → catatan status */
+  const keepFocus = useFocusAfterReload(rows);
+  const toNotice = () => noticeRef.current;
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -57,7 +64,7 @@ export default function Liferafts({ supabase: sb, unitId, role, viewer }: OpsPro
       const { data, error } = await sb.from("liferafts").delete().eq("id", del.id).eq("unit_id", unitId).select("id");
       if (error) { setDelErr("Data gagal dihapus: " + friendlyError(error)); return; }
       if (!data?.length) { setDelErr("Data tidak dihapus: sudah dihapus atau akun ini tidak berhak (hanya Admin/Komandan)."); return; }
-      setMsg(`Rakit ${del.code} dihapus dari daftar.`); setDel(null); await load();
+      keepFocus(toNotice); setMsg(`Rakit ${del.code} dihapus dari daftar.`); setDel(null); await load();
     } catch (e) { setDelErr(friendlyError(e)); }
     finally { setBusy(false); }
   };
@@ -79,15 +86,17 @@ export default function Liferafts({ supabase: sb, unitId, role, viewer }: OpsPro
         <div className="dg-well"><span>Servis ≤30 hari</span><b className={soon ? "dg-ops-warn" : ""}>{loading ? "…" : nfId(soon)}</b></div>
       </div>}
     </section>
-    {msg && <p className="dg-note dg-notice" role="status">{msg}</p>}
+    {msg && <p ref={noticeRef} className="dg-note dg-notice" role="status">{msg}</p>}
     {inactive ? <div className="dg-empty"><b>{INACTIVE}</b><span>Daftar akan tampil setelah migrasi versi 2.1.5 dipasang.</span></div>
       : loading && !rows.length ? <p className="dg-note">Memuat…</p>
       : !rows.length ? <div className="dg-empty"><b>Belum ada data rakit penolong.</b><span>{canEdit ? "Tambahkan rakit sesuai penempatan di kapal." : "Data diisi oleh Admin, Komandan atau Perwira."}</span></div>
       : <ul className="dg-ops-rafts">{sorted.map(r => {
           const due = serviceDue(r.next_service_date, today);
+          /* demo web: rakit contoh (is_seed) tidak dapat dihapus → tanpa tombol Hapus, ditandai "Contoh" */
+          const seed = IS_WEB_DEMO && r.is_seed === true, mayDelete = canDelete && !seed;
           return <li key={r.id} className={"dg-glass dg-ops-raft" + (due === "lewat" ? " is-bad" : due === "dekat" ? " is-warn" : "")}>
             <header className="dg-ops-rhead">
-              <div><b className="dg-h">{r.code}</b><small>{who(r.location)}</small></div>
+              <div><b className="dg-h">{r.code}</b><small>{who(r.location)}{seed && <SeedChip />}</small></div>
               <span className={"dg-ops-cond is-" + (COND_CLASS[r.condition] ?? "none")}>{who(r.condition)}</span>
             </header>
             {due && <span className={"dg-ops-due is-" + due}>{due === "lewat" ? "Servis lewat" : "Servis ≤30 hari"}</span>}
@@ -99,9 +108,9 @@ export default function Liferafts({ supabase: sb, unitId, role, viewer }: OpsPro
             </dl>
             {r.notes && <p className="dg-ops-text">{r.notes}</p>}
             <small className="dg-ops-meta">Diperbarui {who(r.updated_by_name)} · {atWib(r.updated_at)}</small>
-            {(canEdit || canDelete) && <div className="dg-ops-actions">
+            {(canEdit || mayDelete) && <div className="dg-ops-actions">
               {canEdit && <button type="button" className="dg-btn" onClick={() => setEditing(r)}>Ubah</button>}
-              {canDelete && <button type="button" className="dg-btn dg-ops-danger-ghost" onClick={() => { setDelErr(""); setDel(r); }}>Hapus</button>}
+              {mayDelete && <button type="button" className="dg-btn dg-ops-danger-ghost" onClick={() => { setDelErr(""); setDel(r); }}>Hapus</button>}
             </div>}
           </li>;
         })}</ul>}
@@ -109,7 +118,7 @@ export default function Liferafts({ supabase: sb, unitId, role, viewer }: OpsPro
     {editing && <RaftEditor sb={sb} unitId={unitId} row={editing === "new" ? null : editing} rows={rows} onClose={() => setEditing(null)}
       onSaved={m => { setEditing(null); setMsg(m); void load(); }} />}
     {del && <OpsConfirm kicker="Rakit Penolong" title={`Hapus rakit ${del.code}?`} danger busy={busy} error={delErr}
-      text="Data rakit ini dihapus dari daftar. Riwayat perubahan tetap tercatat di log audit." confirmLabel="Hapus" onCancel={() => { if (!busy) setDel(null); }} onConfirm={remove} />}
+      text="Data rakit ini dihapus dari daftar. Riwayat perubahan tetap tercatat di log audit." confirmLabel="Hapus" onCancel={() => { if (!busy) setDel(null); }} onConfirm={remove} returnFocus={toNotice} />}
   </div>;
 }
 

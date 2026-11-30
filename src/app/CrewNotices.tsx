@@ -1,6 +1,8 @@
 "use client";
-import { useCallback, useEffect, useId, useMemo, useState } from "react";
-import { OpsConfirm, OpsDialog, atWib, isMissingTable, who } from "./Readiness";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { OpsConfirm, OpsDialog, SeedChip, atWib, isMissingTable, who } from "./Readiness";
+import { useFocusAfterReload } from "./focusReturn";
+import { IS_WEB_DEMO } from "./demo/mode";
 import { friendlyError, nfId } from "./displayId";
 import "./styles/ops.css";
 
@@ -10,9 +12,10 @@ import "./styles/ops.css";
    - Pengumuman yang lewat batas tayang disembunyikan (RLS untuk akun biasa; Admin/Komandan disaring di sini).
    - Nama pembuat dan waktu diisi server. Bila tabel belum ada, kartu tetap tampil dengan pesan. */
 
-type Notice = { id: string; title: string; body: string; priority: "biasa" | "penting"; posted_by: string; posted_by_name: string | null; created_at: string; expires_at: string | null };
+type Notice = { id: string; title: string; body: string; priority: "biasa" | "penting"; posted_by: string; posted_by_name: string | null; created_at: string; expires_at: string | null; is_seed?: boolean | null };
 type Props = { supabase: any; unitId: string; userId: string; role: string; viewer?: boolean; limit?: number };
-const COLS = "id,title,body,priority,posted_by,posted_by_name,created_at,expires_at";
+/* is_seed hanya ada di database demo (pengumuman contoh tidak dapat dihapus); kueri produksi tidak berubah. */
+const COLS = "id,title,body,priority,posted_by,posted_by_name,created_at,expires_at" + (IS_WEB_DEMO ? ",is_seed" : "");
 const INACTIVE = "Pengumuman belum aktif di database ini.";
 
 const isActive = (n: Notice, now: number) => !n.expires_at || Date.parse(n.expires_at) > now;
@@ -29,6 +32,10 @@ export default function CrewNotices({ supabase: sb, unitId, userId, role, viewer
   const [all, setAll] = useState(false), [compose, setCompose] = useState(false), [msg, setMsg] = useState("");
   const [del, setDel] = useState<Notice | null>(null), [busy, setBusy] = useState(false), [delErr, setDelErr] = useState("");
   const [now, setNow] = useState(() => Date.now());
+  const cardRef = useRef<HTMLElement | null>(null), noticeRef = useRef<HTMLParagraphElement | null>(null);
+  /* fokus setelah hapus: tombol Hapus ikut hilang bersama pengumumannya (focusReturn.ts) → catatan status, lalu kartu */
+  const keepFocus = useFocusAfterReload(rows);
+  const toNotice = () => noticeRef.current ?? cardRef.current;
   useEffect(() => { const t = window.setInterval(() => setNow(Date.now()), 60_000); return () => window.clearInterval(t); }, []);
 
   const load = useCallback(async () => {
@@ -48,17 +55,17 @@ export default function CrewNotices({ supabase: sb, unitId, userId, role, viewer
       const { data, error } = await sb.from("crew_notices").delete().eq("id", del.id).eq("unit_id", unitId).select("id");
       if (error) { setDelErr("Pengumuman gagal dihapus: " + friendlyError(error)); return; }
       if (!data?.length) { setDelErr("Pengumuman tidak dihapus: sudah dihapus atau akun ini tidak berhak."); return; }
-      setDel(null); setMsg("Pengumuman dihapus."); await load();
+      keepFocus(toNotice); setDel(null); setMsg("Pengumuman dihapus."); await load();
     } catch (e) { setDelErr(friendlyError(e)); }
     finally { setBusy(false); }
   };
 
-  return <article className="dg-glass dg-card dg-ops-notices-card" aria-labelledby="dg-ops-notices-h">
+  return <article ref={cardRef} className="dg-glass dg-card dg-ops-notices-card" aria-labelledby="dg-ops-notices-h">
     <div className="dg-card-head">
       <h2 id="dg-ops-notices-h" className="dg-h dg-card-title">Pengumuman</h2>
       {canPost && !inactive && <button type="button" className="dg-btn dg-btn-accent" onClick={() => { setMsg(""); setCompose(true); }}>Buat pengumuman</button>}
     </div>
-    {msg && <p className="dg-note dg-notice" role="status">{msg}</p>}
+    {msg && <p ref={noticeRef} className="dg-note dg-notice" role="status">{msg}</p>}
     {inactive ? <p className="dg-note">{INACTIVE}</p>
       : rows === null ? <p className="dg-note">Memuat…</p>
       : loadErr ? <p className="dg-note dg-err" role="alert">{loadErr}</p>
@@ -66,16 +73,16 @@ export default function CrewNotices({ supabase: sb, unitId, userId, role, viewer
       : <ul className="dg-ops-notices">{shown.map(n => <li key={n.id} className={"dg-ops-notice" + (n.priority === "penting" ? " is-penting" : "")}>
           <div className="dg-ops-nhead">
             <b>{n.priority === "penting" && <span className="dg-ops-flag">Penting</span>}{n.title}</b>
-            {(n.posted_by === userId || manager) && !ro && <button type="button" className="dg-btn dg-ops-danger-ghost dg-ops-nbtn" aria-label={`Hapus pengumuman ${n.title}`} onClick={() => { setDelErr(""); setDel(n); }}>Hapus</button>}
+            {(n.posted_by === userId || manager) && !ro && !(IS_WEB_DEMO && n.is_seed === true) && <button type="button" className="dg-btn dg-ops-danger-ghost dg-ops-nbtn" aria-label={`Hapus pengumuman ${n.title}`} onClick={() => { setDelErr(""); setDel(n); }}>Hapus</button>}
           </div>
           <p className="dg-ops-text">{n.body}</p>
-          <small className="dg-ops-meta">{who(n.posted_by_name)} · {atWib(n.created_at)}{n.expires_at ? ` · tayang s.d. ${atWib(n.expires_at)}` : ""}</small>
+          <small className="dg-ops-meta">{who(n.posted_by_name)} · {atWib(n.created_at)}{n.expires_at ? ` · tayang s.d. ${atWib(n.expires_at)}` : ""}{IS_WEB_DEMO && n.is_seed === true && <SeedChip />}</small>
         </li>)}</ul>}
     {active.length > limit && <button type="button" className="dg-btn dg-ops-more-btn" aria-expanded={all} onClick={() => setAll(v => !v)}>{all ? "Tampilkan lebih sedikit" : `Tampilkan semua (${nfId(active.length)})`}</button>}
 
     {compose && <NoticeEditor sb={sb} unitId={unitId} userId={userId} onClose={() => setCompose(false)} onSaved={() => { setCompose(false); setMsg("Pengumuman diterbitkan."); void load(); }} />}
     {del && <OpsConfirm kicker="Pengumuman" title="Hapus pengumuman?" danger busy={busy} error={delErr}
-      text={`“${del.title}” akan dihapus untuk semua akun.`} confirmLabel="Hapus" onCancel={() => { if (!busy) setDel(null); }} onConfirm={remove} />}
+      text={`“${del.title}” akan dihapus untuk semua akun.`} confirmLabel="Hapus" onCancel={() => { if (!busy) setDel(null); }} onConfirm={remove} returnFocus={toNotice} />}
   </article>;
 }
 

@@ -3,6 +3,8 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState, type Keyboard
 import Portal from "./Portal";
 import { dateId, depLabel, friendlyError, nfId, todayWib } from "./displayId";
 import { canonicalDivision, divisionsFor } from "./orgDivisions";
+import { byFocusId, useDialogFocus, useFocusAfterReload, type FocusTarget } from "./focusReturn";
+import { IS_WEB_DEMO } from "./demo/mode";
 import "./styles/ops.css";
 
 /* Kondisi Teknis · Laporan Kesiapan (Versi 2.1.5) — tabel public.readiness_reports.
@@ -44,24 +46,14 @@ export function takeOpsTab(moduleId: string): string | null { const t = requeste
 
 const FOCUSABLE = 'a[href],button:not([disabled]),input:not([disabled]):not([type="hidden"]),select:not([disabled]),textarea:not([disabled]),summary,[tabindex]:not([tabindex="-1"])';
 /** Dialog bersama: Portal ke <body>, fokus terkunci (Tab berputar), Escape dan × menutup, ketukan latar hanya menutup
-    selama belum ada isian, fokus kembali ke tombol pembuka. */
-export function OpsDialog({ kicker, title, sub, onClose, busy, dirty, alert, wide, children, actions, status }: {
+    selama belum ada isian, fokus kembali ke tombol pembuka — atau ke `returnFocus()` bila tombol itu hilang setelah
+    aksi (kartu dirender ulang); setelah proses gagal fokus kembali ke tombol terakhir di dialog (focusReturn.ts). */
+export function OpsDialog({ kicker, title, sub, onClose, busy, dirty, alert, wide, children, actions, status, returnFocus }: {
   kicker: string; title: string; sub?: string; onClose: () => void; busy: boolean; dirty?: boolean; alert?: boolean; wide?: boolean;
-  children?: ReactNode; actions: ReactNode; status?: string;
+  children?: ReactNode; actions: ReactNode; status?: string; returnFocus?: FocusTarget;
 }) {
-  const cardRef = useRef<HTMLElement | null>(null), open = useRef(false), titleId = useId();
-  const [opener] = useState<HTMLElement | null>(() => (typeof document === "undefined" ? null : (document.activeElement as HTMLElement | null)));
-  useEffect(() => {
-    open.current = true;
-    return () => {
-      open.current = false;
-      window.setTimeout(() => {
-        if (open.current || !opener || opener === document.body || !opener.isConnected) return;
-        const a = document.activeElement;
-        if (!a || a === document.body) opener.focus({ preventScroll: true });
-      }, 0);
-    };
-  }, [opener]);
+  const titleId = useId();
+  const { cardRef, setCard, onFocus } = useDialogFocus(busy, returnFocus);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") { if (!busy) { e.preventDefault(); onClose(); } return; }
@@ -76,14 +68,10 @@ export function OpsDialog({ kicker, title, sub, onClose, busy, dirty, alert, wid
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [busy, onClose]);
-  const setCard = useCallback((el: HTMLElement | null) => {
-    cardRef.current = el;
-    if (el) window.setTimeout(() => { if (el.isConnected && !el.contains(document.activeElement)) el.focus({ preventScroll: true }); }, 0);
-  }, []);
+  }, [busy, onClose, cardRef]);
   return <Portal><div className="dg-modal dg-ops-modal" data-lenis-prevent role={alert ? "alertdialog" : "dialog"} aria-modal="true" aria-labelledby={titleId}
     onMouseDown={e => { if (e.target === e.currentTarget && !busy && !dirty) onClose(); }}>
-    <section ref={setCard} tabIndex={-1} className={"dg-modal-card dg-editor dg-ops-dialog" + (wide ? " is-wide" : "")}>
+    <section ref={setCard} tabIndex={-1} onFocus={onFocus} className={"dg-modal-card dg-editor dg-ops-dialog" + (wide ? " is-wide" : "")}>
       <header className="dg-ops-dhead">
         <div><small>{kicker}</small><h3 id={titleId}>{title}</h3>{sub && <p>{sub}</p>}</div>
         <button type="button" className="dg-ops-x" aria-label="Tutup" onClick={onClose} disabled={busy}>×</button>
@@ -98,11 +86,11 @@ export function OpsDialog({ kicker, title, sub, onClose, busy, dirty, alert, wid
 }
 
 /** Konfirmasi singkat (hapus, ajukan, setujui). `danger` = tombol merah. */
-export function OpsConfirm({ kicker, title, text, confirmLabel, busy, error, danger, onCancel, onConfirm, children }: {
+export function OpsConfirm({ kicker, title, text, confirmLabel, busy, error, danger, onCancel, onConfirm, children, returnFocus }: {
   kicker: string; title: string; text: ReactNode; confirmLabel: string; busy: boolean; error?: string; danger?: boolean;
-  onCancel: () => void; onConfirm: () => void; children?: ReactNode;
+  onCancel: () => void; onConfirm: () => void; children?: ReactNode; returnFocus?: FocusTarget;
 }) {
-  return <OpsDialog kicker={kicker} title={title} onClose={onCancel} busy={busy} alert status={error}
+  return <OpsDialog kicker={kicker} title={title} onClose={onCancel} busy={busy} alert status={error} returnFocus={returnFocus}
     actions={<>
       <button type="button" className="dg-btn" onClick={onCancel} disabled={busy}>Batal</button>
       <button type="button" className={"dg-btn " + (danger ? "dg-ops-danger" : "dg-btn-accent")} onClick={onConfirm} disabled={busy}>{busy ? "Memproses…" : confirmLabel}</button>
@@ -160,9 +148,15 @@ export function LevelChip({ level, prefix }: { level: string | null | undefined;
   return <span className={"dg-ops-lvl is-" + (known ? level : "none")}><i aria-hidden="true" />{prefix ? prefix + ": " : ""}{known ? readinessLabel(level) : "—"}</span>;
 }
 
+/** Tanda baris contoh di demo web (seperti "Contoh" di Pusat Arsip): data contoh tidak dapat dihapus. */
+export function SeedChip() {
+  return <span className="dg-seed-chip" title="Data contoh demo; tidak dapat dihapus">Contoh</span>;
+}
+
 const STATUS_TEXT: Record<string, string> = { draft: "Draf", diajukan: "Diajukan", diketahui: "Diketahui Komandan" };
 const ASPECTS = [["personel_status", "Personel"], ["materiil_status", "Materiil"], ["logistik_status", "Logistik"]] as const;
-const COLS = "id,unit_id,report_date,department_code,division,personel_status,materiil_status,logistik_status,summary,snapshot,status,created_by,created_by_name,created_at,updated_at,submitted_by,submitted_by_name,submitted_at,acknowledged_by,acknowledged_by_name,acknowledged_at,commander_note";
+/* is_seed hanya ada di database demo (baris contoh tidak dapat dihapus); kueri produksi tidak berubah. */
+const COLS = "id,unit_id,report_date,department_code,division,personel_status,materiil_status,logistik_status,summary,snapshot,status,created_by,created_by_name,created_at,updated_at,submitted_by,submitted_by_name,submitted_at,acknowledged_by,acknowledged_by_name,acknowledged_at,commander_note" + (IS_WEB_DEMO ? ",is_seed" : "");
 const INACTIVE = "Laporan kesiapan belum aktif di database ini.";
 const OPERATOR = ["officer", "operator"];
 const NON_VIEWER = ["commander", "officer", "operator"];
@@ -241,6 +235,10 @@ export default function Readiness(p: OpsProps) {
   const [editor, setEditor] = useState<Editor | null>(null);
   const [confirm, setConfirm] = useState<Confirm | null>(null), [busy, setBusy] = useState(false), [confirmErr, setConfirmErr] = useState(""), [note, setNote] = useState("");
   const dateId0 = useId();
+  const noticeRef = useRef<HTMLParagraphElement | null>(null);
+  /* fokus setelah aksi: tombol pembuka dapat hilang saat daftar dimuat ulang (focusReturn.ts) */
+  const keepFocus = useFocusAfterReload(rows);
+  const cardOrNotice = (...ids: unknown[]) => () => byFocusId(...ids) ?? noticeRef.current;
 
   const load = useCallback(async () => {
     if (!isDateKey(date)) return;
@@ -305,6 +303,8 @@ export default function Readiness(p: OpsProps) {
         if (!data?.length) { setConfirmErr("Laporan tidak ditandai: sudah diketahui atau akun ini tidak berhak."); return; }
         setMsg(`Laporan ${depLabel(r.department_code)} ditandai Diketahui Komandan dan kini final.`);
       }
+      /* kartu laporan yang sama (status baru), atau kartu departemen bila draf dihapus, lalu catatan status */
+      keepFocus(cardOrNotice(confirm.kind === "delete" ? null : r.id, "ready-dept-" + r.department_code));
       setConfirm(null); setNote("");
       await load();
     } catch (e) { setConfirmErr(friendlyError(e)); }
@@ -337,7 +337,7 @@ export default function Readiness(p: OpsProps) {
       <p className="dg-note">{longDateId(date)} · tingkat keseluruhan = aspek terburuk (Tidak Siap &gt; Siap Terbatas &gt; Siap).{!p.viewer && !anyDraft && !rights.canAck ? " Akun ini hanya dapat membaca laporan." : ""}</p>
     </section>
 
-    {msg && <p className="dg-note dg-notice" role="status">{msg}</p>}
+    {msg && <p ref={noticeRef} className="dg-note dg-notice" role="status">{msg}</p>}
     {inactive ? <div className="dg-empty"><b>{INACTIVE}</b><span>Data kesiapan akan tampil setelah migrasi versi 2.1.5 dipasang.</span></div> : <>
       {rights.canAck && pending.length > 0 && <section className="dg-glass dg-card dg-ops-pending" aria-label="Laporan menunggu Diketahui Komandan">
         <h3 className="dg-h dg-ops-h3">Menunggu Diketahui Komandan · {nfId(pending.length)}</h3>
@@ -362,7 +362,7 @@ export default function Readiness(p: OpsProps) {
             if (k.startsWith("?") && !slots.some(s => s.key === k)) slots.push({ key: k, label: "Divisi " + String(r.division).trim(), division: String(r.division).trim(), report: r, legacy: true });
           }
           const reported = slots.filter(s => s.report).length;
-          return <section key={d} className="dg-glass dg-card dg-ops-dept" aria-label={`Laporan kesiapan ${depLabel(d)}`}>
+          return <section key={d} className="dg-glass dg-card dg-ops-dept" aria-label={`Laporan kesiapan ${depLabel(d)}`} data-focus-id={"ready-dept-" + d}>
             <div className="dg-card-head">
               <div className="dg-ops-dtitle">
                 <h3 className="dg-h dg-ops-h3">{depLabel(d)}</h3>
@@ -391,20 +391,25 @@ export default function Readiness(p: OpsProps) {
     </>}
 
     {editor && <ReportEditor {...p} editor={editor} date={date} today={today} rows={rows} onClose={() => setEditor(null)}
-      onSaved={(m, savedDate) => { setEditor(null); setMsg(m); if (savedDate !== date) setDate(savedDate); else void load(); }} />}
+      onSaved={(m, savedDate, savedId) => {
+        keepFocus(cardOrNotice(savedId, "ready-dept-" + editor.dept));
+        setEditor(null); setMsg(m); if (savedDate !== date) setDate(savedDate); else void load();
+      }} />}
     {confirm && (confirm.kind === "delete"
       ? <OpsConfirm kicker={`Laporan Kesiapan · ${depLabel(confirm.report.department_code)}`} title="Hapus draf laporan?" danger busy={busy} error={confirmErr}
-          text="Draf laporan ini akan dihapus. Laporan yang sudah diajukan tidak dapat dihapus." confirmLabel="Hapus draf" onCancel={closeConfirm} onConfirm={runConfirm} />
+          text="Draf laporan ini akan dihapus. Laporan yang sudah diajukan tidak dapat dihapus." confirmLabel="Hapus draf" onCancel={closeConfirm} onConfirm={runConfirm}
+          returnFocus={cardOrNotice(confirm.report.id, "ready-dept-" + confirm.report.department_code)} />
       : confirm.kind === "submit"
       ? <OpsConfirm kicker={`Laporan Kesiapan · ${depLabel(confirm.report.department_code)}`} title="Ajukan ke Komandan?" busy={busy} error={confirmErr}
           text={<><p>Laporan diajukan ke Komandan dan <b>tidak dapat diubah</b>. Selama belum Diketahui Komandan, Kepala Departemen dapat menariknya kembali menjadi draf.</p><p>Sistem mencatat jumlah kerusakan terbuka dan stok di bawah minimum departemen dari data yang dapat dibaca akun Anda (amunisi tidak disalin).</p></>}
-          confirmLabel="Ajukan ke Komandan" onCancel={closeConfirm} onConfirm={runConfirm} />
+          confirmLabel="Ajukan ke Komandan" onCancel={closeConfirm} onConfirm={runConfirm} returnFocus={cardOrNotice(confirm.report.id, "ready-dept-" + confirm.report.department_code)} />
       : confirm.kind === "withdraw"
       ? <OpsConfirm kicker={`Laporan Kesiapan · ${depLabel(confirm.report.department_code)}${confirm.report.division ? " · " + confirm.report.division : ""}`} title="Tarik kembali laporan?" busy={busy} error={confirmErr}
           text={<><p>Laporan kembali menjadi <b>draf</b> dan dapat diubah lagi. Komandan tidak lagi melihatnya sebagai laporan yang menunggu Diketahui Komandan.</p><p>Catatan pengajuan dan ringkasan data saat diajukan dihapus; keduanya dicatat ulang saat laporan diajukan kembali.</p></>}
-          confirmLabel="Tarik kembali" onCancel={closeConfirm} onConfirm={runConfirm} />
+          confirmLabel="Tarik kembali" onCancel={closeConfirm} onConfirm={runConfirm} returnFocus={cardOrNotice(confirm.report.id, "ready-dept-" + confirm.report.department_code)} />
       : <OpsConfirm kicker={`Laporan Kesiapan · ${depLabel(confirm.report.department_code)}`} title="Diketahui Komandan" busy={busy} error={confirmErr}
-          text={<p>Setelah ditandai, laporan <b>bersifat final dan terkunci</b> untuk semua akun.</p>} confirmLabel="Diketahui Komandan" onCancel={closeConfirm} onConfirm={runConfirm}>
+          text={<p>Setelah ditandai, laporan <b>bersifat final dan terkunci</b> untuk semua akun.</p>} confirmLabel="Diketahui Komandan" onCancel={closeConfirm} onConfirm={runConfirm}
+          returnFocus={cardOrNotice(confirm.report.id, "ready-dept-" + confirm.report.department_code)}>
           <label className="dg-ops-field">
             <span className="dg-ops-label">Catatan Komandan <em className="is-opt">opsional</em></span>
             <textarea value={note} maxLength={2000} rows={3} onChange={e => setNote(e.target.value)} placeholder="mis. arahan tindak lanjut" />
@@ -424,10 +429,12 @@ function ReportCard({ r, userId, rights, onEdit, onAsk }: { r: Row; userId: stri
     { key: "diajukan", label: "Diajukan", by: r.submitted_by_name, at: r.submitted_at, done: !!r.submitted_at },
     { key: "diketahui", label: "Diketahui Komandan", by: r.acknowledged_by_name, at: r.acknowledged_at, done: !!r.acknowledged_at },
   ];
-  const canDelete = draft && (r.created_by === userId || rights.canSubmit(d));
-  return <article className={"dg-ops-report is-" + r.status}>
+  /* demo web: baris contoh (is_seed) tidak dapat dihapus, jadi tombol Hapus disembunyikan dan diberi tanda "Contoh" */
+  const seed = IS_WEB_DEMO && r.is_seed === true;
+  const canDelete = draft && !seed && (r.created_by === userId || rights.canSubmit(d));
+  return <article className={"dg-ops-report is-" + r.status} data-focus-id={r.id}>
     <header className="dg-ops-rhead">
-      <div><b>{r.division ? "Divisi " + r.division : "Tingkat departemen"}</b><small>Status: {STATUS_TEXT[r.status] ?? "—"}</small></div>
+      <div><b>{r.division ? "Divisi " + r.division : "Tingkat departemen"}</b><small>Status: {STATUS_TEXT[r.status] ?? "—"}{seed && <SeedChip />}</small></div>
       <LevelChip level={reportOverall(r)} prefix="Keseluruhan" />
     </header>
     <div className="dg-ops-aspects">
@@ -460,7 +467,7 @@ function ReportCard({ r, userId, rights, onEdit, onAsk }: { r: Row; userId: stri
 }
 
 function ReportEditor({ supabase: sb, unitId, userId, editor, date, today, rows, onClose, onSaved }: OpsProps & {
-  editor: Editor; date: string; today: string; rows: Row[]; onClose: () => void; onSaved: (msg: string, date: string) => void;
+  editor: Editor; date: string; today: string; rows: Row[]; onClose: () => void; onSaved: (msg: string, date: string, id: string | null) => void;
 }) {
   const r = editor.report, dept = editor.dept;
   const divs = divisionsFor(dept);
@@ -494,12 +501,12 @@ function ReportEditor({ supabase: sb, unitId, userId, editor, date, today, rows,
         const { data, error } = await sb.from("readiness_reports").update(body).eq("id", r.id).eq("unit_id", unitId).eq("status", "draft").select("id");
         if (error) { setErr("Draf gagal disimpan: " + friendlyError(error)); return; }
         if (!data?.length) { setErr("Draf tidak tersimpan: laporan sudah diajukan, dihapus, atau akun ini tidak berhak. Muat ulang daftar."); return; }
-        onSaved(`Draf laporan ${depLabel(dept)} diperbarui.`, f.report_date);
+        onSaved(`Draf laporan ${depLabel(dept)} diperbarui.`, f.report_date, String(r.id));
       } else {
         const { data, error } = await sb.from("readiness_reports").insert({ ...body, unit_id: unitId, department_code: dept, created_by: userId }).select("id");
         if (error) { setErr(isMissingTable(error) ? INACTIVE : "Laporan gagal disimpan: " + friendlyError(error)); return; }
         if (!data?.length) { setErr("Laporan tidak tersimpan: server tidak mengembalikan data. Muat ulang daftar."); return; }
-        onSaved(`Draf laporan ${depLabel(dept)} tersimpan. Kepala Departemen dapat mengajukannya ke Komandan.`, f.report_date);
+        onSaved(`Draf laporan ${depLabel(dept)} tersimpan. Kepala Departemen dapat mengajukannya ke Komandan.`, f.report_date, data[0]?.id != null ? String(data[0].id) : null);
       }
     } catch (e) { setErr(friendlyError(e)); }
     finally { setBusy(false); }

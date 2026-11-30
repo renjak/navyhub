@@ -1,6 +1,9 @@
 "use client";
-import { useCallback, useEffect, useId, useMemo, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { PeopleDialog } from "./PersonnelEditor";
+import { SeedChip } from "./Readiness";
+import { useFocusAfterReload } from "./focusReturn";
+import { IS_WEB_DEMO } from "./demo/mode";
 import { addDays, isMissingTable } from "./NightOrders";
 import { dateId, friendlyError, nfId, todayWib } from "./displayId";
 import "./styles/people.css";
@@ -16,12 +19,14 @@ type Kind = "pasang" | "surut" | "arus";
 type Entry = {
   id: string; station: string; entry_date: string; entry_time: string | null; kind: Kind; height_m: number | null; current_speed_kn: number | null;
   current_dir_deg: number | null; source_ref: string; notes: string | null; created_by: string | null; created_by_name: string | null; created_at: string | null;
+  is_seed?: boolean | null;
 };
 type Draft = { station: string; entry_date: string; entry_time: string; kind: Kind; height_m: string; current_speed_kn: string; current_dir_deg: string; source_ref: string; notes: string };
 type Parsed = { line: number; raw: string; row?: Omit<Draft, "station" | "source_ref" | "notes">; error?: string; dup?: boolean };
 
 const INACTIVE = "Pasang surut & arus belum aktif di database ini.";
-const COLS = "id,station,entry_date,entry_time,kind,height_m,current_speed_kn,current_dir_deg,source_ref,notes,created_by,created_by_name,created_at";
+/* is_seed hanya ada di database demo (data contoh tidak dapat dihapus); kueri produksi tidak berubah. */
+const COLS = "id,station,entry_date,entry_time,kind,height_m,current_speed_kn,current_dir_deg,source_ref,notes,created_by,created_by_name,created_at" + (IS_WEB_DEMO ? ",is_seed" : "");
 const KIND_LABEL: Record<Kind, string> = { pasang: "Pasang", surut: "Surut", arus: "Arus" };
 const MAX_PASTE = 200;
 const STATION_KEY = "alnav.tide.station";
@@ -112,6 +117,10 @@ export default function TideTable({ supabase, unitId, userId, role, viewer }: { 
   const [manual, setManual] = useState<Draft | null>(null), [paste, setPaste] = useState<{ station: string; source: string; text: string; parsed: Parsed[] | null } | null>(null);
   const [del, setDel] = useState<Entry | null>(null), [dlgErr, setDlgErr] = useState("");
   const ids = useId();
+  const noticeRef = useRef<HTMLParagraphElement | null>(null);
+  /* fokus setelah hapus: tombol Hapus ikut hilang bersama barisnya (focusReturn.ts) → catatan status */
+  const keepFocus = useFocusAfterReload(rows);
+  const toNotice = () => noticeRef.current;
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -198,7 +207,7 @@ export default function TideTable({ supabase, unitId, userId, role, viewer }: { 
       const { data, error } = await supabase.from("tide_entries").delete().eq("id", del.id).eq("unit_id", unitId).select("id");
       if (error) { setDlgErr("Data gagal dihapus: " + friendlyError(error)); return; }
       if (!data?.length) { setDlgErr("Data tidak dihapus: akun ini tidak berhak atau data sudah dihapus."); return; }
-      setDel(null); setMsg("Data pasang surut dihapus."); await load();
+      keepFocus(toNotice); setDel(null); setMsg("Data pasang surut dihapus."); await load();
     } catch (err) { setDlgErr(friendlyError(err, "Data gagal dihapus.")); }
     finally { setBusy(false); }
   };
@@ -229,7 +238,7 @@ export default function TideTable({ supabase, unitId, userId, role, viewer }: { 
           </>}
         </div>
       </div>
-      {msg && <p className="dg-note dg-notice" role="status">{msg}</p>}
+      {msg && <p ref={noticeRef} className="dg-note dg-notice" role="status">{msg}</p>}
       {inactive ? <div className="dg-empty" role="status">{INACTIVE}<span>Bagian ini aktif setelah migrasi database Versi 2.1.5 dipasang.</span></div>
         : loading && !loaded ? <div className="dg-empty" role="status">Memuat data pasang surut…</div>
           : !rows.length ? <div className="dg-empty">Belum ada data pasang surut atau arus untuk {longDate(date)}.<span>{canWrite ? "Tambahkan dari tabel pasang surut resmi; aplikasi tidak mengisi nilai sendiri." : "Data diisi Perwira dari tabel pasang surut resmi."}</span></div>
@@ -238,14 +247,16 @@ export default function TideTable({ supabase, unitId, userId, role, viewer }: { 
               <thead><tr><th scope="col">Jam</th><th scope="col">Jenis</th><th scope="col">Tinggi air</th><th scope="col">Arus</th><th scope="col">Stasiun</th><th scope="col">Sumber</th>
                 <th scope="col">Dicatat</th>{canWrite && <th scope="col"><span className="dg-sr">Aksi</span></th>}</tr></thead>
               <tbody>{rows.map(r => {
-                const mayDelete = canManage || (canWrite && r.created_by === userId);
+                /* demo web: data contoh (is_seed) tidak dapat dihapus → tanpa tombol Hapus, ditandai "Contoh" */
+                const seed = IS_WEB_DEMO && r.is_seed === true;
+                const mayDelete = !seed && (canManage || (canWrite && r.created_by === userId));
                 return <tr key={r.id} className={"is-" + r.kind}>
                   <td className="dg-tide-time" data-label="Jam"><b>{hhmm(r.entry_time)}</b></td>
                   <td data-label="Jenis"><span className={"dg-tide-kind is-" + r.kind}>{KIND_LABEL[r.kind] || r.kind}</span></td>
                   <td className="is-num" data-label="Tinggi air">{m2(r.height_m, "m")}</td>
                   <td className="is-num" data-label="Arus">{r.current_speed_kn === null && r.current_dir_deg === null ? "—" : `${m2(r.current_speed_kn, "kn")} · ${r.current_dir_deg === null ? "—" : nfId(r.current_dir_deg, 0) + "°"}`}</td>
                   <td data-label="Stasiun">{r.station}</td>
-                  <td data-label="Sumber"><span className="dg-tide-src">{r.source_ref}</span>{r.notes && <small>{r.notes}</small>}</td>
+                  <td data-label="Sumber"><span className="dg-tide-src">{r.source_ref}</span>{seed && <SeedChip />}{r.notes && <small>{r.notes}</small>}</td>
                   <td data-label="Dicatat">{r.created_by_name?.trim() || "—"}</td>
                   {canWrite && <td className="dg-tide-row-actions">{mayDelete && <button type="button" className="dg-btn dg-ppl-danger-ghost" disabled={busy}
                     onClick={() => { setDlgErr(""); setDel(r); }} aria-label={`Hapus data ${KIND_LABEL[r.kind] || r.kind} jam ${hhmm(r.entry_time)}`}>Hapus</button>}</td>}
@@ -308,7 +319,7 @@ export default function TideTable({ supabase, unitId, userId, role, viewer }: { 
       </div>}
     </PeopleDialog>}
 
-    {del && <PeopleDialog alert kicker="Pasang Surut & Arus" title="Hapus data?" onClose={() => setDel(null)} busy={busy} status={dlgErr}
+    {del && <PeopleDialog alert kicker="Pasang Surut & Arus" title="Hapus data?" onClose={() => setDel(null)} busy={busy} status={dlgErr} returnFocus={toNotice}
       actions={<><button type="button" className="dg-btn" onClick={() => setDel(null)} disabled={busy}>Batal</button>
         <button type="button" className="dg-btn dg-ppl-danger" onClick={() => void remove()} disabled={busy}>{busy ? "Menghapus…" : "Hapus"}</button></>}>
       <div className="dg-ppl-confirm"><p><b>{KIND_LABEL[del.kind] || del.kind}</b> {longDate(del.entry_date)} jam <b>{hhmm(del.entry_time)}</b> di {del.station} akan dihapus. Data tidak dapat diubah; catat ulang bila perlu koreksi.</p></div>
