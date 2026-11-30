@@ -464,7 +464,7 @@ function render(){
   if(S.mode==='tangki')for(const t of TANKS){const fr=S.tanks[t.id];if(fr>0){const lv=Math.min(1,fr),b=t.z0+.03;gl.uniform1f(P_MAIN.u('uFlat'),.35);drawMesh(P_MAIN,TV[t.id].lv,M.chain(shipM,M.tr(0,b,0),M.sc(1,lv,1),M.tr(0,-b,0)),[...t.col,.85]);gl.uniform1f(P_MAIN.u('uFlat'),0)}drawMesh(P_MAIN,TV[t.id].sv,shipM,[.75,.85,1,.24])}
   gl.uniform1f(P_MAIN.u('uGhost'),.9);drawSolids(P_MAIN,false);gl.uniform1f(P_MAIN.u('uGhost'),0)}
  if(!xray){gl.useProgram(P_WATER);gl.uniformMatrix4fv(P_WATER.u('uVP'),false,c.vp);gl.uniformMatrix4fv(P_WATER.u('uLVP'),false,LVP);gl.uniform1f(P_WATER.u('uT'),simT);gl.uniform1f(P_WATER.u('uAmp'),RM?.5:1);gl.uniform3fv(P_WATER.u('uCam'),c.e);gl.uniform3fv(P_WATER.u('uCamF'),c.f);gl.uniform1f(P_WATER.u('uOrtho'),0);gl.uniform3fv(P_WATER.u('uDeep'),DEEP);gl.uniform1f(P_WATER.u('uFogD'),.0011);
-  gl.uniform1f(P_WATER.u('uSpd'),sog*.514);gl.uniform1f(P_WATER.u('uYaw'),yawNow);gl.uniform1f(P_WATER.u('uFoamK'),Math.min(1,sog/8));gl.uniform1fv(P_WATER.u('uWL'),WL);skyU(P_WATER);
+  gl.uniform1f(P_WATER.u('uSpd'),RM?0:sog*.514);gl.uniform1f(P_WATER.u('uYaw'),yawNow);gl.uniform1f(P_WATER.u('uFoamK'),Math.min(1,sog/8));gl.uniform1fv(P_WATER.u('uWL'),WL);skyU(P_WATER);
   gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,shT);gl.uniform1i(P_WATER.u('uSh'),0);gl.bindVertexArray(water.vao);gl.drawArrays(gl.TRIANGLES,0,water.count);
   gl.useProgram(P_MAIN);setMainU(P_MAIN,c,0,0);gl.enable(gl.BLEND);
   if(S.ringOn&&moving){gl.uniform1f(P_MAIN.u('uFlat'),1);drawMesh(P_MAIN,RING,M.id(),[1,1,1,.55]);gl.uniform1f(P_MAIN.u('uFlat'),0)}}

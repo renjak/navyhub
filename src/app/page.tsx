@@ -384,7 +384,7 @@ return withLoader(<NavRuntimeProvider supabase={sb} unitId={profile.unit_id} isA
 </div>
 </header>
 <div className="dg-content">
-{IS_WEB_DEMO&&<div className={"dg-glass dg-viewer dg-demo-banner"+(demoStatus==="offline"?" is-offline":"")} role="status" aria-live="polite"><b>DEMO</b><span>{DEMO_BANNER_TEXT[demoStatus]}</span></div>}
+{IS_WEB_DEMO&&<div className={"dg-glass dg-viewer dg-demo-banner"+(demoStatus==="offline"?" is-offline":"")} role="status" aria-live="polite"><b>DEMO</b>{module!=="Dashboard"&&<span>{DEMO_BANNER_TEXT[demoStatus]}</span>}</div>}
 {isViewer&&<div className="dg-glass dg-viewer"><b>Mode Peninjau · hanya baca</b><span>Anda dapat memantau informasi kapal, tetapi tidak dapat mengubah atau menghapus data.</span></div>}
 {module==="Dashboard"&&<DashboardHome supabase={sb} unitId={unitId} userId={user.id} role={profile.role} greetingName={greetName} canAccessClassV={canAccessClassV}
 onOpen={(id,partId)=>{setFocusPart(partId);openModule(id)}} komandanPending={randuCount} onOpenKomandan={openKomandan} viewer={isViewer}/>}

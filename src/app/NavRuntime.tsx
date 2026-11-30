@@ -4,6 +4,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { friendlyError } from "./displayId";
 import { EMPTY_SENSOR_VIEW, parseNmeaSentence, sensorView, type SensorRow, type SensorView } from "./nmea";
 import { generateSimNmea, simSensorsFromNmea } from "./nmeaSim";
+import { IS_WEB_DEMO } from "./demo/mode";
 
 /* App-level navigation runtime. Lives in the authenticated shell, so Admin
    Master GPS and the demo simulation keep running when the user switches
@@ -261,25 +262,27 @@ export function useHaluan(): HaluanView {
 /** Header indicator shown on every module while something is running. */
 export function NavRunningChips() {
   const { tracking, trackState, stopMaster, sim, stopSim } = useNav();
-  if (!tracking && !sim) return null;
+  if (!tracking && (!sim || IS_WEB_DEMO)) return null;
   return <div className="dg-running" role="status">
     {tracking && <span className={"dg-run-chip" + (trackState === "ERROR" || trackState === "UNAVAILABLE" ? " is-err" : "")}><i />Master GPS {trackState === "ACTIVE" ? "aktif" : trackState === "ACQUIRING" ? "mencari posisi" : "gangguan"}<button type="button" onClick={stopMaster} aria-label="Hentikan Master GPS">Hentikan</button></span>}
-    {sim && <span className="dg-run-chip is-demo"><i />Simulasi berjalan (DEMO)<button type="button" onClick={stopSim} aria-label="Hentikan simulasi">Hentikan</button></span>}
+    {/* 2.1.8: web demo (seluruhnya fiktif, ditandai DEMO) tanpa chip simulasi; di aplikasi kapal chip tetap tampil selama
+        simulasi berjalan agar data simulasi tidak terbaca sebagai data kapal waktu nyata, sekaligus tombol hentinya. */}
+    {sim && !IS_WEB_DEMO && <span className="dg-run-chip is-demo"><i />Simulasi berjalan<button type="button" onClick={stopSim} aria-label="Hentikan simulasi">Hentikan</button></span>}
   </div>;
 }
 
 /** Master GPS (Admin only) + simulation controls — compact footer rows of the Dashboard "Info Navigasi" card (2.1.7):
-    a short status line + one button each; the proxy/simulation honesty notes stay in the status text. */
+    label + one button each. 2.1.8 (owner): no explanatory notes; the running simulation is marked by the header chip
+    (ship app) and the "Simulasi"/"Proksi"/"Data lama" pill of the Info Navigasi card. */
 export function NavControls() {
-  const { canMaster, tracking, trackState, lastSentAt, trackError, startMaster, stopMaster, sim, startSim, stopSim } = useNav();
-  const t = (iso: string) => new Intl.DateTimeFormat("id-ID", { timeZone: "Asia/Jakarta", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false }).format(new Date(iso)) + " WIB";
+  const { canMaster, tracking, trackError, startMaster, stopMaster, sim, startSim, stopSim } = useNav();
   return <div className="dg-navctl is-compact">
     {canMaster && <div className="dg-navctl-row">
-      <div><b>Master GPS perangkat Admin</b><small>{tracking ? (trackState === "ACTIVE" ? "Mengirim tiap 30 detik" : trackState === "ACQUIRING" ? "Mengambil posisi perangkat…" : "Periksa izin/koneksi lokasi") + (lastSentAt ? " · terakhir " + t(lastSentAt) : "") : "Proksi posisi kapal, bukan GPS kapal"}</small></div>
+      <div><b>Master GPS</b></div>
       <button type="button" className={"dg-btn" + (tracking ? " dg-btn-stop" : "")} onClick={tracking ? stopMaster : startMaster} aria-label={tracking ? "Hentikan Master GPS" : "Aktifkan Master GPS"}>{tracking ? "Hentikan" : "Aktifkan"}</button>
     </div>}
     <div className="dg-navctl-row">
-      <div><b>Simulasi navigasi (DEMO)</b><small>{sim ? "Berjalan · bukan data kapal, tidak disimpan" : "Uji tanpa mengubah data"}</small></div>
+      <div><b>Simulasi navigasi</b></div>
       <button type="button" className={"dg-btn" + (sim ? " dg-btn-stop" : "")} onClick={sim ? stopSim : startSim} aria-label={sim ? "Hentikan simulasi navigasi" : "Jalankan simulasi navigasi"}>{sim ? "Hentikan" : "Jalankan"}</button>
     </div>
     {trackError && tracking && <p className="dg-note dg-err">{trackError}</p>}
