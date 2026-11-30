@@ -111,9 +111,11 @@ function breakAfterSlash(v: string): ReactNode {
 
 /* ---------------- Dialog: fokus terkunci, Escape/× menutup, ketukan latar hanya menutup bila belum ada isian ---------------- */
 const FOCUSABLE = 'a[href],button:not([disabled]),input:not([disabled]):not([type="hidden"]),select:not([disabled]),textarea:not([disabled]),summary,[tabindex]:not([tabindex="-1"])';
-function Dialog({ kicker, title, sub, onClose, busy, dirty, alert, describedBy, wide, children, actions }: {
+function Dialog({ kicker, title, sub, onClose, busy, dirty, alert, describedBy, wide, children, actions, status }: {
   kicker: string; title: string; sub?: string; onClose: () => void; busy: boolean; dirty?: boolean; alert?: boolean;
   describedBy?: string; wide?: boolean; children: ReactNode; actions: ReactNode;
+  /** pesan galat/status: ditampilkan di bilah aksi yang menempel di bawah, jadi selalu terlihat di samping tombol */
+  status?: string;
 }) {
   const cardRef = useRef<HTMLElement>(null), open = useRef(false), titleId = useId();
   // dibaca saat render pertama, sebelum autoFocus di dalam dialog memindahkan fokus
@@ -152,7 +154,10 @@ function Dialog({ kicker, title, sub, onClose, busy, dirty, alert, describedBy, 
         <button type="button" className="dg-arc-x" aria-label="Tutup" onClick={onClose} disabled={busy}>×</button>
       </header>
       {children}
-      <div className="dg-arc-dactions">{actions}</div>
+      <div className="dg-arc-dactions">
+        {status && <p className="dg-err dg-arc-err" role="alert">{status}</p>}
+        {actions}
+      </div>
     </section>
   </div></Portal>;
 }
@@ -178,9 +183,9 @@ function UploadDialog({ supabase, unitId, userId, onClose, onSaved }: {
   const [items, setItems] = useState<Pending[]>([]);
   const [category, setCategory] = useState(""), [docNumber, setDocNumber] = useState(""), [docDate, setDocDate] = useState(() => todayWib());
   const [dept, setDept] = useState(""), [sifat, setSifat] = useState<string>("biasa"), [desc, setDesc] = useState("");
-  const [saving, setSaving] = useState(false), [err, setErr] = useState(""), [drag, setDrag] = useState(false);
-  const fileRef = useRef<HTMLInputElement>(null), touched = useRef(false);
-  const catId = useId(), numId = useId(), dateFieldId = useId(), depId = useId(), descId = useId(), ruleId = useId(), sifatHintId = useId();
+  const [saving, setSaving] = useState(false), [err, setErr] = useState(""), [drag, setDrag] = useState(false), [catErr, setCatErr] = useState(false);
+  const fileRef = useRef<HTMLInputElement>(null), touched = useRef(false), catRef = useRef<HTMLSelectElement>(null);
+  const catId = useId(), catErrId = useId(), numId = useId(), dateFieldId = useId(), depId = useId(), descId = useId(), ruleId = useId(), sifatHintId = useId();
 
   const addFiles = (list: FileList | File[] | null) => {
     const arr = list ? Array.from(list) : [];
@@ -234,7 +239,13 @@ function UploadDialog({ supabase, unitId, userId, onClose, onSaved }: {
 
   const run = async () => {
     if (saving) return;
-    if (!category) { setErr("Pilih kategori dokumen."); return; }
+    if (!category) {
+      // galat di bawah kolomnya sendiri + fokus ke kolom itu (tanpa ini pesan bisa berada di luar layar pada ponsel)
+      setErr(""); setCatErr(true);
+      const sel = catRef.current;
+      if (sel) { sel.focus({ preventScroll: true }); (sel.closest("label") ?? sel).scrollIntoView({ block: "center" }); }
+      return;
+    }
     const todo = items.filter(i => i.status === "siap" || i.status === "gagal");
     if (!todo.length) { setErr(items.length ? "Tidak ada file yang dapat diunggah. Periksa pesan pada setiap file." : "Pilih minimal satu file."); return; }
     if (docDate && !/^\d{4}-\d{2}-\d{2}$/.test(docDate)) { setErr("Tanggal dokumen tidak valid."); return; }
@@ -260,7 +271,7 @@ function UploadDialog({ supabase, unitId, userId, onClose, onSaved }: {
   const dirty = touched.current || items.length > 0;
 
   return <Dialog kicker="Pusat Arsip" title="Tambah dokumen" sub="Simpan surat, laporan, pengajuan atau file lain ke arsip kapal. File tersimpan langsung setelah diunggah." onClose={onClose} busy={saving} dirty={dirty} wide
-    actions={<>
+    status={err} actions={<>
       <button type="button" className="dg-btn" onClick={onClose} disabled={saving}>{items.some(i => i.status === "tersimpan") ? "Tutup" : "Batal"}</button>
       <button type="button" className="dg-btn dg-btn-accent" onClick={run} disabled={saving || !ready}>{saving ? "Mengunggah…" : ready > 1 ? `Unggah ${ready} file` : "Unggah"}</button>
     </>}>
@@ -291,10 +302,13 @@ function UploadDialog({ supabase, unitId, userId, onClose, onSaved }: {
     <div className="dg-arc-grid" onInput={() => { touched.current = true; }}>
       <label htmlFor={catId}>
         <span className="dg-arc-label">Kategori <em>wajib</em></span>
-        <select id={catId} value={category} required aria-required="true" disabled={saving} onChange={e => { touched.current = true; setCategory(e.target.value); setErr(""); }}>
+        <select id={catId} ref={catRef} value={category} required aria-required="true" disabled={saving}
+          aria-invalid={catErr && !category ? true : undefined} aria-describedby={catErr && !category ? catErrId : undefined}
+          onChange={e => { touched.current = true; setCategory(e.target.value); setCatErr(false); setErr(""); }}>
           <option value="">Pilih kategori…</option>
           {ARCHIVE_CATEGORIES.map(c => <option key={c.id} value={c.id}>{c.label}</option>)}
         </select>
+        {catErr && !category && <small id={catErrId} className="dg-arc-ferr" role="alert">Pilih kategori dokumen.</small>}
       </label>
       <label htmlFor={numId}>
         <span className="dg-arc-label">Nomor surat <em className="is-opt">opsional</em></span>
@@ -324,7 +338,6 @@ function UploadDialog({ supabase, unitId, userId, onClose, onSaved }: {
         <textarea id={descId} value={desc} maxLength={2000} disabled={saving} placeholder="Perihal, asal/tujuan surat, atau catatan singkat" onChange={e => setDesc(e.target.value)} />
       </label>
     </div>
-    {err && <p className="dg-err dg-arc-err" role="alert">{err}</p>}
   </Dialog>;
 }
 
@@ -332,7 +345,7 @@ function UploadDialog({ supabase, unitId, userId, onClose, onSaved }: {
 function DeleteDialog({ doc, busy, err, onCancel, onConfirm }: { doc: Doc; busy: boolean; err: string; onCancel: () => void; onConfirm: () => void }) {
   const descId = useId();
   return <Dialog alert kicker="Hapus dokumen" title={`Hapus “${doc.title}”?`} onClose={onCancel} busy={busy} describedBy={descId}
-    actions={<>
+    status={err} actions={<>
       <button type="button" className="dg-btn" autoFocus onClick={onCancel} disabled={busy}>Batal</button>
       <button type="button" className="dg-btn dg-arc-danger" onClick={onConfirm} disabled={busy}>{busy ? "Menghapus…" : "Hapus permanen"}</button>
     </>}>
@@ -340,7 +353,6 @@ function DeleteDialog({ doc, busy, err, onCancel, onConfirm }: { doc: Doc; busy:
       <p>File <b>{doc.file_name || "—"}</b> ({fileSizeId(doc.size_bytes)}) · {archiveCategoryLabel(doc.category)} akan dihapus dari Pusat Arsip.</p>
       <p className="dg-arc-note is-warn">File dihapus permanen; jejak audit tetap tersimpan.</p>
     </div>
-    {err && <p className="dg-err dg-arc-err" role="alert">{err}</p>}
   </Dialog>;
 }
 

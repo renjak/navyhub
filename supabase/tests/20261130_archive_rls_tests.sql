@@ -8,6 +8,10 @@ BEGIN;
 -- EVERYTHING IS ROLLED BACK: the script starts with BEGIN and ends with ROLLBACK (never COMMIT).
 -- Run as the project owner role (postgres), e.g. via the SQL editor or MCP execute_sql, as ONE batch.
 -- Fixture ids use the prefix 7e571000-0000-4000-8000-; no real data is read or printed.
+-- 209 cases: structure, uploads, inserts, reads, custodian, deletes, RETURNING, plus section X
+-- (security review: classification through storage, spoofing, cross-unit, forged audit rows, and the
+-- storage binding fixes: a row must point at the caller's own uploaded object, and no upload is
+-- accepted at a path that already has a row).
 -- Storage notes:
 --   * storage.objects rows are inserted directly as role authenticated (owner/owner_id = JWT sub, as the
 --     Storage API does), so the INSERT policy is tested for real.
