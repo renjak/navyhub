@@ -157,7 +157,8 @@ On 30 Nov 2026 the BMKG forecast entry closest to now had no `vs`/`vs_text`, so 
 3. `metar:WIHH` / `metar:WIII` — the latest METAR (≤ 3 h old) of Halim Perdanakusuma, then Soekarno-Hatta. METARs at
    Indonesian airports are issued by BMKG meteorological stations; they are read from the public, key-less NOAA data API
    `https://aviationweather.gov/api/data/metar?ids=WIHH,WIII&format=json&hours=3` (fetched only when 1–2 give nothing;
-   timeout = remaining budget, max 6 s; cached 20 min per instance; 20 s failure memo). Visibility group after the wind group (`9999`/`CAVOK` →
+   wait = remaining budget, max 6 s, slower fetches finish in the background; cached 20 min per instance; 20 s failure
+   memo; Indonesian stations only — ICAO WA/WI/WR — matching the "BMKG" attribution). Visibility group after the wind group (`9999`/`CAVOK` →
    "> 10 km", e.g. `8000` → "8 km", `0800` → "0,8 km"), else the `visib` field (statute miles; "6+" → "> 10 km").
 If none is available the card shows "—" (no value is ever invented). Tests: `node src/app/bmkg.test.mjs` (41/41 after
 the position changes below).
@@ -165,17 +166,20 @@ the position changes below).
 ## Weather follows the ship's GPS (2.1.8, owner: "Data BMKG-nya sesuai lokasi GPS Admin")
 - **The server decides the position.** `/api/weather` reads the latest stored ship fix itself
   (`src/app/shipFix.server.ts`: `vessel_gps_positions`, sources `admin_device_gps`/`onboard_gps`, service key on the
-  server only, cached 30 s per instance, last good fix reused up to 6 h if the database is briefly unreachable). In
+  server only, query limited to 2 s, cached 30 s per instance, last good fix reused up to 6 h if the database is
+  briefly unreachable; `/api/demo-position` still answers 404 `no-store` in that case, as before). In
   production the `?lat=&lon=` that the Dashboard sends are **ignored for the location** and only act as a cache key, so
   the browser reloads when the ship moves. A URL with arbitrary coordinates therefore cannot make the server call BMKG or
   aviationweather for another place (this restores the "cache-busting does not multiply BMKG requests" guarantee).
   Only when the server has no database access **and** it is not production (`VERCEL_ENV` ≠ `production`: Preview,
-  local) are the client coordinates used, so the behaviour can be checked on a Preview.
+  local) are the client coordinates used, so the behaviour can be checked on a Preview. If the client coordinates
+  differ by more than 5 km from the server's point, the answer is `private, max-age=60` (not stored on the CDN), so
+  nobody can pre-fill the CDN entry of a cell the ship has not reached yet with weather from its current position.
 - Position states: no stored fix → homeport (Tanjung Priok) as before; fix inside the Indonesian sea box
   (lat −13…8, lon 92…142, ≈ EEZ) → nearest desa; fix outside the box, or no desa within 200 km →
   `{ok:false, reason:"out_of_range"}` (cached 2 min) and the card shows "—" everywhere — never Jakarta weather;
-  client sent a position but the server cannot verify any (production without key/DB) →
-  `{ok:false, reason:"position_unavailable"}`.
+  the server cannot determine the position (database error or > 2 s with no last good fix, or production without the
+  key) → `{ok:false, reason:"position_unavailable"}` (`no-store`), never homeport weather.
 - Dashboard: waits for the first stored-fix read (≤ 5 s) before the first weather request (no homeport-then-position
   double load); the reference point moves only when the fix moves > 1.5 km (no flip-flop at a 0.02° cell edge while
   moored); if a response has no visibility it retries after 90 s, at most 3 times per position.
@@ -187,15 +191,27 @@ the position changes below).
   are tried in order.
 - **Location check and bad codes.** BMKG's own `lokasi.lat/lon` for a code must be within max(distance to the index
   point + 25 km, 50 km) of the ship, otherwise the answer is rejected (the index can be wrong) and the code is recorded
-  as bad for 6 h. A code that returns nothing while a later candidate succeeds (BMKG up, code unknown) is also recorded
-  as bad for 6 h; a total BMKG outage records nothing. Forecasts are cached per adm4 (max 48 entries, 15 min fresh / 6 h
+  as bad for 6 h. A code BMKG definitely does not know (HTTP 404 "Data cuaca tidak ditemukan", a 2xx without data, or
+  an answer for another area) is recorded as bad only when another code is fetched live successfully in the same pass.
+  Temporary failures (timeout, 5xx, 429, network) and answers served from cache never record anything, so a total
+  BMKG outage records nothing. If every code in range is recorded as bad the answer is "unavailable", not
+  out_of_range. Forecasts are cached per adm4 (max 48 entries, 15 min fresh / 6 h
   stale); bad codes max 256 entries.
 - Index quality: the build drops an entry > 300 km from the median point of its own kecamatan (2.1.8: 6 entries —
   five Kab. Puncak villages that the source places in the Java Sea, and 81.01.01.2021). Remote island kecamatan
   (Tambelan, Liukang Tangaya, Maluku Barat Daya, Mapia) are kept because the check is per kecamatan.
-- Visibility fallback METAR: `bbox` ±2° around the nearest 0.5° grid point (nearby positions share one cached
-  response), nearest station to the ship with a fresh observation ≤ 200 km; timeout = remaining budget, max 6 s (the
-  first call from a cold server instance exceeded 3 s on the Preview on 30 Nov 2026).
+- Visibility fallback METAR: the up to 4 Indonesian stations (ICAO WA/WI/WR) nearest to the ship (≤ 200 km) from a
+  fixed station list
+  (`src/app/data/metar-stations.json`, 138 METAR sites in and around Indonesian waters from the NOAA AWC stationinfo
+  API, public domain; `tools/metar-stations/build.mjs`) are requested with `ids=` (short URLs that aviationweather.gov
+  answers quickly; a `bbox` query took 6–9 s when not cached upstream on 30 Nov 2026). No station within 200 km → no
+  METAR call. Foreign stations (e.g. WSSS Changi near Batam) are never used, matching the card's "BMKG" attribution.
+  The response waits for METAR at most the remaining budget (counted from the request, including the position read;
+  ≤ 6 s); a slower fetch (≤ 12 s) finishes in
+  the background (`after()` in the route, `maxDuration` 25 s), fills the cache, and the Dashboard's 90 s retry then
+  gets the value. Live check (30 Nov 2026, local server against real hosts): Tanjung Priok "7 km" WIHH, Surabaya
+  "8 km" WARR, Kep. Seribu "4 km" WIII, Balikpapan "7 km" WALL, Kuta "> 10 km" WADD, Medan "5 km" WIMM — all on the first
+  request (0.1–1.8 s).
 - Response adds `position` (rounded point or null) and `near_km` (distance to the BMKG desa). The ship position is
   already public through `/api/demo-position` (web demo), so no new data is exposed.
 - Live check from the container (30 Nov 2026, real BMKG + aviationweather): no position → Tanjung Priok, "8 km"

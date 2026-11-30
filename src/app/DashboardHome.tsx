@@ -435,7 +435,7 @@ export default function DashboardHome({ supabase: sb, unitId, userId, role, gree
     if (!wxReady) return;
     let live = true;
     const ac = new AbortController();
-    const to = window.setTimeout(() => ac.abort(), 12_000);
+    const to = window.setTimeout(() => ac.abort(), 15_000);
     const noStore = wxNoStore.current;
     wxNoStore.current = false;
     (async () => {
@@ -567,7 +567,8 @@ export default function DashboardHome({ supabase: sb, unitId, userId, role, gree
           </div>
           {wxd ? <>
             <div className="dg-well dg-dash-cond" role="status" aria-live="polite">
-              <WxIcon kind={wxKind(wxd.icon, wxd.desc ?? "", wxd.isDay)} />
+              {/* Tanpa kondisi dari BMKG (mis. di luar jangkauan) tidak ada ikon — tidak ada cuaca yang dikarang. */}
+              {(wxd.icon || wxd.desc) ? <WxIcon kind={wxKind(wxd.icon, wxd.desc ?? "", wxd.isDay)} /> : null}
               <div><span>Kondisi cuaca</span><b>{wxd.desc ?? "—"}</b></div>
             </div>
             <div className="dg-dash-wells">

@@ -28,7 +28,7 @@ type: project
   generator siap", submitted/acknowledged readiness rows all siap, board operasi / Laskar Sakti-26.
 - Versi 2.1.8 (branch versi-2-1-8, Preview only, NOT released yet): sailing 3D, caption-free Dashboard, Dashboard clock,
   simulation/Master GPS ON/OFF switches, BMKG visibility fallback (METAR), Admin = ship position (auto Master GPS),
-  account name & rank editing. Demo DB: alnav_demo_v218 applied 30 Nov 2026 (version 20261130151142, md5 = repo file).
+  account name & rank editing, BMKG weather follows the ship position (server-side fix; reviewed twice). Demo DB: alnav_demo_v218 applied 30 Nov 2026 (version 20261130151142, md5 = repo file).
   Production migration supabase/migrations/20261130160000_v218_account_identity.sql NOT applied yet — apply at release
   (rollback test 73/73 passed on production, nothing persisted).
 - Versi 2.1.5 contents (released): Laporan Kesiapan with fixed divisions (OPS Senbah/Navkom, SIN MPK/MB, LOG Minlog, EKA

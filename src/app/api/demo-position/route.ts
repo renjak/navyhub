@@ -10,7 +10,9 @@ export const dynamic = "force-dynamic";
 export async function GET() {
   const r = await latestShipFix();
   if (r.state === "unconfigured") return NextResponse.json({ error: "Position is not available." }, { status: 503 });
-  if (r.state !== "ok") return NextResponse.json({ error: "Position is not available." }, { status: 404, headers: { "cache-control": "no-store" } });
+  /* Basis data gagal (termasuk posisi baik terakhir dari cache instance): 404 no-store seperti sebelumnya — web demo
+     lalu memakai posisi cadangannya sendiri. */
+  if (r.state !== "ok" || r.stale) return NextResponse.json({ error: "Position is not available." }, { status: 404, headers: { "cache-control": "no-store" } });
   const f = r.fix;
   return NextResponse.json({
     position_at: f.position_at, latitude: f.latitude, longitude: f.longitude,

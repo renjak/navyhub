@@ -1,6 +1,7 @@
-import { NextResponse } from "next/server";
-import { createFetchJson, loadWeather, newWeatherCache, parsePosition, weatherFail, type DesaIndex, type GeoPoint, type WeatherCache, type WeatherResponse } from "../../bmkg";
+import { NextResponse, after } from "next/server";
+import { createFetchJson, kmBetween, loadWeather, newWeatherCache, parsePosition, weatherFail, type DesaIndex, type GeoPoint, type MetarStations, type WeatherCache, type WeatherResponse } from "../../bmkg";
 import desaIndexJson from "../../data/bmkg-desa.json";
+import metarStationsJson from "../../data/metar-stations.json";
 import { latestShipFix } from "../../shipFix.server";
 
 /* ALNAV DMS 2.1.7 — GET /api/weather: cuaca terkini dari BMKG untuk kartu "Cuaca" di Dasbor.
@@ -17,12 +18,14 @@ import { latestShipFix } from "../../shipFix.server";
    dipercaya di produksi, sehingga URL dengan koordinat acak tidak dapat membuat server memanggil BMKG untuk
    tempat lain; `?lat=&lon=` dari Dasbor hanya kunci cache (agar peramban memuat ulang saat kapal berpindah).
    Hanya bila server tidak punya akses posisi DAN bukan produksi (Preview/lokal), koordinat klien dipakai.
-   Posisi tidak diketahui → pangkalan Tanjung Priok; posisi diketahui tetapi di luar jangkauan → {ok:false,
+   Belum pernah ada posisi tersimpan → pangkalan Tanjung Priok; server tidak dapat memastikan posisi (galat basis data)
+   → {ok:false, reason:"position_unavailable"}; posisi diketahui tetapi di luar jangkauan → {ok:false,
    reason:"out_of_range"}. Posisi kapal sudah publik di web demo (/api/demo-position), jadi tidak ada data baru
    yang terbuka. */
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-export const maxDuration = 15;
+/* 25 s: respons tetap ≤ ±10 s (anggaran bmkg.ts); METAR yang lambat boleh selesai sesudahnya di latar belakang. */
+export const maxDuration = 25;
 
 /* CDN: segar 15 menit, boleh disajikan basi 30 menit sambil diperbarui. Gagal: tidak disimpan di browser maupun CDN
    (no-store), agar "Coba lagi" benar-benar sampai ke server; perlindungan ke BMKG dipegang memo kegagalan per instance
@@ -37,24 +40,32 @@ const CACHE_OUT = "public, max-age=120, s-maxage=120";
 
 let warnedNoKey = false;
 
+/** Koordinat klien yang berbeda > 5 km dari posisi server: jawaban tidak disimpan di CDN (URL itu bukan posisi kapal
+    sekarang; tanpa ini siapa pun bisa "mengisi" cache sel yang belum dicapai kapal dengan cuaca posisi lama). */
+const CLIENT_MISMATCH_KM = 5; // titik acuan Dasbor (histeresis 1,5 km) + dua pembulatan 0,02° ≤ ± 5 km
+const CACHE_PRIVATE = "private, max-age=60";
+
 /** Posisi acuan cuaca: posisi kapal dari server; koordinat klien hanya di luar produksi tanpa akses server.
-    "unknown" = tidak ada posisi (pangkalan); "out" = posisi ada tetapi di luar kotak perairan Indonesia;
-    "unverified" = klien mengirim posisi tetapi server tidak dapat memastikan posisi kapal. */
-async function resolvePosition(q: URLSearchParams): Promise<{ kind: "ok"; p: GeoPoint } | { kind: "unknown" } | { kind: "out" } | { kind: "unverified" }> {
+    "unknown" = belum pernah ada posisi tersimpan (pangkalan); "out" = posisi ada tetapi di luar kotak perairan
+    Indonesia; "unverified" = server tidak dapat memastikan posisi kapal (galat/lebih dari 2 s, atau kunci tidak ada di
+    produksi) — tidak pernah dijawab dengan cuaca pangkalan. */
+type Resolved = { kind: "ok"; p: GeoPoint; mismatch: boolean } | { kind: "unknown" } | { kind: "out" } | { kind: "unverified" };
+async function resolvePosition(q: URLSearchParams): Promise<Resolved> {
   const clientHas = (q.get("lat") ?? "") !== "" || (q.get("lon") ?? "") !== "";
+  const client = clientHas ? parsePosition(q.get("lat"), q.get("lon")) : null;
   const fx = await latestShipFix();
   if (fx.state === "ok") {
     const p = parsePosition(fx.fix.latitude, fx.fix.longitude);
-    return p ? { kind: "ok", p } : { kind: "out" };
+    if (!p) return { kind: "out" };
+    return { kind: "ok", p, mismatch: clientHas && (!client || kmBetween(client, p) > CLIENT_MISMATCH_KM) };
   }
   if (fx.state === "none") return { kind: "unknown" };
   if (fx.state === "unconfigured" && process.env.VERCEL_ENV !== "production") {
     if (!clientHas) return { kind: "unknown" };
-    const p = parsePosition(q.get("lat"), q.get("lon"));
-    return p ? { kind: "ok", p } : { kind: "out" };
+    return client ? { kind: "ok", p: client, mismatch: false } : { kind: "out" };
   }
   if (fx.state === "unconfigured" && !warnedNoKey) { warnedNoKey = true; console.warn("[weather] SUPABASE_SERVICE_ROLE_KEY belum diatur: posisi kapal tidak dapat dibaca server."); }
-  return clientHas ? { kind: "unverified" } : { kind: "unknown" };
+  return { kind: "unverified" };
 }
 
 /* Cache per instance fungsi (data BMKG publik, bukan data pengguna). */
@@ -62,10 +73,12 @@ const cache: WeatherCache = newWeatherCache();
 const fetchJson = createFetchJson();
 
 const desaIndex = desaIndexJson as unknown as DesaIndex;
+const metarStations = metarStationsJson as unknown as MetarStations;
 
 export async function GET(req: Request) {
   const q = new URL(req.url).searchParams;
   const nowMs = Date.now();
+  const startedAt = Date.now();
   const pos = await resolvePosition(q);
   const body: WeatherResponse =
     pos.kind === "out" ? weatherFail(nowMs, "out_of_range")
@@ -73,6 +86,9 @@ export async function GET(req: Request) {
     : await loadWeather({
       position: pos.kind === "ok" ? pos.p : null,
       desaIndex,
+      metarStations,
+      background: p => after(() => p.then(() => undefined, () => undefined)),
+      startedAt,
       fetchJson,
       nowMs,
       cache,
@@ -82,7 +98,8 @@ export async function GET(req: Request) {
   return NextResponse.json(body, {
     status: 200,
     headers: {
-      "cache-control": !body.ok ? (body.reason === "out_of_range" ? CACHE_OUT : CACHE_FAIL)
+      "cache-control": !body.ok ? (body.reason === "out_of_range" ? (pos.kind === "ok" && pos.mismatch ? CACHE_PRIVATE : CACHE_OUT) : CACHE_FAIL)
+        : pos.kind === "ok" && pos.mismatch ? CACHE_PRIVATE
         : body.vs_text === null && body.vs_m === null ? CACHE_OK_NO_VS : CACHE_OK,
     },
   });

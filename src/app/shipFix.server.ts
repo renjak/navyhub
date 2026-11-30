@@ -11,8 +11,9 @@ export type ShipFix = {
   speed_knots: number | null; course_degrees: number | null; source: string | null; accuracy_m: number | null;
 };
 /** "unconfigured" = kunci/URL server tidak ada (Preview, lokal); "none" = belum ada posisi tersimpan;
-    "error" = basis data tidak terjangkau dan tidak ada posisi baik terakhir yang masih dapat dipakai. */
-export type ShipFixLookup = { state: "ok"; fix: ShipFix } | { state: "none" } | { state: "unconfigured" } | { state: "error" };
+    "error" = basis data tidak terjangkau (atau > 2 s) dan tidak ada posisi baik terakhir yang masih dapat dipakai;
+    ok.stale = basis data sedang gagal dan ini posisi baik terakhir di instance ini (≤ 6 jam). */
+export type ShipFixLookup = { state: "ok"; fix: ShipFix; stale: boolean } | { state: "none" } | { state: "unconfigured" } | { state: "error" };
 
 const FIELDS = "position_at,latitude,longitude,speed_knots,course_degrees,source,accuracy_m";
 /** Sumber posisi sah (bukan simulasi — simulasi tidak pernah disimpan). */
@@ -21,6 +22,8 @@ const SOURCES = ["admin_device_gps", "onboard_gps"];
 export const SHIP_FIX_FRESH_MS = 30_000;
 /** Bila basis data sedang gagal, posisi baik terakhir di instance ini masih dipakai sampai 6 jam. */
 export const SHIP_FIX_LAST_GOOD_MS = 6 * 3600_000;
+/** Kueri posisi dibatasi 2 s: kueri yang macet tidak boleh menahan /api/weather dan /api/demo-position. */
+export const SHIP_FIX_TIMEOUT_MS = 2000;
 
 const num = (v: unknown) => (v === null || v === undefined || v === "" || !Number.isFinite(Number(v)) ? null : Number(v));
 
@@ -38,7 +41,7 @@ async function query(): Promise<ShipFix | null> {
   const unitId = process.env.DEMO_POSITION_UNIT_ID;
   let q = db.from("vessel_gps_positions").select(FIELDS).in("source", SOURCES).order("position_at", { ascending: false }).limit(1);
   if (unitId) q = q.eq("unit_id", unitId);
-  const { data, error } = await q.maybeSingle();
+  const { data, error } = await q.abortSignal(AbortSignal.timeout(SHIP_FIX_TIMEOUT_MS)).maybeSingle();
   if (error) throw new Error("ship fix query failed");
   if (!data) return null;
   const lat = Number(data.latitude), lon = Number(data.longitude);
@@ -54,15 +57,15 @@ async function query(): Promise<ShipFix | null> {
 export function latestShipFix(nowMs = Date.now()): Promise<ShipFixLookup> {
   if (!shipFixConfigured()) return Promise.resolve({ state: "unconfigured" });
   if (last && nowMs - last.at >= 0 && nowMs - last.at < SHIP_FIX_FRESH_MS)
-    return Promise.resolve(last.fix ? { state: "ok", fix: last.fix } : { state: "none" });
+    return Promise.resolve(last.fix ? { state: "ok", fix: last.fix, stale: false } : { state: "none" });
   if (inflight) return inflight;
   const p: Promise<ShipFixLookup> = (async (): Promise<ShipFixLookup> => {
     try {
       const fix = await query();
       last = { at: nowMs, fix };
-      return fix ? { state: "ok", fix } : { state: "none" };
+      return fix ? { state: "ok", fix, stale: false } : { state: "none" };
     } catch {
-      if (last?.fix && nowMs - last.at >= 0 && nowMs - last.at < SHIP_FIX_LAST_GOOD_MS) return { state: "ok", fix: last.fix };
+      if (last?.fix && nowMs - last.at >= 0 && nowMs - last.at < SHIP_FIX_LAST_GOOD_MS) return { state: "ok", fix: last.fix, stale: true };
       return { state: "error" };
     }
   })().finally(() => { if (inflight === p) inflight = null; });

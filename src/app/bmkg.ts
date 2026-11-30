@@ -529,10 +529,30 @@ const METAR_COORDS: Readonly<Record<string, GeoPoint>> = { WIHH: { lat: -6.2666,
 /** Dengan posisi kapal: semua METAR dalam kotak ±METAR_BOX_DEG di sekitar titik grid METAR_GRID_DEG terdekat (posisi
     yang berdekatan berbagi satu respons tersimpan); dipilih stasiun terdekat dari posisi kapal ≤ METAR_MAX_KM. */
 export const METAR_GRID_DEG = 0.5;
-export const METAR_BOX_DEG = 2;
+export const METAR_BOX_DEG = 2.1; // ≥ 0,25° + 200 km di lintang 13°: kotak selalu menjangkau METAR_MAX_KM
 export const METAR_MAX_KM = 200;
-export function metarUrl(p: GeoPoint | null | undefined): string {
+/** Daftar stasiun METAR (ICAO, lintang, bujur) — src/app/data/metar-stations.json (NOAA, domain publik). */
+export type MetarStations = { stations: [string, number, number][] };
+/** Paling banyak sekian stasiun terdekat (≤ METAR_MAX_KM) diminta lewat `ids=` (URL pendek, cepat dan mudah di-cache). */
+export const METAR_NEAR_N = 4;
+/** Hanya stasiun Indonesia (prefiks ICAO WA/WI/WR) — METAR-nya diterbitkan stasiun meteorologi BMKG, sesuai atribusi
+    "BMKG" pada kartu Cuaca. Stasiun negara tetangga (mis. WSSS Changi) tidak dipakai. */
+export const METAR_ID_RE = /^W[AIR][A-Z0-9]{2}$/;
+/** URL METAR untuk posisi kapal. Dengan daftar stasiun: `ids=` stasiun terdekat (urut abjad agar kunci cache stabil);
+    tidak ada stasiun ≤ 200 km → null (tidak ada panggilan). Tanpa daftar: kotak ±2° di grid 0,5°. Tanpa posisi: WIHH/WIII. */
+export function metarUrl(p: GeoPoint | null | undefined, list?: MetarStations | null): string | null {
   if (!p) return METAR_URL;
+  if (list && Array.isArray(list.stations)) {
+    const near = list.stations
+      .filter(s => Array.isArray(s) && METAR_ID_RE.test(String(s[0])) && Number.isFinite(s[1]) && Number.isFinite(s[2]))
+      .map(s => ({ id: s[0], km: kmBetween(p, { lat: s[1], lon: s[2] }) }))
+      .filter(x => x.km <= METAR_MAX_KM)
+      .sort((a, b) => a.km - b.km)
+      .slice(0, METAR_NEAR_N)
+      .map(x => x.id)
+      .sort();
+    return near.length ? "https://aviationweather.gov/api/data/metar?ids=" + near.join(",") + "&format=json&hours=3" : null;
+  }
   const g = (v: number) => Math.round(v / METAR_GRID_DEG) * METAR_GRID_DEG;
   const f = (v: number) => v.toFixed(2);
   const lat = g(p.lat), lon = g(p.lon);
@@ -540,11 +560,14 @@ export function metarUrl(p: GeoPoint | null | undefined): string {
 }
 export const METAR_MAX_AGE_MS = 3 * 3600_000;
 export const METAR_FRESH_MS = 20 * 60_000;
-/** Batas waktu METAR = seluruh sisa anggaran (TOTAL_BUDGET_MS dikurangi waktu prakiraan BMKG), paling lama 9 s:
-    aviationweather.gov kadang menjawab 6–7 s (diukur 30 Nov 2026) dan jarak pandang tidak boleh kosong karenanya.
-    Tetap di bawah batas klien Dasbor (12 s). */
-export const METAR_TIMEOUT_MS = 9000;
-/** Anggaran total satu pemuatan (prakiraan + METAR) agar tetap di bawah batas klien Dasbor (12 s). */
+/** Waktu tunggu METAR dalam satu respons = sisa anggaran (TOTAL_BUDGET_MS sejak permintaan masuk, termasuk pembacaan
+    posisi kapal dan prakiraan BMKG), paling lama 6 s. aviationweather.gov kadang menjawab 0,1–9 s (diukur
+    30 Nov 2026): pengambilan yang lebih lama selesai di latar belakang dan mengisi cache. */
+export const METAR_TIMEOUT_MS = 6000;
+/** Batas satu pengambilan METAR; bagian yang melewati waktu tunggu selesai di latar belakang (route: `after`, dengan
+    maxDuration 25 s) dan mengisi cache untuk permintaan berikutnya (Dasbor mencoba lagi setelah 90 s). */
+export const METAR_FETCH_TIMEOUT_MS = 12_000;
+/** Anggaran total satu respons (posisi + prakiraan + METAR) agar tetap di bawah batas klien Dasbor (15 s). */
 export const TOTAL_BUDGET_MS = 9500;
 
 /** Meter → teks gaya BMKG: ≥ 9999 m "> 10 km", ≥ 5 km dibulatkan km, di bawahnya satu desimal ("4,5 km"). */
@@ -583,7 +606,7 @@ const metarTime = (o: Record<string, unknown>): number | null => {
     "visib" (mil statuta; "6+"/"10+" = > 10 km). */
 export function parseMetarVisibility(json: unknown, nowMs: number, at: GeoPoint = HOMEPORT): { vsM: number; vsText: string; station: string; at: number; km: number | null } | null {
   if (!Array.isArray(json)) return null;
-  const rows = json.filter(isObj).filter(o => typeof o.icaoId === "string" && /^[A-Z0-9]{4}$/.test(o.icaoId));
+  const rows = json.filter(isObj).filter(o => typeof o.icaoId === "string" && METAR_ID_RE.test(o.icaoId));
   const where = (st: string): GeoPoint | null => {
     const o = rows.find(r => r.icaoId === st && cleanNum(r.lat, -90, 90) !== null && cleanNum(r.lon, -180, 180) !== null);
     return o ? { lat: Number(o.lat), lon: Number(o.lon) } : METAR_COORDS[st] ?? null;
@@ -677,6 +700,9 @@ export function maritimeUrl(area: string | null | undefined): string | null {
 /* ------------------------------------------------------------------ layanan (jaringan disuntikkan) */
 
 export type FetchJson = (url: string, timeoutMs: number) => Promise<unknown | null>;
+/** Jawaban HTTP 404 (BMKG: "Data cuaca tidak ditemukan" = kode adm4 tidak dikenal) — dibedakan dari gangguan sementara
+    (batas waktu, 5xx, 429, jaringan, JSON rusak → null). */
+export const HTTP_NOT_FOUND: Readonly<{ httpStatus: 404 }> = Object.freeze({ httpStatus: 404 as const });
 
 export const MAX_RESPONSE_BYTES = 1_000_000;
 
@@ -692,7 +718,7 @@ export function createFetchJson(fetchImpl?: typeof fetch): FetchJson {
         redirect: "follow",
         signal: AbortSignal.timeout(Math.max(1, Math.min(timeoutMs, 30_000))),
       });
-      if (!res.ok || !res.body) { await res.body?.cancel().catch(() => undefined); return null; }
+      if (!res.ok || !res.body) { await res.body?.cancel().catch(() => undefined); return res.status === 404 ? HTTP_NOT_FOUND : null; }
       if (Number(res.headers.get("content-length") || 0) > MAX_RESPONSE_BYTES) { await res.body.cancel().catch(() => undefined); return null; }
       const reader = res.body.getReader();
       const chunks: Uint8Array[] = [];
@@ -729,13 +755,15 @@ export type WeatherCache = {
   /** METAR per URL (kotak di sekitar posisi) dan memo kegagalannya. */
   metars: Map<string, { at: number; json: unknown }>;
   metarFail: Map<string, number>;
+  /** Pengambilan METAR yang sedang berjalan per URL (dibagi antarpermintaan, juga yang berlanjut di latar belakang). */
+  metarInflight: Map<string, Promise<unknown>>;
   /** adm4 buruk → waktu dicatat (BAD_ADM4_MS); paling banyak BAD_MAX entri. */
   badAdm4: Map<string, number>;
 };
 export const CACHE_MAX = 48;
 export const BAD_MAX = 256;
 export const newWeatherCache = (): WeatherCache =>
-  ({ forecasts: new Map(), marine: null, preferredAdm4: null, forecastFailAt: null, forecastFailKey: null, marineFailAt: null, inflight: new Map(), metars: new Map(), metarFail: new Map(), badAdm4: new Map() });
+  ({ forecasts: new Map(), marine: null, preferredAdm4: null, forecastFailAt: null, forecastFailKey: null, marineFailAt: null, inflight: new Map(), metars: new Map(), metarFail: new Map(), metarInflight: new Map(), badAdm4: new Map() });
 /** Simpan ke Map dengan batas ukuran (entri tertua dibuang). */
 function putLimited<V>(m: Map<string, V>, k: string, v: V, max = CACHE_MAX) {
   m.delete(k); m.set(k, v);
@@ -761,6 +789,13 @@ type LoadOpts = {
   /** 2.1.8: posisi kapal (terbulatkan, lihat parsePosition) dan indeks desa/kelurahan untuk adm4 terdekat. */
   position?: GeoPoint | null;
   desaIndex?: DesaIndex | null;
+  /** Daftar stasiun METAR (opsional; tanpa daftar → kotak bbox). */
+  metarStations?: MetarStations | null;
+  /** Pekerjaan yang boleh selesai setelah respons dikirim (route: next/server `after`). Dipakai agar METAR yang lambat
+      tetap tersimpan di cache untuk permintaan berikutnya. */
+  background?: (p: Promise<unknown>) => void;
+  /** Nilai jam (clock) saat permintaan masuk — waktu sebelum loadWeather (mis. membaca posisi kapal) ikut anggaran. */
+  startedAt?: number;
 };
 
 type ForecastHit = { adm4: string; fc: BmkgForecast; at: number; stale: boolean };
@@ -773,7 +808,7 @@ async function loadForecast(o: LoadOpts): Promise<ForecastHit | "out_of_range" |
   const byPosition = !!o.position && pool.length > 0;
   const nearKm = new Map(near.map(x => [x.adm4, x.km]));
   const list = (byPosition ? near.map(x => x.adm4) : adm4Candidates(o.adm4Env, o.cache.preferredAdm4)).slice(0, MAX_ADM4_ATTEMPTS);
-  if (byPosition && list.length === 0) return "out_of_range"; // semua desa dalam jangkauan tercatat buruk
+  if (byPosition && list.length === 0) return null; // semua desa dalam jangkauan tercatat buruk → "tidak dapat dimuat"
   const fresh = (adm4: string) => {
     const c = o.cache.forecasts.get(adm4);
     return c && o.nowMs - c.at >= 0 && o.nowMs - c.at < FORECAST_FRESH_MS && pickClosest(c.fc.entries, o.nowMs) ? c : null;
@@ -785,19 +820,21 @@ async function loadForecast(o: LoadOpts): Promise<ForecastHit | "out_of_range" |
   const budget = o.budgetMs ?? FETCH_BUDGET_MS;
   const key = list.join(",");
   const memo = o.cache.forecastFailKey === key && failMemoActive(o.cache.forecastFailAt, o.nowMs);
-  /* Kode yang gagal di putaran ini; dicatat buruk hanya bila kandidat lain berhasil (BMKG hidup, kodenya yang salah). */
-  const failedHere: string[] = [];
+  /* Kode yang PASTI tidak dikenal BMKG di putaran ini (HTTP 404, jawaban 2xx tanpa data, atau jawaban untuk wilayah
+     lain). Dicatat buruk hanya bila kandidat lain berhasil diambil LANGSUNG di putaran yang sama (BMKG terbukti hidup).
+     Gangguan sementara (batas waktu, 5xx, 429, jaringan) tidak pernah dicatat; jawaban dari cache tidak membuktikan apa-apa. */
+  const unknownHere: string[] = [];
   const markBad = (adm4: string) => putLimited(o.cache.badAdm4, adm4, o.nowMs, BAD_MAX);
   for (const adm4 of memo ? [] : list) {
     const c = fresh(adm4);
-    if (c) { failedHere.forEach(markBad); return { adm4: c.adm4, fc: c.fc, at: c.at, stale: false }; }
+    if (c) return { adm4: c.adm4, fc: c.fc, at: c.at, stale: false };
     const left = budget - (clock() - start);
     if (left < 500) break;
     let json: unknown = null;
     try { json = await o.fetchJson(forecastUrl(adm4), Math.min(FETCH_TIMEOUT_MS, left)); } catch { json = null; }
     const fc = parseBmkgForecast(json);
-    if (!fc) { failedHere.push(adm4); continue; }
-    if (fc.location.adm4 && fc.location.adm4 !== adm4) { failedHere.push(adm4); continue; } // jawaban untuk wilayah lain
+    if (!fc) { if (json !== null) unknownHere.push(adm4); continue; }
+    if (fc.location.adm4 && fc.location.adm4 !== adm4) { unknownHere.push(adm4); continue; } // jawaban untuk wilayah lain
     /* Indeks desa bisa salah titik: lokasi menurut BMKG sendiri harus dekat dengan kapal. */
     if (byPosition && o.position && fc.location.lat !== null && fc.location.lon !== null) {
       const allowed = Math.max((nearKm.get(adm4) ?? 0) + LOCATION_SLACK_KM, LOCATION_MIN_KM);
@@ -807,7 +844,7 @@ async function loadForecast(o: LoadOpts): Promise<ForecastHit | "out_of_range" |
     putLimited(o.cache.forecasts, adm4, { at: o.nowMs, adm4, fc });
     if (!byPosition) o.cache.preferredAdm4 = adm4;
     o.cache.forecastFailAt = null; o.cache.forecastFailKey = null;
-    failedHere.forEach(markBad);
+    unknownHere.forEach(markBad);
     return { adm4, fc, at: o.nowMs, stale: false };
   }
   if (!memo) { o.cache.forecastFailAt = o.nowMs; o.cache.forecastFailKey = key; }
@@ -839,17 +876,39 @@ async function loadMarine(o: LoadOpts): Promise<MarineView | null> {
 
 /** Cadangan jarak pandang dari METAR (dipakai hanya bila prakiraan BMKG tidak memuatnya): stasiun terdekat dari
     posisi kapal (kotak ±2° di grid 0,5°; tanpa posisi: WIHH/WIII); cache 20 menit per kotak, memo gagal 20 s. */
-async function loadMetar(o: LoadOpts, timeoutMs = METAR_TIMEOUT_MS): Promise<ReturnType<typeof parseMetarVisibility>> {
-  const url = metarUrl(o.position);
+/** Menunggu janji paling lama ms; habis waktu → TIMED_OUT (janji tetap berjalan). Timer selalu dibersihkan. */
+const TIMED_OUT = Symbol("timeout");
+function within<T>(p: Promise<T>, ms: number): Promise<T | typeof TIMED_OUT> {
+  let t: ReturnType<typeof setTimeout> | undefined;
+  const timer = new Promise<typeof TIMED_OUT>(res => { t = setTimeout(() => res(TIMED_OUT), Math.max(0, ms)); });
+  return Promise.race([p, timer]).finally(() => clearTimeout(t));
+}
+
+/** waitMs = berapa lama respons ini menunggu METAR. Pengambilan sendiri boleh sampai METAR_FETCH_TIMEOUT_MS dan, bila
+    lebih lama dari waitMs, selesai di latar belakang (o.background) lalu mengisi cache untuk permintaan berikutnya. */
+async function loadMetar(o: LoadOpts, waitMs = METAR_TIMEOUT_MS): Promise<ReturnType<typeof parseMetarVisibility>> {
+  const url = metarUrl(o.position, o.metarStations);
+  if (!url) return null; // tidak ada stasiun METAR ≤ 200 km dari kapal
   const ref = o.position ?? HOMEPORT;
   const c = o.cache.metars.get(url);
   const cached = () => (c ? parseMetarVisibility(c.json, o.nowMs, ref) : null);
   if (c && o.nowMs - c.at >= 0 && o.nowMs - c.at < METAR_FRESH_MS) return cached();
-  if (failMemoActive(o.cache.metarFail.get(url), o.nowMs) || timeoutMs < 500) return cached();
-  let json: unknown = null;
-  try { json = await o.fetchJson(url, timeoutMs); } catch { json = null; }
-  if (Array.isArray(json)) { putLimited(o.cache.metars, url, { at: o.nowMs, json }); o.cache.metarFail.delete(url); }
-  else putLimited(o.cache.metarFail, url, o.nowMs);
+  if (failMemoActive(o.cache.metarFail.get(url), o.nowMs)) return cached();
+  let pending = o.cache.metarInflight.get(url);
+  if (!pending) {
+    const at = o.nowMs;
+    const p: Promise<unknown> = o.fetchJson(url, METAR_FETCH_TIMEOUT_MS).catch(() => null).then(json => {
+      if (Array.isArray(json)) { putLimited(o.cache.metars, url, { at, json }); o.cache.metarFail.delete(url); }
+      else putLimited(o.cache.metarFail, url, at);
+      return json;
+    }).finally(() => { if (o.cache.metarInflight.get(url) === p) o.cache.metarInflight.delete(url); });
+    o.cache.metarInflight.set(url, p);
+    pending = p;
+    o.background?.(p);
+  }
+  if (waitMs < 500) return cached();
+  const json = await within(pending, waitMs);
+  if (json === TIMED_OUT) return cached();
   return parseMetarVisibility(json, o.nowMs, ref) ?? cached();
 }
 
@@ -870,7 +929,7 @@ async function loadWeatherOnce(o: LoadOpts): Promise<WeatherResponse> {
   /* checked_at pada kegagalan = awal percobaan BMKG yang benar-benar terakhir dilakukan (memo), bukan waktu permintaan. */
   const failed = () => weatherFail(failMemoActive(o.cache.forecastFailAt, o.nowMs) ? o.cache.forecastFailAt! : o.nowMs);
   const clock = o.clock ?? Date.now;
-  const started = clock();
+  const started = o.startedAt ?? clock();
   try {
     const [f, marine] = await Promise.all([
       loadForecast(o).catch(() => null),
