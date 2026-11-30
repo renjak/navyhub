@@ -42,6 +42,22 @@ BEGIN;
 -- Token shorthand in the test SQL (expanded by pg_temp.q before running): {A}/{B} = unit ids,
 -- {a01}..{a12}/{b01}/{b02} = account ids, {x:NNNN} = fixture row ids.
 -- 489 cases: the 487 of the pre-apply script (S-07 adapted to the live state) plus S-10 and S-11.
+-- Production verification (project unrczmuesfcelqeesrnp, 30 Nov 2026, right after the apply of migrations
+-- 20261130070621 / 20261130070828 / 20261130070908; everything rolled back): the statements of this file without
+-- whole-line comments, in three self-contained BEGIN..ROLLBACK parts (one MCP call cannot carry the whole
+-- script); each part = harness + fixtures + its sections + the result row:
+--   A = R + N + XA: 218/218;  B = S (incl. S-07, S-10, S-11) + C + XB + INFO: 49/49;  C = P + L + T + V + XC: 224/224;
+--   489/489 distinct cases (F-01 runs in every part), 0 failures. The script_md5 of each part equalled the md5 of
+--   the part text (A 76d491bb70e878ff301f29d3ee641c85, B d2fe27cf2dd983a348ecf872560ccddd,
+--   C e210a9108a9117f3cfbeb833064dc2b3), so exactly these statements ran.
+--   INFO-01 0f2b8e906683616f78d5e44bab999b08, INFO-02 b295afe8e341054115dbd2f8366a2d1c (also the value of the
+--   pre-apply production run), INFO-A cab99732c672938f6de137105fdc4b8d, INFO-C 447fff5d840b8891324871d5a2c10fe5:
+--   identical to the same parts run on a local PostgreSQL 16 mock with the three repo migrations applied verbatim.
+--   Row counts before and after were identical: the nine 2.1.5 tables stayed empty; personnel, profiles,
+--   auth.users, inventory_items, audit_logs (count and max id), vessel_gps_positions, units, departments,
+--   maintenance tables and the ingest config were unchanged; 0 fixture rows anywhere; guard triggers enabled.
+--   Local mock, whole file as one script: 488/489, the only failure S-07, which fails there by design (the mock
+--   has different pre-existing object counts from production).
 set local lock_timeout = '5s';
 set local statement_timeout = '180s';
 
