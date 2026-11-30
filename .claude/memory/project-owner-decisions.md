@@ -64,5 +64,7 @@ type: project
   every account and the web demo (/api/demo-position). Offline/closed → everyone sees the last stored fix. The web demo
   never reads the visitor's location. The simulation never moves the shown position (still drives speed/heading/depth/
   wind and the sailing 3D model). Master GPS is an ON/OFF switch; manual OFF is remembered for the tab session.
+  Owner: "Komandan tidak perlu diminta GPS, hanya 1, hanya admin saja patokannya" — only the single Admin account
+  (production 30 Nov 2026: 1 active admin) is ever asked for location; Komandan, officers, viewers and demo visitors never.
 - Weather visibility must never be empty (owner, 2.1.8): BMKG closest entry → BMKG entry ≤ 3 h → METAR WIHH/WIII.
 
