@@ -4,7 +4,7 @@ Structured memory index (kept in the repo so it survives fresh cloud containers)
 Keep under 200 lines. Update project-current-state.md after every production release.
 
 ## User
-- [user-owner.md](user-owner.md) — Owner writes Indonesian, reviews Preview links, gives explicit "produksi" go-ahead
+- [user-owner.md](user-owner.md) — Owner = the Admin (not the Komandan); writes Indonesian, reviews Previews, says "produksi"
 
 ## Feedback
 - [feedback-release-naming.md](feedback-release-naming.md) — Branch/Preview per version `versi-X-Y-Z`, no feature names

@@ -6,6 +6,9 @@ type: user
 
 The owner runs ALNAV DMS for KRI ALAMANG-644 and decides product scope, security posture and releases.
 
+- The owner is the system ADMIN, NOT the Komandan (owner, 30 Nov 2026: "Saya admin. Bukan komandan"). Never address
+  them as "Komandan"; use no title (or "Anda"). The Komandan is a different person/account (the commander role).
+
 - Writes in Bahasa Indonesia (sometimes English). Reply in Bahasa Indonesia.
 - Reviews every change on the Vercel Preview (often on iPad/phone) and repeatedly asks
   "kirim link preview-nya kalau sudah siap" — send the Preview link only once it is built and verified.
