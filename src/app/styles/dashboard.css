@@ -41,7 +41,8 @@
 .dg-dash-op-grid .dg-well>b{font-size:15px;line-height:1.35;overflow-wrap:anywhere}
 
 /* ---------- baris 2: Info Navigasi | Cuaca | Hidrografi ---------- */
-.dg-dash-env{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+/* Kartu setinggi isinya (tanpa tinggi sama paksa; mis. baris Master GPS Admin membuat Info Navigasi lebih tinggi). */
+.dg-dash-env{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;align-items:start}
 .dg-dash-env>.dg-card{container-type:inline-size}
 @container dash (min-width:560px){
   .dg-dash-env{grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -71,7 +72,6 @@
 .dg-compass-tip{fill:var(--dg-accent)}
 .dg-compass-tail{fill:var(--dg-ink-2);opacity:.5}
 .dg-compass-hub{fill:var(--dg-ink)}
-.dg-dash-hydro>.dg-note{margin-top:auto}
 /* Kondisi cuaca (belum ada sumber data) */
 .dg-dash-env .dg-well.dg-dash-cond>b{font-size:20px}
 /* Kartu sempit (mis. layar 1180 px dengan menu samping): isi diperkecil agar tidak terpotong. */
