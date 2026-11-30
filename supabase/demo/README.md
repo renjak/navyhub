@@ -22,10 +22,16 @@ atau unit selain unit demo. Folder ini sengaja **tidak** berada di `supabase/mig
 | `seed.sql` | **Dibuat otomatis** oleh `gen-seed.ts` dari `src/app/demo/dataset.ts`. Terdiri atas beberapa BAGIAN (masing-masing ≤ ~25 KB, diawali baris `-- >>> BAGIAN k/N`): bagian 1 mengisi templat; bagian 2…N−1 membuat `private.demo_seed_1()` … `demo_seed_<n>()` (INSERT berurutan sesuai foreign key); bagian terakhir membuat pembungkus `private.demo_seed()`, mengisi data hanya bila database masih kosong, dan terakhir menulis baris sentinel `demo_meta`. Jangan diedit manual. |
 | `gen-seed.ts` | Generator seed (Node 22+). Memeriksa nama kolom terhadap `schema.sql`, id bagian 3D terhadap `src/app/vessel3d/data.ts`, dan konsistensi saldo stok sebelum menulis `seed.sql`. |
 | `verify.sql` | Uji izin/tolak (semua di dalam `BEGIN … ROLLBACK`). |
+| `archive.sql` | Pusat Arsip (versi 2.1.4): tabel `archive_documents` (kolom produksi + `is_seed`, `expires_at`; tanpa FK karena `demo_reset()` mengosongkan `units`/`profiles`), RLS aktif tanpa policy, hak hanya `service_role` (select/insert/delete), trigger (file harus ada di `storage.objects`, ukuran/MIME dari penyimpanan, KABUZEN, kedaluwarsa 24 jam, dokumen contoh tidak dapat dihapus, batas 300 baris pengunjung, audit), bucket privat `arsip-kapal` (4 MB, 7 jenis MIME), RPC `demo_archive_usage()`/`demo_archive_expired(p_limit)` dan 7 dokumen contoh (`static:/demo-docs/*.pdf`). Dijaga dan dapat dijalankan ulang. Bagian seed-nya dibuat oleh `gen-demo-docs.mjs`. |
+| `gen-demo-docs.mjs` | Generator deterministik 7 PDF contoh fiktif di `src/public/demo-docs/` serta blok seed di `archive.sql` dan `src/app/demo/dataset.ts`. |
+| `test-archive.mjs` | Uji Node arsip demo (`node --experimental-strip-types supabase/demo/test-archive.mjs`): aturan bersama, rantai proxy online, mesin offline. |
 
 ## Menerapkan ke proyek demo yang masih kosong
 
-Urutan wajib: `schema.sql` → `functions.sql` → `seed.sql`.
+Urutan wajib: `schema.sql` → `functions.sql` → `seed.sql` → `archive.sql` (Pusat Arsip, versi 2.1.4).
+Periksa sesudahnya: `select category, title, size_bytes, is_seed from public.archive_documents;` (7 baris contoh)
+dan `select public.demo_archive_usage();`. Sebelum `archive.sql` diterapkan, proxy menjawab "Bucket not found" /
+PGRST205 dan tab Dokumen menampilkan "Arsip dokumen belum aktif di database ini."
 
 - SQL editor Supabase (proyek **rjuldxmnfljslehxzsom**): tempel dan jalankan tiap file berurutan.
 - atau Supabase MCP `apply_migration` dengan `project_id: "rjuldxmnfljslehxzsom"` (selalu tulis

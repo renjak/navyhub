@@ -12,11 +12,19 @@ const securityHeaders = [
   { key: "Content-Security-Policy", value: "object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'" },
 ];
 
+const FILE_CSP = "sandbox; default-src 'none'";
+
 const nextConfig: NextConfig = {
   poweredByHeader: false,
   reactStrictMode: true,
   async headers() {
-    return [{ source: "/:path*", headers: securityHeaders }];
+    return [
+      { source: "/:path*", headers: securityHeaders },
+      /* Dokumen arsip demo (unggahan pengunjung dan contoh statis): CSP lebih ketat menggantikan CSP global
+         (aturan yang lebih akhir menimpa kunci yang sama). Tidak ada skrip atau sumber daya lain yang boleh dimuat. */
+      { source: "/api/demo/file/:path*", headers: [{ key: "Content-Security-Policy", value: FILE_CSP }] },
+      { source: "/demo-docs/:path*", headers: [{ key: "Content-Security-Policy", value: FILE_CSP }] },
+    ];
   },
 };
 

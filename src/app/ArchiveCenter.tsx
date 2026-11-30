@@ -3,6 +3,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState, type Keyboard
 import Portal from "./Portal";
 import DailyWatchArchive from "./DailyWatchArchive";
 import { IS_WEB_DEMO } from "./demo/mode";
+import { resolveDemoFileUrl } from "./demo/data";
 import {
   ARCHIVE_CATEGORIES, ARCHIVE_CLASSIFICATIONS, archiveCategoryLabel, classificationLabel, dateId, depLabel,
   fileExt, fileSizeId, fileStem, friendlyError, safeFileName, todayWib,
@@ -100,6 +101,12 @@ function FileIcon({ name, mime }: { name: string; mime?: string | null }) {
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6"><path d="M7 2.5h7l5 5V21.5H7z" /><path d="M14 2.5v5h5" /></svg>
     <em>{tag}</em>
   </span>;
+}
+
+/* Nomor surat (mis. "B/123/XI/2026") boleh patah setelah "/" atau "-", tidak di tengah angka. */
+function breakAfterSlash(v: string): ReactNode {
+  const parts = v.match(/[^/-]*[/-]|[^/-]+$/g) || [v];   // tanpa lookbehind (Safari lama)
+  return parts.length < 2 ? v : parts.map((p, i) => <span key={i}>{p}{i < parts.length - 1 && <wbr />}</span>);
 }
 
 /* ---------------- Dialog: fokus terkunci, Escape/× menutup, ketukan latar hanya menutup bila belum ada isian ---------------- */
@@ -388,7 +395,10 @@ function DocumentsPanel({ supabase, unitId, userId, role, departmentCode, viewer
     if (IS_WEB_DEMO && STATIC_RE.test(d.storage_path)) return new URL(d.storage_path.slice("static:".length), window.location.href).href;
     const { data, error } = await supabase.storage.from(BUCKET).createSignedUrl(d.storage_path, 60, download ? { download: d.file_name || true } : undefined);
     if (error || !data?.signedUrl) throw error || new Error("Tautan dokumen tidak tersedia.");
-    return new URL(data.signedUrl, window.location.href).href;
+    /* Demo: storage-js menempelkan URL bertanda ke host palsu demo; petakan ke /api/demo/file/… (online),
+       blob: (offline) atau /demo-docs/… (contoh). */
+    const raw = IS_WEB_DEMO ? resolveDemoFileUrl(data.signedUrl) : data.signedUrl;
+    return new URL(raw, window.location.href).href;
   };
   const view = async (d: Doc) => {
     if (busyId) return;
@@ -424,10 +434,15 @@ function DocumentsPanel({ supabase, unitId, userId, role, departmentCode, viewer
       // baris dulu (RLS + jejak audit), lalu objek penyimpanan
       const r = await supabase.from("archive_documents").delete().eq("id", d.id).select("id");
       if (r.error) { setDelErr(errText(r.error)); return; }
-      if (Array.isArray(r.data) && r.data.length === 0) { setDelErr("Dokumen tidak dapat dihapus: akun ini tidak berhak atau dokumen sudah tidak ada."); return; }
+      if (Array.isArray(r.data) && r.data.length === 0) { setDelErr("Dokumen tidak dapat dihapus. Hapus dokumen hanya oleh akun DEPLOG, atau dokumen sudah tidak ada."); return; }
       let storageOk = true;
       if (!d.storage_path.startsWith("static:")) {
-        try { const rm = await supabase.storage.from(BUCKET).remove([d.storage_path]); if (rm?.error) storageOk = false; } catch { storageOk = false; }
+        /* Produksi: larik kosong = file tetap ada (kebijakan penyimpanan menolak). Demo: proxy sudah menghapus file
+           bersama barisnya, jadi larik kosong di sini wajar. */
+        try {
+          const rm = await supabase.storage.from(BUCKET).remove([d.storage_path]);
+          if (rm?.error || (!IS_WEB_DEMO && Array.isArray(rm?.data) && rm.data.length === 0)) storageOk = false;
+        } catch { storageOk = false; }
       }
       setDocs(cur => cur.filter(x => x.id !== d.id));
       setToDelete(null);
@@ -505,7 +520,7 @@ function DocumentsPanel({ supabase, unitId, userId, role, departmentCode, viewer
                     {d.description && <p className="dg-arc-desc">{d.description}</p>}
                   </div>
                 </td>
-                <td data-label="Nomor" className="dg-arc-meta">{d.doc_number || "—"}</td>
+                <td data-label="Nomor" className="dg-arc-meta">{d.doc_number ? breakAfterSlash(d.doc_number) : "—"}</td>
                 <td data-label="Tanggal" className="dg-arc-meta">{dateId(d.doc_date)}</td>
                 <td data-label="Departemen" className="dg-arc-meta">{depLabel(d.department_code) || "—"}</td>
                 <td data-label="Ukuran" className="dg-arc-meta is-num">{fileSizeId(d.size_bytes)}</td>
