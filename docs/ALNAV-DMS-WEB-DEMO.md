@@ -8,7 +8,7 @@ demo fiktif. Database produksi tidak pernah disentuh oleh demo.
 ## Versi mana melakukan apa
 | Tempat aplikasi berjalan | Mode |
 |---|---|
-| Tab browser (tautan navyhub.app) | **Demo web** — langsung ke Dasbor tanpa login, model 3D langsung tampilan Telemetri (tanpa kartu sambutan) |
+| Tab browser (tautan navyhub.app) | **Demo web** — langsung ke Dasbor tanpa login (tanpa kartu sambutan); sejak 2.1.7 model 3D di Dasbor tampil murni, tanpa panel Telemetri |
 | Aplikasi Android / iOS (Capacitor) | Aplikasi asli — wajib login |
 | PWA terpasang di layar utama (display-mode standalone) | Aplikasi asli — wajib login |
 | Tab browser dengan `?login=1` | Sign-in aplikasi asli di perangkat itu (diingat); `?demo=1` kembali ke demo |
@@ -52,7 +52,8 @@ supabase-js → demoFetch (demo/data.ts)                                        
 Isi variabel demo **setelah** `schema.sql` → `functions.sql` → `seed.sql` berhasil di proyek demo
 dan `verify.sql` lulus. Tambahan (semuanya idempoten), dijalankan berurutan sesudahnya: `archive.sql` (Pusat Arsip,
 2.1.4) → `v215.sql` (fitur Versi 2.1.5) → `v216.sql` (Versi 2.1.6: kunci Komandan dilepas, NRP tanpa "DEMO-", tabel
-Rencana Bekal Ulang/Rakit Penolong dihapus). `komandan-lock.sql` (2.1.4) sudah digantikan dan **tidak dijalankan lagi**.
+Rencana Bekal Ulang/Rakit Penolong dihapus) → `v217.sql` (Versi 2.1.7: Papan Komando OPERASI/BINPANG + Perintah Khusus,
+Status Kesiapan Kapal contoh = SIAP). `komandan-lock.sql` (2.1.4) sudah digantikan dan **tidak dijalankan lagi**.
 Preview tanpa variabel ini otomatis berjalan dengan mesin lokal (offline).
 
 ## Pengaman proxy `/api/demo/[...path]`
@@ -73,7 +74,8 @@ Preview tanpa variabel ini otomatis berjalan dengan mesin lokal (offline).
   `archive_documents` GET/HEAD/POST + DELETE satu `id` (lihat "Pusat Arsip" di bawah).
   Versi 2.1.5 (lihat bagian "Versi 2.1.5" di bawah): `readiness_reports`, `night_orders` GET/HEAD/POST/PATCH/DELETE;
   `crew_notices`, `tide_entries` GET/HEAD/POST/DELETE; `night_order_acks` GET/HEAD/POST; `vessel_sensor_readings` hanya
-  GET/HEAD (selalu kosong).
+  GET/HEAD (selalu kosong). Versi 2.1.7: `command_board` (Papan Komando) hanya GET/HEAD/PATCH — tanpa POST/DELETE
+  (lihat "Versi 2.1.7" di bawah).
   Ditolak (404): `vessel_gps_positions`, `audit_logs`, `units`, `departments`, `demo_meta`, `resupply_plans`,
   `resupply_plan_items`, `liferafts` (dihapus di Versi 2.1.6) dan tabel lain.
 - **RPC:** `personnel_directory` (baca), `admin_update_account`, `report_maintenance_fault`
@@ -86,7 +88,8 @@ Preview tanpa variabel ini otomatis berjalan dengan mesin lokal (offline).
 - **Aturan query:** hanya filter `eq neq gt gte lt lte is in like` (dengan `not.`), `select` tanpa
   embed/alias/cast, `order`, `limit` 1–2000, `on_conflict` hanya kunci upsert tabel
   (`unit_id,activity_date`, `daily_order_id,sequence_no`, `unit_id,duty_date,watch_code`).
-  `or`, `and`, `offset` ditolak. **PATCH wajib `id=eq.<uuid>`** (400). **DELETE wajib tepat satu
+  `or`, `and`, `offset` ditolak. **PATCH wajib `id=eq.<uuid>`** (400), kecuali `command_board` (satu baris per unit;
+  boleh hanya filter unit, yang selalu dipaksa ke unit demo). **DELETE wajib tepat satu
   `id=eq.<uuid>`** dan hanya untuk `archive_documents` (filter lain 400) serta tabel 2.1.5 yang mengizinkan hapus;
   tabel 2.1.5 hanya boleh menambah filter `eq` yang dikirim UI (`status=eq.<kode>` pada laporan kesiapan dan
   Perintah Malam). Tabel lain 405.
@@ -99,8 +102,8 @@ Preview tanpa variabel ini otomatis berjalan dengan mesin lokal (offline).
   `/api/demo/` (tindakan pemilik).
 - **Hari ini selalu ada:** sebelum permintaan ke tabel `phst_*`, proxy memanggil
   `demo_ensure_today()` paling sering sekali per 10 menit per instance (logbook PHST hari ini WIB +
-  12 butir Bagian C + log A/B/C/D/F bila belum ada). Sebelum **baca** tabel 2.1.5 (kecuali sensor), proxy
-  memanggil `demo_ensure_v215()` dengan batas yang sama (404 = `v215.sql` belum dipasang, tidak diulang lebih
+  12 butir Bagian C + log A/B/C/D/F bila belum ada). Sebelum **baca** tabel 2.1.5 (kecuali sensor) dan `command_board`,
+  proxy memanggil `demo_ensure_v215()` dengan batas yang sama (404 = `v215.sql` belum dipasang, tidak diulang lebih
   sering dari 10 menit).
 - Jawaban: status, body, `content-type`, `content-range` (hitungan HEAD) dan `preference-applied`
   diteruskan; selalu `cache-control: no-store`. Upstream tidak merespons: baca → 503 offline (klien
@@ -261,6 +264,38 @@ tidak lagi ada di daftar izin proxy, mesin offline maupun isi contoh.
   `seed.sql` 2.1.6 (per BAGIAN; hanya templat dan `private.demo_seed_*()` yang diganti) → `v216.sql`, sebaiknya setelah
   aplikasi 2.1.6 aktif. Lihat `supabase/demo/README.md`.
 
+## Versi 2.1.7 di demo (keputusan pemilik 30 Nov 2026)
+- **Status Kesiapan Kapal = SIAP** ("simulasikan bahwa status kapal adalah SIAP"): kartu Dasbor menampilkan tingkat
+  terburuk laporan kesiapan hari ini yang sudah Diketahui Komandan (logika tidak berubah). Isi contoh diubah sehingga
+  laporan contoh hari ini yang **diajukan atau Diketahui Komandan semuanya `siap`** pada ketiga aspek (kartu SIAP dan ubin
+  "Kesiapan Kapal · Hari ini: Siap" sejalan); draf hari ini boleh `siap_terbatas` (rantai divisi → departemen → Komandan
+  tetap terlihat: 4 diajukan hari ini + 1 kemarin menunggu Komandan), tidak ada `tidak_siap`. Ringkasan dan Catatan
+  Komandan SIN hari ini diganti (teks lama menyatakan Mesin utama 2 tidak dapat dioperasikan). Teks identik di
+  `READINESS_DEFS` (`dataset.ts`, mesin offline) dan `demo_ensure_v215()` (`v217.sql`). `v217.sql` juga menulis ulang baris
+  contoh hari ini yang masih berisi teks/tingkat lama (tanpa audit/`updated_at` baru); laporan final buatan/ubahan
+  pengunjung tidak diubah (WARNING saat penerapan bila masih ada yang tidak `siap`). Laporan hari sebelumnya tetap.
+- **Papan Komando** (`command_board`, satu baris per unit; migrasi produksi `20261130150000_v217_command_board.sql`, demo
+  `supabase/demo/v217.sql`): baris "OPERASI : <nama operasi>" / "BINPANG" (tepat satu menyala; pengaturan manual
+  Komandan/Admin, tidak diturunkan dari kondisi kapal) dan **Perintah Khusus** (perintah tambahan Komandan, bukan per
+  departemen, berlaku sampai diubah). Isi contoh: OPERASI **"Laskar Sakti-26"** (nama dari pemilik) dan Perintah Khusus
+  fiktif bertanda "(demo)", diatur akun Komandan demo kemarin 08.00/08.30 WIB.
+  - Proxy dan mesin offline (aturan bersama `DEMO_V217_SPECS`): **GET/HEAD dan PATCH saja**; POST, upsert dan DELETE
+    405 tanpa diteruskan. Body PATCH hanya `operation_mode`, `operation_name`, `special_order`; `id`, `unit_id` dan kolom
+    yang diisi trigger (`mode_updated_*`, `special_order_updated_*`, `created_at`, `updated_at`) dibuang; kolom lain 400
+    `Kolom "<nama>" tidak dapat diubah di demo.` Unit selalu unit demo; PATCH boleh dengan `id=eq.<uuid>` atau hanya unit.
+  - Trigger `guard_command_board` (database demo = mesin offline = produksi; SQLSTATE dan pesan sama): pelaku KABUZEN
+    (admin) sehingga pengunjung dapat mencoba "Ubah"; status `operasi`/`binpang` (huruf disamakan; lainnya 23514 "Pilih
+    status OPERASI atau BINPANG."); nama operasi dirapikan, 1–120, wajib bila OPERASI (23514 "Nama operasi wajib diisi
+    bila status OPERASI."), dibiarkan saat BINPANG agar baris OPERASI yang redup tetap menyebut operasi terakhir;
+    Perintah Khusus dipangkas, kosong → null ("Belum ada perintah khusus."), maks. 4000; `*_by/_name/_at` hanya berganti
+    bila bagiannya berubah.
+  - Database demo: tanpa FK ke `units`/`profiles` (CHECK unit demo), RLS aktif tanpa policy, hak hanya `service_role`
+    SELECT + UPDATE, audit `write_audit_log`. `demo_ensure_v215()` membuat baris papan bila belum ada (ubahan pengunjung
+    tidak ditimpa); `demo_reset_v215()` (hanya SQL editor) mengembalikannya ke contoh awal; `demo_reset()` tidak
+    menyentuhnya.
+  - Sebelum `v217.sql` diterapkan: proxy menjawab 404/PGRST205 dan Dasbor menampilkan "—" tanpa tombol "Ubah".
+- **Cuaca** di Dasbor berasal dari BMKG lewat `/api/weather` (bukan proxy demo; lihat `docs/ALNAV-DMS-WEATHER.md`).
+
 ## Mode offline (mesin lokal)
 - Pemicu: jawaban proxy dengan header `x-alnav-demo: offline` (server tidak meneruskan, jadi aman
   dijawab lokal — baca maupun simpan) atau kegagalan jaringan pada baca. Keputusan diambil di
@@ -289,8 +324,8 @@ permintaan yang sama (batas waktu 4 detik), sehingga layar pertama langsung mema
 ## Reset data demo
 Tidak ada tombol reset publik. Pemilik menjalankan `select public.demo_reset();` dari SQL editor
 proyek demo (fungsi ini ditolak untuk peran API, termasuk proxy). Lihat `supabase/demo/README.md`.
-`demo_reset()` tidak menyentuh tabel 2.1.5; untuk mengembalikannya ke contoh awal jalankan juga
-`select public.demo_reset_v215();` (juga hanya dari SQL editor).
+`demo_reset()` tidak menyentuh tabel 2.1.5 maupun Papan Komando; untuk mengembalikannya ke contoh awal jalankan juga
+`select public.demo_reset_v215();` (juga hanya dari SQL editor; sejak `v217.sql` termasuk Papan Komando).
 
 ## Dinonaktifkan di demo
 Master GPS "Aktifkan" (tanpa sesi asli), auto-logout idle, bucket Storage selain `arsip-kapal`
@@ -307,6 +342,10 @@ Master GPS "Aktifkan" (tanpa sesi asli), auto-logout idle, bucket Storage selain
   pengunjung (data bersama); laporan kesiapan dan Perintah Malam contoh baru muncul lagi keesokan harinya.
 - 2.1.6: data personel Komandan dapat diubah pengunjung mana pun (data bersama) sampai pemilik menjalankan
   `select public.demo_reset();`.
+- 2.1.7: Papan Komando (status OPERASI/BINPANG, nama operasi, Perintah Khusus) dapat diubah pengunjung mana pun (data
+  bersama) dan tetap begitu sampai pemilik menjalankan `select public.demo_reset_v215();`. Status Kesiapan Kapal hari ini
+  bisa menjadi bukan SIAP bila pengunjung menandai laporan yang tidak `siap` sebagai Diketahui Komandan (data bersama);
+  contoh hari berikutnya kembali SIAP.
 - Emulasi edge function menjawab 200 + `success:false` untuk galat validasi (fungsi asli: 4xx).
 - Arsip: batas 20 unggahan/jam per IP dan pembersihan 10 menit berlaku per instance (best effort);
   batas 300 file dicek sebelum unggah (balapan dapat sedikit melampauinya; trigger database tetap
@@ -343,6 +382,23 @@ Master GPS "Aktifkan" (tanpa sesi asli), auto-logout idle, bucket Storage selain
   `snapshot` tetap; 11 baris lain identik md5; trigger `readiness_reports` tetap aktif), jalan kedua tanpa perubahan;
   `seed.sql` 2.1.6 + `v216.sql` + `demo_reset()` + `demo_reset_v215()` → 13 laporan contoh, 0 menyebut
   "rencana bekal ulang", 0 NRP `DEMO-…`.
+- Versi 2.1.7: `node --experimental-strip-types supabase/demo/test-command-board.mjs` (89 uji: laporan hari ini SIAP dan
+  teks/tingkat identik dengan `v217.sql`, papan contoh, pesan trigger sama dengan migrasi produksi, daftar izin proxy
+  dengan upstream tiruan — unit dipaksa, kolom PATCH terbatas, POST/DELETE/upsert 405 tanpa diteruskan, galat trigger dan
+  PGRST205 diteruskan — dan mesin offline dengan trigger tiruan). `v217.sql` diuji pada PostgreSQL 16 lokal sekali pakai
+  (tiruan peran Supabase; sudah dihapus): `schema` → `functions` → `seed` → `archive` → `v215` → `v216` → `v217.sql` dua
+  kali (juga mode satu transaksi seperti `apply_migration`): jalan pertama menulis ulang 5 laporan contoh hari ini
+  (ringkasan/catatan SIN, tingkat; id, status, pelaku, waktu, snapshot dan `updated_at` tetap), menambah 1 baris papan +
+  1 baris audit, semua tabel lain identik (md5); jalan kedua tanpa perubahan apa pun. Isi SQL = `buildDemoV215Dataset()`/
+  `buildDemoV217Dataset()` (224 perbandingan). 47/47 uji izin/tolak `command_board` (service_role baca/ubah; anon dan
+  authenticated tanpa hak; INSERT/DELETE/TRUNCATE lewat API ditolak; trigger: Perwira, operator, akun tak dikenal dan admin
+  nonaktif 42501, Komandan boleh; validasi 23514 dan batas tepat 120/4000; nilai palsu `*_by/_name/_at`, id, unit_id,
+  created_at diabaikan; jalur INSERT trigger, 23505 baris kedua; audit; `demo_ensure_v215()` tidak menimpa ubahan).
+  `demo_reset()` (papan tidak tersentuh), `demo_reset_v215()` (13 laporan contoh + papan contoh kembali),
+  `demo_ensure_v215()`/`demo_ensure_today()` tetap jalan. Skenario pengunjung: laporan contoh yang ditandai Diketahui oleh
+  pengunjung tetap ditulis ulang menjadi `siap` (catatan pengunjung tetap), laporan final ubahan pengunjung tidak diubah
+  dan WARNING muncul. Penjaga: database tampak produksi, unit lain, tanpa KABUZEN, tanpa `demo_meta`, tanpa `v215.sql`, dan
+  `v215.sql` dijalankan ulang tanpa `v216.sql` → ditolak; urutan `v215` → `v216` → `v217` ulang berhasil (papan tetap).
 - Riwayat 2.1.4: `komandan-lock.sql` diuji pada PostgreSQL 16 lokal
   (schema + functions + seed, diterapkan dua kali): ubah/hapus Komandan ditolak 42501 (juga UPDATE massal tanpa
   filter), baris lain dapat diubah semua kolom dan dihapus di tingkat database, insert boleh, flag pemilik hanya
