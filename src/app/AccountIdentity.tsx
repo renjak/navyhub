@@ -82,7 +82,7 @@ export function AccountIdentityDialog({ sb, profileId, fullName, rankTitle, onCl
       <input id={id + "n"} value={name} maxLength={NAME_MAX} autoComplete="off" autoFocus onKeyDown={onEnter} onChange={e => { setName(e.target.value); setErr(""); }} />
       <small>{name.length}/{NAME_MAX}</small></label>
     <label className="dg-ops-field" htmlFor={id + "r"}><span className="dg-ops-label">Pangkat <em className="is-opt">opsional</em></span>
-      <input id={id + "r"} value={rank} maxLength={RANK_MAX} autoComplete="off" placeholder="mis. Letda" onKeyDown={onEnter} onChange={e => { setRank(e.target.value); setErr(""); }} />
-      <small>{rank.length}/{RANK_MAX} · kosongkan bila tidak ada</small></label>
+      <input id={id + "r"} value={rank} maxLength={RANK_MAX} autoComplete="off" onKeyDown={onEnter} onChange={e => { setRank(e.target.value); setErr(""); }} />
+      <small>{rank.length}/{RANK_MAX} · mis. Letda · kosongkan bila tidak ada</small></label>
   </OpsDialog>;
 }
