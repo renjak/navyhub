@@ -69,4 +69,7 @@ type: project
   Owner: "Komandan tidak perlu diminta GPS, hanya 1, hanya admin saja patokannya" — only the single Admin account
   (production 30 Nov 2026: 1 active admin) is ever asked for location; Komandan, officers, viewers and demo visitors never.
 - Weather visibility must never be empty (owner, 2.1.8): BMKG closest entry → BMKG entry ≤ 3 h → METAR WIHH/WIII.
+- Account name & rank (owner, 30 Nov 2026, 2.1.8): editable by the Admin in the ship app (Administration + own sidebar
+  account card) and in the web demo by the active web user (KABUZEN, demo admin). DB function
+  public.admin_update_account_identity (active Admin of the unit only; identity columns only; audited).
 

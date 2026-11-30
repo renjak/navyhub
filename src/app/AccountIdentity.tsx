@@ -28,10 +28,12 @@ export function identityProblem(fullName: string, rankTitle: string): string {
   return "";
 }
 
-/** Fungsi RPC belum ada di database (PostgREST PGRST202 / Postgres 42883 / HTTP 404). */
-function missingRpc(e: any, status?: number): boolean {
+/** Fungsi RPC belum ada di database (PostgREST PGRST202 / Postgres 42883). HTTP 404 saja TIDAK cukup: P0002
+    ("Akun tidak ditemukan di satuan ini.") juga dijawab 404 dan harus tampil sebagai pesan itu. */
+function missingRpc(e: any, _status?: number): boolean {
   const c = String(e?.code ?? ""), m = String(e?.message ?? "");
-  return c === "PGRST202" || c === "42883" || status === 404 || /could not find the function/i.test(m);
+  if (c === "P0002") return false;
+  return c === "PGRST202" || c === "42883" || /could not find the function/i.test(m);
 }
 
 export type IdentityResult = { ok: true; fullName: string; rankTitle: string | null } | { ok: false; missing: boolean; message: string };

@@ -116,10 +116,11 @@ export default function AdminAccess({ sb, meId, unitId, refreshKey = 0, onIdenti
     if (!edit || !draft) return;
     const only = identityOnly(edit);
     const name = tidyText(draft.full_name), rank = tidyText(draft.rank_title);
-    const bad = identityProblem(name, rank);
+    const idChanged = name !== tidyText(edit.full_name) || rank !== tidyText(edit.rank_title);
+    /* Aturan nama/pangkat hanya bila nama/pangkat diubah — akun lama dengan nama kosong tetap dapat diatur aksesnya. */
+    const bad = idChanged ? identityProblem(name, rank) : "";
     if (bad) { setFormErr(bad); return; }
     if (!only && draft.is_department_head && !draft.department_code) { setFormErr("Kepala Departemen harus memiliki departemen."); return; }
-    const idChanged = name !== tidyText(edit.full_name) || rank !== tidyText(edit.rank_title);
     // akun lama tanpa stock_classes: simpan seperti sebelumnya agar nilai bawaan tertulis
     const accessChanged = !only && (draft.role !== edit.role || draft.department_code !== (edit.department_code || "") || draft.is_department_head !== edit.is_department_head
       || draft.is_active !== edit.is_active || !edit.stock_classes || !sameSet(draft.stock_classes, edit.stock_classes));
