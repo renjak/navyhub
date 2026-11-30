@@ -139,7 +139,9 @@ export default function VesselModel3D({ supabase, unitId, userId, role, canAcces
   const sim = navRt ? (navRt.sim ? { cog: Math.round(navRt.sim.course_degrees ?? 0), sog: navRt.sim.speed_knots ?? 0 } : null) : simLocal;
   /* 2.1.5: Haluan = NMEA simulasi $HEHDT (berlabel "SIMULASI NMEA") atau gyro kapal ≤ 120 s; selain itu "—".
      COG tidak pernah dipakai sebagai haluan. Kedalaman/cuaca mengikuti sumber yang sama (simulasi atau sensor nyata segar).
-     Hanya tampilan: orientasi model 3D tetap memakai logika di bawah (tidak berubah). */
+     Hanya tampilan: orientasi model 3D tetap memakai logika di bawah (tidak berubah).
+     2.1.6 (keputusan pemilik): saat simulasi tidak ada catatan "$SDDPT/$SDDBT · bukan echo sounder kapal" / "$WIMDA simulasi;
+     bukan stasiun cuaca kapal" dan catatan haluan kosong tidak dirender; label "SIMULASI NMEA" tetap. */
   const haluanTel = haluanView(navRt?.sim ?? null, navRt?.sensors ?? EMPTY_SENSOR_VIEW, navRt?.simSensors);
   const simTel = !!navRt?.sim;
   const envTel: SensorView = navRt?.sim
@@ -485,10 +487,10 @@ export default function VesselModel3D({ supabase, unitId, userId, role, canAcces
             <div className="v3d-cell" style={{ gridColumn: "1 / -1" }}><small>Posisi{gps && !sim ? " · " + fmtT(gps.position_at) : ""}</small><b style={{ fontSize: 15 }}>{gps && !sim ? latLonDm(gps.latitude, "U", "S") + "  " + latLonDm(gps.longitude, "T", "B") : sim && navRt?.sim ? latLonDm(navRt.sim.latitude, "U", "S") + "  " + latLonDm(navRt.sim.longitude, "T", "B") : "—"}</b>{sim && navRt?.sim && <small>Posisi simulasi (DEMO), bukan GPS kapal</small>}{gps && !sim && gps.accuracy_m !== null && <small>Akurasi ±{nf(gps.accuracy_m)} m</small>}</div>
             <div className="v3d-cell"><small>SOG · kecepatan</small><b>{sim ? nfId(sim.sog, 1) + " kn" : gps && gps.speed_knots !== null ? nfId(gps.speed_knots, 1) + " kn" : "—"}</b></div>
             <div className="v3d-cell"><small>COG · arah lintasan</small><b>{sim ? deg3(sim.cog) : gps && gps.course_degrees !== null ? deg3(gps.course_degrees) : "—"}</b><small>COG bukan haluan</small></div>
-            <div className="v3d-cell" style={{ gridColumn: "1 / -1" }}><small>{haluanTel.label}</small><b>{haluanTel.value}</b><small>{haluanTel.note}</small></div>
-            <div className="v3d-cell"><small>Kedalaman{simTel ? " · SIMULASI NMEA" : ""}</small><b>{envTel.depth ? nfId(envTel.depth.value, 1) + " m" : "—"}</b><small>{simTel ? "$SDDPT/$SDDBT · bukan echo sounder kapal" : envTel.depth ? "Echo sounder · " + fmtT(envTel.depth.at) : "Belum ada data ≤ 10 menit"}</small></div>
+            <div className="v3d-cell" style={{ gridColumn: "1 / -1" }}><small>{haluanTel.label}</small><b>{haluanTel.value}</b>{haluanTel.note && <small>{haluanTel.note}</small>}</div>
+            <div className="v3d-cell"><small>Kedalaman{simTel ? " · SIMULASI NMEA" : ""}</small><b>{envTel.depth ? nfId(envTel.depth.value, 1) + " m" : "—"}</b>{!simTel && <small>{envTel.depth ? "Echo sounder · " + fmtT(envTel.depth.at) : "Belum ada data ≤ 10 menit"}</small>}</div>
             <div className="v3d-cell"><small>Angin sejati{simTel ? " · SIMULASI NMEA" : ""}</small><b>{envTel.weather.windSpeed ? nfId(envTel.weather.windSpeed.value, 1) + " kn" : "—"}</b><small>{envTel.weather.windDir ? "dari " + deg3(envTel.weather.windDir.value) : "Arah —"}</small></div>
-            <div className="v3d-cell" style={{ gridColumn: "1 / -1" }}><small>Cuaca{simTel ? " · SIMULASI NMEA" : envTel.weather.at ? " · " + fmtT(envTel.weather.at) : ""}</small><b style={{ fontSize: 15 }}>{envTel.weather.airTemp ? nfId(envTel.weather.airTemp.value, 1) + " °C" : "—"} · {envTel.weather.humidity ? nfId(envTel.weather.humidity.value) + " %" : "—"} · {envTel.weather.pressure ? nfId(envTel.weather.pressure.value, 1) + " hPa" : "—"}</b><small>{simTel ? "Suhu · kelembapan · tekanan dari $WIMDA simulasi; bukan stasiun cuaca kapal, tidak disimpan" : "Suhu · kelembapan · tekanan" + (envTel.weather.at ? "" : " · belum ada data ≤ 10 menit")}</small></div>
+            <div className="v3d-cell" style={{ gridColumn: "1 / -1" }}><small>Cuaca{simTel ? " · SIMULASI NMEA" : envTel.weather.at ? " · " + fmtT(envTel.weather.at) : ""}</small><b style={{ fontSize: 15 }}>{envTel.weather.airTemp ? nfId(envTel.weather.airTemp.value, 1) + " °C" : "—"} · {envTel.weather.humidity ? nfId(envTel.weather.humidity.value) + " %" : "—"} · {envTel.weather.pressure ? nfId(envTel.weather.pressure.value, 1) + " hPa" : "—"}</b><small>{"Suhu · kelembapan · tekanan" + (simTel || envTel.weather.at ? "" : " · belum ada data ≤ 10 menit")}</small></div>
           </div>
           {navRt ? telemetrySlot : <><label className="v3d-sw"><input type="checkbox" checked={!!sim} onChange={e => setSim(e.target.checked ? { cog: gps?.course_degrees !== null && gps?.course_degrees !== undefined ? Math.round(gps.course_degrees) : 45, sog: 12 } : null)} />Simulasi telemetri (DEMO)</label>
           {sim && <>

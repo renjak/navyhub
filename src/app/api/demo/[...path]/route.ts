@@ -4,7 +4,7 @@ import {
   DEMO_UNIT_ID, DEMO_USER_ID, DEMO_ARCHIVE_BUCKET, DEMO_ARCHIVE_MAX_BYTES, DEMO_ARCHIVE_TTL_MS, DEMO_ARCHIVE_UPLOADS_PER_HOUR,
   DEMO_ARCHIVE_MAX_FILES, DEMO_ARCHIVE_MAX_TOTAL_BYTES, DEMO_ARCHIVE_LINK_TTL_S, DEMO_ARCHIVE_INLINE_EXT, DEMO_ARCHIVE_MSG,
   DEMO_ARCHIVE_MAGIC_LEN, demoArchiveCheckFile, demoArchiveCheckRow, demoArchiveExt, demoArchiveMimeFor, demoArchivePathOk,
-  DEMO_V215_TABLES, DEMO_V215_SPECS, DEMO_KOMANDAN_LOCK_MSG, demoPersonnelFilterHitsKomandan,
+  DEMO_V215_TABLES, DEMO_V215_SPECS,
 } from "../../../demo/dataset";
 
 /* Proxy demo web bersama (KABUZEN) → proyek Supabase DEMO (bukan produksi).
@@ -28,9 +28,8 @@ import {
    - vessel_gps_positions TIDAK pernah lewat sini (posisi nyata tetap dari /api/demo-position).
    - Personel (Versi 2.1.4): POST/PATCH menerima semua kolom data personel (nama, pangkat, NRP, jabatan, departemen,
      periode, TMT, tempat/tanggal lahir, pendidikan, keterangan, source_label, updated_at); id dibuang dan unit_id selalu
-     unit demo. Data personel Komandan KRI (data asli dari pemilik) dikunci: PATCH/DELETE personnel yang dapat mengenai
-     barisnya (filter id sama, atau bukan tepat satu id=eq.<uuid lain>) ditolak 403/42501 sebelum diteruskan; database
-     demo juga menolaknya (trigger demo_lock_komandan_personnel, supabase/demo/komandan-lock.sql).
+     unit demo; PATCH tetap wajib id=eq.<uuid>, DELETE personel tidak tersedia. Versi 2.1.6: baris personel Komandan KRI
+     tidak dikunci lagi dan diteruskan seperti baris lain (trigger kunci database demo dihapus oleh supabase/demo/v216.sql).
    - Versi 2.1.5 (daftar izin bersama DEMO_V215_SPECS di demo/dataset.ts): readiness_reports, night_orders, resupply_plans
      (GET/HEAD/POST/PATCH/DELETE), resupply_plan_items (+ DELETE), liferafts (+ DELETE), night_order_acks (GET/HEAD/POST),
      crew_notices dan tide_entries (GET/HEAD/POST/DELETE). Kolom pelaku dipaksa KABUZEN, kolom yang diisi trigger dibuang;
@@ -817,10 +816,6 @@ async function handle(req: NextRequest, path: string[] | undefined): Promise<Res
   }
   if (t.kind === "file") return serveFile(req, method, t.token);
   if (t.kind === "storage") return handleArchiveStorage(req, method, t);
-  if (t.kind === "table" && t.name === "personnel" && (method === "PATCH" || method === "DELETE")
-      && demoPersonnelFilterHitsKomandan(req.nextUrl.searchParams)) {
-    return fail(403, DEMO_KOMANDAN_LOCK_MSG, "42501");
-  }
   const allowed = t.kind === "health" ? "GH" : t.kind === "fn" ? "P" : t.spec.m;
   if (!allowed.includes(LETTER[method])) {
     return fail(405, method === "DELETE" ? "Hapus data tidak tersedia di demo." : "Metode tidak tersedia untuk sumber data ini di demo.", "ALNAV405", { allow: ALLOW });

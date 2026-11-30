@@ -14,8 +14,7 @@ import DailyWatchArchive from "./DailyWatchArchive";
 import ArchiveCenter from "./ArchiveCenter";
 import {PersonnelPanel} from "./PersonnelEditor";
 import NightOrders,{NightOrderStatus} from "./NightOrders";
-import {KondisiTeknisTabs} from "./Liferafts";
-import {StockTabs} from "./Resupply";
+import KondisiTeknisTabs from "./KondisiTeknisTabs";
 import {NavRuntimeProvider,NavRunningChips,useNav} from "./NavRuntime";
 import IntroSplash from "./intro/IntroSplash";
 import DashboardHome from "./DashboardHome";
@@ -61,7 +60,8 @@ const navIconPaths:Record<string,React.ReactNode>={
  ADMINISTRATION:<><path d="M12 3l8 3v6c0 4.5-3.4 8-8 9-4.6-1-8-4.5-8-9V6z"/><path d="M9 12l2 2 4-4"/></>,
 };
 function NavIcon({id}:{id:string}){return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{navIconPaths[id]}</svg>}
-const roleNames:Record<string,string>={admin:"Master GPS · full access",commander:"Commander",officer:"Officer",operator:"Operator",viewer:"Viewer · read only"};
+/* account-card role line; Admin shows none (2.1.6, owner) */
+const roleNames:Record<string,string>={commander:"Commander",officer:"Officer",operator:"Operator",viewer:"Viewer · read only"};
 type Profile={id:string;full_name:string;rank_title:string|null;unit_id:string|null;role:string;is_active:boolean;department_code:string|null;is_department_head:boolean;can_access_class_v:boolean;stock_classes?:string[]|null};
 type RowData=Record<string,any>;
 /* stable empty list: Personel receives rows only once they were loaded from the personnel table */
@@ -337,7 +337,8 @@ export default function Home(){
  const displayName=cleanName||(profile?.role?profile.role.charAt(0).toUpperCase()+profile.role.slice(1):"Pengguna");
  const greetName=cleanName?(profile?.rank_title?profile.rank_title+" ":"")+cleanName.split(" ")[0]:displayName;
  const initials=displayName.split(/\s+/).map(w=>w[0]).join("").slice(0,2).toUpperCase();
- const roleLabel=roleNames[profile?.role||""]||profile?.role||"";
+ /* 2.1.6 (owner): the account card shows no role line for Admin. */
+ const roleLabel=profile?.role==="admin"?"":roleNames[profile?.role||""]||profile?.role||"";
  const [logTab,setLogTab]=useState<"darat"|"laut"|"malam"|"arsip">("darat"),[logRefresh,setLogRefresh]=useState(0);
  /* Logbook view (P1): Paga = Jaga Darat/Laut/Perintah Malam/Arsip; Komandan = Komandan Randu review + Perintah Malam status (admin/commander only). */
  const [logView,setLogView]=useState<"paga"|"komandan">("paga");
@@ -370,12 +371,12 @@ return withLoader(<NavRuntimeProvider supabase={sb} unitId={profile.unit_id} isA
 <aside className="dg-glass dg-side">
 <div className="dg-logo"><img src="/branding/alnav-dms-logo.jpg" alt="Logo resmi ALNAV DMS — Alamang Naval Data Management System"/></div>
 <button type="button" className="dg-ship" onClick={()=>openModule("Dashboard")}><b className="dg-h">KRI ALAMANG-644</b><small>
-{IS_WEB_DEMO?(demoStatus==="offline"?"Demo web · data fiktif (offline)":"Demo web · data fiktif"):envName==="preview"?"Pratinjau · bukan produksi":"Satuan Kapal Cepat · Koarmada I"}</small>
+{!IS_WEB_DEMO&&envName==="preview"?"Pratinjau · bukan produksi":"Satuan Kapal Cepat · Koarmada I"}</small>
 </button>
 <nav className="dg-nav" aria-label="Modul">{menuGroups.map(g=><div key={g.label} className="dg-nav-group"><div className="dg-nav-label" lang="en">{g.label}</div>{g.ids.filter(id=>visibleMenu.some(m=>m.id===id)).map(id=>{const m=menu.find(x=>x.id===id)!;return <button type="button" key={id} aria-current={module===id?"page":undefined} onClick={()=>openModule(id)}><NavIcon id={id}/><span lang={m.title===m.nameId?undefined:"en"}>{m.title}</span>{id==="NAVYLOG"&&randuCount>0&&<><span className="dg-randu-badge" aria-hidden="true">{randuCount}</span><span className="dg-sr">, {randuCount} logbook menunggu Komandan Randu</span></>}</button>})}</div>)}</nav>
 <div className="dg-user">
 <div className="dg-avatar" aria-hidden="true">{initials}</div>
-<div className="dg-user-text"><b>{displayName}</b><small lang="en">{roleLabel}</small></div>
+<div className="dg-user-text"><b>{displayName}</b>{roleLabel&&<small lang="en">{roleLabel}</small>}</div>
 <button type="button" className="dg-icon-btn" aria-label={IS_WEB_DEMO?"Masuk ke aplikasi resmi":"Keluar"} title={IS_WEB_DEMO?"Demo · masuk ke aplikasi resmi":"Keluar"} onClick={()=>IS_WEB_DEMO?openRealSignIn():sb.auth.signOut()}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M15 4h3a2 2 0 012 2v12a2 2 0 01-2 2h-3M10 16l-4-4 4-4M6 12h10"/></svg></button>
 </div>
 </aside>
@@ -441,8 +442,8 @@ setDocName("")}} onChange={randuQueue.reload} date={darDate} onDateChange={setDa
 </div>}
 {selected?.table && <>
 {module==="NAVYDOCS"&&<ArchiveCenter supabase={sb} unitId={unitId} userId={user.id} role={profile.role} departmentCode={profile.department_code} viewer={isViewer}/>}
-{/* Stok & Logistik (2.1.5): tab Persediaan (StockWorkspace, tidak diubah) + Rencana Bekal Ulang. */}
-{module==="NAVYSTOCK"&&<StockTabs supabase={sb} unitId={unitId} userId={user.id} role={profile.role} departmentCode={profile.department_code} isDepartmentHead={profile.is_department_head} viewer={isViewer} canAccessClassV={canAccessClassV} stock={<StockWorkspace rows={rows} movements={movements} busy={busy} search={search} setSearch={setSearch} canOperate={canOperate} canManage={canManage} allowedClasses={profile.stock_classes||undefined}
+{/* Stok & Logistik: hanya StockWorkspace (2.1.6: tab Rencana Bekal Ulang dihapus atas keputusan pemilik; tabel DB tetap, tidak dipakai). */}
+{module==="NAVYSTOCK"&&<StockWorkspace rows={rows} movements={movements} busy={busy} search={search} setSearch={setSearch} canOperate={canOperate} canManage={canManage} allowedClasses={profile.stock_classes||undefined}
 canAccessClassV={canAccessClassV} departmentCode={profile.department_code} supabase={sb} canAdjustTanks={isAdmin} selectedClass={expandedStockClass} setSelectedClass={setExpandedStockClass} onReload={()=>void loadModule()} notice={notice}
 onNewMovement={itemId=>setStockEditor({mode:"movement",itemId})} onNewItem={d=>setStockEditor({mode:"item",draft:d})} onEditItem={r=>setStockEditor({mode:"edit",itemId:r.id})}
  onEditSupply={item=>{const cur=Number(item.stock_ready||0);setSupplyDraft({...item,target_stock:String(cur),stock_ready_current:cur})}}
@@ -457,8 +458,8 @@ onClose={()=>setStockEditor(null)} onSaved={msg=>{setStockEditor(null);setSupply
 value={skiffFuelDraft.target_stock??""} onChange={e=>setSkiffFuelDraft((v:any)=>({...v,target_stock:e.target.value,_err:""}))}/><small>Saldo saat ini: {nfId(skiffFuelDraft.stock_ready_current||0,2)} liter</small></label></div>
 {skiffFuelDraft._err&&<p className="dg-err" role="alert">{skiffFuelDraft._err}</p>}
 <div className="editor-actions"><button className="outline" type="button" onClick={()=>setSkiffFuelDraft(null)} disabled={skiffFuelSaving}>Batal</button><button type="button" onClick={saveSkiffFuelData} disabled={skiffFuelSaving}>
-{skiffFuelSaving?"Menyimpan…":"Simpan liter"}</button></div></section></div>}</>}/>}/>}
-{/* Kondisi Teknis (2.1.5): tab Kerusakan & Aset (MaintenanceWorkspace, tidak diubah) + Laporan Kesiapan + Rakit Penolong. */}
+{skiffFuelSaving?"Menyimpan…":"Simpan liter"}</button></div></section></div>}</>}/>}
+{/* Kondisi Teknis: tab Kerusakan & Aset (MaintenanceWorkspace, tidak diubah) + Laporan Kesiapan (2.1.6: tab Rakit Penolong dihapus atas keputusan pemilik; tabel DB tetap, tidak dipakai). */}
 {module==="NAVYMAINT"&&<KondisiTeknisTabs supabase={sb} unitId={unitId} userId={user.id} role={profile.role} departmentCode={profile.department_code} isDepartmentHead={profile.is_department_head} viewer={isViewer} maint={<MaintenanceWorkspace assets={rows} faults={maintenanceRows} busy={busy} section={maintSection as any} setSection={s=>{setMaintSection(s);
 setSearch("")}} search={search} setSearch={setSearch} canOperate={canOperate} canManage={canManage} onReload={()=>void loadModule()} notice={notice}
 onReportFault={()=>setMaintenanceDraft(newFaultDraft())}
@@ -472,7 +473,7 @@ editors={<MaintenanceEditors supabase={sb} unitId={unitId} userId={user.id} role
 assetDraft={assetDraft} setAssetDraft={setAssetDraft} onSaved={msg=>loadModule(msg)}/>}/>}/>}
 {/* Personel (2.1.4): urut pangkat otomatis + dialog Tambah/Ubah semua kolom (NRP, Periode, TMT, data pribadi) untuk Admin/Komandan; akun lain membaca direktori. */}
 {module==="NAVYCREW"&&<PersonnelPanel supabase={sb} unitId={unitId} rows={rowsTable==="personnel"?rows:NO_ROWS} loaded={rowsTable==="personnel"} busy={busy} canManage={canManage&&!isViewer} search={search} setSearch={setSearch} notice={notice}
-sourceNote={IS_WEB_DEMO?(demoStatus==="offline"?"Demo web · data fiktif, hanya tersimpan sementara di browser ini":"Demo web · data fiktif, tersimpan bersama untuk semua pengunjung"):"Data langsung dari Supabase · dilindungi RLS"}
+sourceNote={IS_WEB_DEMO?(demoStatus==="offline"?"Hanya tersimpan sementara di browser ini":"Tersimpan bersama untuk semua pengunjung"):"Data langsung dari Supabase · dilindungi RLS"}
 onReload={msg=>loadModule(msg)}/>}
 
 </>}

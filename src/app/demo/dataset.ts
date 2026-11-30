@@ -1,5 +1,6 @@
 /* ALNAV DMS — dataset demo bersama (KABUZEN). SELURUH isi fiktif dan khusus demo:
-   nama, NRP ("DEMO-…"), barang, kerusakan, PHST dan catatan jaga tidak berasal dari data asli.
+   nama, NRP (nomor fiktif biasa, mis. "10413"; Versi 2.1.6 tanpa awalan "DEMO-"), barang, kerusakan, PHST dan
+   catatan jaga tidak berasal dari data asli (kecuali pangkat, nama dan jabatan Komandan, lihat KOMANDAN_NAME).
    Dipakai oleh dua sisi dengan isi yang sama:
    1. supabase/demo/gen-seed.ts → seed.sql untuk database demo (proyek rjuldxmnfljslehxzsom), dan
    2. mesin cadangan di browser bila proxy demo tidak tersedia.
@@ -45,21 +46,10 @@ const ALL_CLASSES = ["I", "III", "IV", "V", "VIII", "IX"];
     jadi dibiarkan kosong ("—"), tidak diisi data karangan. */
 export const KOMANDAN_NAME = "Rudi Sulistiyanto, S.T., M.M.D.S.";
 export const KOMANDAN_RANK = "Letkol Laut (P)";
-/** Baris personel Komandan (data asli; uid(T.personnel, 1)). Dikunci di demo bersama (Versi 2.1.4): proxy (route.ts),
-    mesin offline (demo/data.ts) dan trigger demo_lock_komandan_personnel (supabase/demo/komandan-lock.sql) menolak
-    PATCH/DELETE yang dapat mengenai baris ini. UI (PersonnelEditor.tsx) menampilkan "Data asli · terkunci di demo". */
+/** Baris personel Komandan (data asli; uid(T.personnel, 1)). Versi 2.1.6 (keputusan pemilik): TIDAK dikunci lagi —
+    dapat diubah di demo sama seperti baris personel lain (UI, proxy, mesin offline; trigger demo_lock_komandan_personnel
+    dihapus oleh supabase/demo/v216.sql). public.demo_reset() mengembalikan pangkat/nama/jabatan dari dataset ini. */
 export const DEMO_KOMANDAN_PERSONNEL_ID = uid(T.personnel, 1);
-export const DEMO_KOMANDAN_LOCK_MSG = "Data Komandan (asli) dikunci di demo dan tidak dapat diubah.";
-/** true bila filter PATCH/DELETE personnel dapat mengenai baris Komandan: filter id sama dengan baris itu, atau bukan
-    tepat satu filter id=eq.<uuid baris lain> (tanpa filter id, beberapa filter id, in.(), neq, not., or=, filter nama
-    tanpa id, dsb.). Filter tambahan di samping satu id=eq.<uuid lain> hanya mempersempit (AND), jadi aman. */
-export function demoPersonnelFilterHitsKomandan(sp: URLSearchParams): boolean {
-  for (const k of sp.keys()) if (k === "or" || k === "and" || k === "not.or" || k === "not.and") return true;
-  const ids = sp.getAll("id");
-  if (ids.length !== 1) return true;
-  const m = /^eq\.([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i.exec(ids[0]);
-  return !m || m[1].toLowerCase() === DEMO_KOMANDAN_PERSONNEL_ID;
-}
 type Account = { n: number; full_name: string; rank_title: string; role: "admin" | "commander" | "officer" | "operator" | "viewer"; department_code: string | null; is_department_head: boolean; stock_classes: string[] };
 const ACCOUNTS: Account[] = [
   { n: 0xa1, full_name: "KABUZEN", rank_title: "", role: "admin", department_code: null, is_department_head: false, stock_classes: ALL_CLASSES },
@@ -95,7 +85,8 @@ const FIRST = ["Andi", "Budi", "Cahyo", "Dedi", "Eko", "Fikri", "Galih", "Irfan"
   "Zainal", "Agus", "Bayu", "Dwi", "Ferry", "Gilang", "Hari", "Ilham", "Krisna", "Rizal", "Slamet", "Teguh"];
 const LAST = ["Pratama", "Wibowo", "Setiawan", "Siregar", "Lubis", "Nugraha", "Hakim", "Permana", "Gunawan", "Susanto", "Purnomo", "Firmansyah", "Simanjuntak", "Tanjung", "Harahap", "Maulana", "Sitompul"];
 const personName = (i: number) => FIXED_NAMES[i] ?? `${FIRST[i % FIRST.length]} ${LAST[(i * 7 + 3) % LAST.length]}`;
-const nrpOf = (i: number) => `DEMO-${10400 + i * 13}`;
+/** NRP fiktif: angka biasa tanpa awalan "DEMO-" (Versi 2.1.6), mis. indeks 1 → "10413". Komandan (indeks 0) tanpa NRP. */
+const nrpOf = (i: number) => String(10400 + i * 13);
 const eduMilitary = (rank: string) => /Laut \(/.test(rank) ? "AAL / Sepa PK (demo)" : /^(Pel|Ser)/.test(rank) ? "Dikmaba (demo)" : "Dikmata (demo)";
 
 /* ---------- PHST: templat harian (dipakai juga oleh demo_ensure_today) ---------- */

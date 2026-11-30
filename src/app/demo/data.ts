@@ -13,8 +13,8 @@
    Penulisan yang gagal karena jaringan/timeout TIDAK diulang secara lokal (504), karena mungkin
    sudah tersimpan di server. "?demo=local" memaksa mode offline (untuk pengujian).
    Versi 2.1.4: personel dapat ditambah/diubah dengan semua kolom (NRP, Periode, TMT, data pribadi, pendidikan,
-   keterangan); data personel Komandan KRI (data asli) dikunci: PATCH/DELETE personnel yang dapat mengenai barisnya
-   ditolak (42501), sama dengan proxy dan database demo (supabase/demo/komandan-lock.sql).
+   keterangan). Versi 2.1.6: baris personel Komandan KRI tidak dikunci lagi (dapat diubah seperti baris lain; sama dengan
+   proxy dan database demo setelah supabase/demo/v216.sql); NRP fiktif berupa angka biasa tanpa "DEMO-".
    Versi 2.1.5: tabel Laporan Kesiapan, Perintah Malam (+ tanda baca), Pengumuman, Rencana Bekal Ulang (+ baris),
    Rakit Penolong, Pasang Surut & Arus (daftar izin bersama DEMO_V215_SPECS di dataset.ts) lewat proxy saat online,
    dan di mesin lokal saat offline dengan trigger yang sama seperti supabase/demo/v215.sql (termasuk divisi tetap per
@@ -26,7 +26,6 @@ import {
   DEMO_ARCHIVE_MAX_TOTAL_BYTES, DEMO_ARCHIVE_MAX_BYTES, DEMO_ARCHIVE_LINK_TTL_S, DEMO_ARCHIVE_MSG, DEMO_ARCHIVE_MAGIC_LEN,
   DEMO_ARCHIVE_STATIC_RE, demoArchiveCheckFile, demoArchiveCheckRow, demoArchiveMimeFor, demoArchivePathOk,
   buildDemoV215Dataset, demoReadinessSnapshot, DEMO_V215_TABLES, DEMO_V215_SPECS, DEMO_V215_MSG, type DemoV215Table,
-  DEMO_KOMANDAN_LOCK_MSG, demoPersonnelFilterHitsKomandan,
 } from "./dataset";
 import { DEPARTMENT_DIVISIONS, divisionsFor } from "../orgDivisions";
 
@@ -1310,10 +1309,6 @@ async function handleLocal(url: URL, method: string, headers: Headers, bodyText:
     const m = p.match(/^\/rest\/v1\/(rpc\/)?([a-z_][a-z0-9_]*)\/?$/);
     if (!m) return errRes(new PgErr("PGRST205", "Sumber data tidak tersedia di demo."));
     const [, rpc, name] = m;
-    /* Data Komandan KRI (data asli) dikunci di demo: sama dengan proxy dan trigger database demo. */
-    if (!rpc && name === "personnel" && (method === "PATCH" || method === "DELETE") && demoPersonnelFilterHitsKomandan(sp)) {
-      return errRes(new PgErr("42501", DEMO_KOMANDAN_LOCK_MSG));
-    }
     if (method === "DELETE" && (rpc || !DELETABLE.has(name))) return errRes(new PgErr("ALNAV405", "Hapus data tidak tersedia di demo."));
 
     if (rpc) {

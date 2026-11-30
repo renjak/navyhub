@@ -89,12 +89,13 @@ function Gauge({ pct, tone, label }: { pct: number | null; tone: string; label: 
 export default function DashboardHome({ supabase: sb, unitId, userId, role, greetingName, isAdmin, canAccessClassV, supplyRows, onOpen, onEditSupply, komandanPending = 0, onOpenKomandan, allowedClasses, notice, viewer }: Props) {
   const navRt = useNav();
   /* 2.1.5: haluan dari gyro kapal (≤ 120 s) atau, saat simulasi, dari kalimat NMEA simulasi $HEHDT (berlabel); selain itu "—".
-     COG tidak pernah dipakai. Kedalaman/cuaca (SensorReadout) mengikuti simulasi dengan label "SIMULASI NMEA". */
+     COG tidak pernah dipakai. Kedalaman/cuaca (SensorReadout) mengikuti simulasi dengan label "SIMULASI NMEA".
+     2.1.6 (keputusan pemilik): paragraf penjelasan di bawah kartu Telemetri dihapus (juga hitungan "N posisi tersimpan");
+     sumber posisi nyata tetap tampil pada label Posisi (GPS kapal / perangkat Admin (proksi) / posisi demo). */
   const haluan = useHaluan();
   const gpsErr = !!navRt.gpsError;
   const sim = navRt.sim;
   const gps: Gps = sim || navRt.gps;
-  const [gpsCount, setGpsCount] = useState<number | null>(null);
   const [items, setItems] = useState<Row[] | null>(null);
   const [counts, setCounts] = useState<Record<string, number | null>>({});
   const [phst, setPhst] = useState<Row | null | undefined>(undefined);
@@ -110,8 +111,7 @@ export default function DashboardHome({ supabase: sb, unitId, userId, role, gree
     let live = true;
     const head = (t: string) => sb.from(t).select("*", { count: "exact", head: true }).eq("unit_id", unitId);
     (async () => {
-      const [gc, inv, per, prof, mov, chk, faults, watch, order, logs, runs, docs] = await Promise.all([
-        head("vessel_gps_positions"),
+      const [inv, per, prof, mov, chk, faults, watch, order, logs, runs, docs] = await Promise.all([
         sb.from("inventory_items").select("id,category,supply_class,department_code").eq("unit_id", unitId).eq("is_active", true).limit(2000),
         sb.rpc("personnel_directory", {}, { count: "exact", head: true }),
         head("profiles"),
@@ -125,7 +125,6 @@ export default function DashboardHome({ supabase: sb, unitId, userId, role, gree
         head("archive_documents") // dokumen Pusat Arsip yang terlihat oleh akun ini (RLS sifat); "—" bila tabel belum ada
       ]);
       if (!live) return;
-      setGpsCount(gc.error ? null : gc.count ?? 0);
       setItems(inv.error ? null : (inv.data || []).filter((r: Row) => canAccessClassV || !isAmmo(r)));
       const c = (r: { error: any; count: number | null }) => (r.error ? null : r.count ?? 0);
       setCounts({ personnel: c(per), accounts: c(prof), movements: c(mov), checklists: c(chk), faults: c(faults), watch: c(watch), logs: c(logs), runs: c(runs), docs: c(docs) });
@@ -170,7 +169,7 @@ export default function DashboardHome({ supabase: sb, unitId, userId, role, gree
   const gsReal = gpsState(navRt.gps);
   const gs = sim ? { key: "demo" as const, label: "Simulasi (DEMO)" } : gpsState(navRt.gps);
   const env = process.env.NEXT_PUBLIC_VERCEL_ENV;
-  const envLabel = IS_WEB_DEMO ? "Demo web (data fiktif)" : env === "production" ? "Produksi" : env === "preview" ? "Pratinjau (Preview)" : env === "development" || process.env.NODE_ENV === "development" ? "Lokal (dev)" : "—";
+  const envLabel = IS_WEB_DEMO ? "Demo" : env === "production" ? "Produksi" : env === "preview" ? "Pratinjau (Preview)" : env === "development" || process.env.NODE_ENV === "development" ? "Lokal (dev)" : "—";
   const v = (k: string) => (counts[k] === undefined ? "…" : counts[k] === null ? "—" : fmtInt(counts[k] as number));
   const randu = Math.max(0, Math.floor(Number(komandanPending) || 0));
   /* 2.1.5: ubin "Kesiapan Kapal" untuk Komandan/Admin (bukan peninjau). */
@@ -188,7 +187,7 @@ export default function DashboardHome({ supabase: sb, unitId, userId, role, gree
       <section className="dg-titlebar">
         <div>
           <h1 className="dg-h"><span lang="en">{greeting()}</span>, {greetingName}</h1>
-          <p>Ringkasan KRI ALAMANG-644 · {longDate()}</p>
+          <p>{longDate()}</p>
         </div>
         {(randu > 0 || showReadiness) && <div className="dg-ops-tiles">
         {randu > 0 && (
@@ -213,7 +212,6 @@ export default function DashboardHome({ supabase: sb, unitId, userId, role, gree
             <div>
               <div className="dg-eyebrow">Identitas kapal</div>
               <h2 className="dg-h dg-ship-name">KRI ALAMANG-644</h2>
-              <div className="dg-sub">Lambung baja kekuatan tinggi · bangunan atas aluminium</div>
             </div>
             <span className="dg-sub dg-hint">Klik bagian kapal untuk detail · seret untuk memutar</span>
           </div>
@@ -236,13 +234,12 @@ export default function DashboardHome({ supabase: sb, unitId, userId, role, gree
             <span className={"dg-pill dg-pill-" + gs.key}><i />{gpsErr ? "Tidak dapat dimuat" : gs.label}</span>
           </div>
           <div className="dg-grid2">
-            <div className="dg-well dg-span2"><span>{sim ? "Posisi simulasi (DEMO)" : "Posisi"}{gps && !sim ? " · " + timeWib(gps.position_at) : ""}</span><b className="dg-mono">{gps ? `${latLonDm(gps.latitude, "U", "S")}  ${latLonDm(gps.longitude, "T", "B")}` : "—"}</b></div>
+            <div className="dg-well dg-span2"><span>{sim ? "Posisi simulasi (DEMO)" : "Posisi"}{gps && !sim ? " · " + timeWib(gps.position_at) : ""}{!sim && navRt.gps?.source ? " · " + sourceLabel(navRt.gps.source) : ""}</span><b className="dg-mono">{gps ? `${latLonDm(gps.latitude, "U", "S")}  ${latLonDm(gps.longitude, "T", "B")}` : "—"}</b></div>
             <div className="dg-well"><span>SOG</span><b>{gps?.speed_knots != null ? gps.speed_knots.toLocaleString("id-ID", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + " kn" : "—"}</b></div>
             <div className="dg-well"><span>COG</span><b>{gps?.course_degrees != null ? String(Math.round(gps.course_degrees)).padStart(3, "0") + "°" : "—"}</b></div>
-            <div className="dg-well dg-span2"><span>{haluan.label}</span><b>{haluan.value}</b>{sim && <small>{haluan.note}</small>}</div>
+            <div className="dg-well dg-span2"><span>{haluan.label}</span><b>{haluan.value}</b>{sim && haluan.note && <small>{haluan.note}</small>}</div>
           </div>
           <SensorReadout showHeading={false} />
-          <p className="dg-note">{sim ? "Haluan, kedalaman dan cuaca dari kalimat NMEA simulasi ($HEHDT, $SDDPT/$SDDBT, $WIMDA); haluan nyata memerlukan gyro/AHRS. " : haluan.kind === "gyro" ? "Haluan dari gyro kapal (≤ 2 menit); COG terpisah. " : "Haluan memerlukan gyro/AHRS; COG bukan haluan. "}{gpsCount === null ? "" : `${fmtInt(gpsCount)} posisi tersimpan`}{!sim && navRt.gps?.source ? `, sumber terakhir: ${sourceLabel(navRt.gps.source)}.` : "."}{sim ? " Nilai di atas berasal dari simulasi, bukan GPS kapal, dan tidak disimpan." : ""}</p>
           <NavControls />
           <div className="dg-btn-row">
             <NavMapButton className="dg-btn dg-btn-block" label="Buka peta" />

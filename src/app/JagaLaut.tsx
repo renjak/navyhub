@@ -14,7 +14,8 @@ import { IS_WEB_DEMO } from "./demo/mode";
    haluan tetap "—" tanpa gyro.
    2.1.5 (DELTA D3): di produksi kartu posisi ini hanya memakai data nyata (haluan gyro ≤ 120 s, kedalaman/cuaca ≤ 10 menit),
    juga saat "Simulasi navigasi" berjalan, agar Perwira Jaga tidak mengira kedalaman simulasi berasal dari echo sounder.
-   Di demo web (IS_WEB_DEMO, seluruhnya fiktif) kartu boleh menampilkan nilai simulasi NMEA dengan label yang sama. */
+   Di demo web (IS_WEB_DEMO, seluruhnya fiktif) kartu boleh menampilkan nilai simulasi NMEA dengan label yang sama.
+   2.1.6: catatan haluan kosong (haluan simulasi) tidak dirender. */
 const ALLOW_SIM = IS_WEB_DEMO;
 
 type Watch = { code: string; key: "a" | "b" | "c"; ranges: Array<[number, number]> };
@@ -112,7 +113,7 @@ export default function JagaLaut({ replay, supabase, unitId, userId, role, viewe
       <div className="dg-laut-tele">
         <div className="dg-well"><span>Kecepatan (SOG)</span><b>{gps?.speed_knots != null ? kn(gps.speed_knots) : "—"}</b></div>
         <div className="dg-well"><span>Arah gerak (COG)</span><b>{gps?.course_degrees != null ? nfId(Math.round(gps.course_degrees)) + "°" : "—"}</b></div>
-        <div className="dg-well"><span>{haluan.label}</span><b>{haluan.value}</b><small>{haluan.note}</small></div>
+        <div className="dg-well"><span>{haluan.label}</span><b>{haluan.value}</b>{haluan.note && <small>{haluan.note}</small>}</div>
       </div>
       {/* 2.1.5: kedalaman & cuaca dari sensor onboard (≤ 10 menit), selain itu "—"; simulasi NMEA hanya di demo web. */}
       <SensorReadout showHeading={false} allowSim={ALLOW_SIM} />
