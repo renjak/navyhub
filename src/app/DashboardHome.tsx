@@ -289,6 +289,18 @@ export default function DashboardHome({ supabase: sb, unitId, userId, role, gree
   const gps = sim || navRt.gps;
   const simOn = !!sim && !!navRt.simSensors;
   const view = simOn && navRt.simSensors ? navRt.simSensors : navRt.sensors;
+  /* 2.1.8 (pemilik: "Kembalikan simulasi 3D berjalan"): model 3D berlayar — menghadap haluan, laut dan buih mengikuti
+     kecepatan. Haluan hanya dari $HEHDT simulasi atau gyro ≤ 120 s (haluan.deg; tidak pernah COG). Simulasi: selalu
+     berlayar selama haluan simulasi ada. Data nyata: hanya bila posisi terkini (GPS kapal/proksi Admin) bergerak
+     ≥ 0,5 kn DAN ada haluan gyro; tanpa haluan model tetap diam. */
+  const motion3d = useMemo(() => {
+    if (haluan.deg === null) return null;
+    if (sim) return { cog: sim.course_degrees ?? haluan.deg, sog: Math.max(0, sim.speed_knots ?? 0), heading: haluan.deg };
+    const g = navRt.gps, k = fixState(g);
+    if (g && (k === "live" || k === "proxy") && g.course_degrees !== null && (g.speed_knots ?? 0) >= 0.5)
+      return { cog: g.course_degrees, sog: g.speed_knots ?? 0, heading: haluan.deg };
+    return null;
+  }, [haluan.deg, sim, navRt.gps]);
   const manager = role === "admin" || role === "commander";
   const isViewer = viewer ?? role === "viewer";
   const showReadiness = manager && !isViewer;
@@ -468,10 +480,11 @@ export default function DashboardHome({ supabase: sb, unitId, userId, role, gree
       {/* Baris 1: model 3D kapal murni | Status Kesiapan Kapal + Operasi/Binpang */}
       <section className="dg-dash-top">
         <div className="dg-dash-ship">
-          {/* Model 3D saja (keputusan pemilik): bare = tanpa panel/bilah, cincin arah, penanda utara atau titik status;
-              tampilan tetap sama di web demo dan setelah login. Seret untuk memutar tetap berfungsi. */}
+          {/* Model 3D saja (keputusan pemilik): bare = tanpa panel/bilah/spanduk dan tanpa titik status. Selama ada gerak
+              dengan haluan (simulasi navigasi, atau GPS + gyro nyata) kapal berlayar dengan cincin arah dan penanda
+              utara (2.1.8); selain itu tampilan samping diam. Seret untuk memutar tetap berfungsi. */}
           <VesselModel3D supabase={sb} unitId={unitId} userId={userId} role={role} canAccessClassV={canAccessClassV}
-            modes={["status"]} initialMode="status" bare
+            modes={["status", "telemetri"]} initialMode={motion3d ? "telemetri" : "status"} bare motion={motion3d}
             nav={{ gps: navRt.gps, sim: navRt.sim, sensors: navRt.sensors, simSensors: navRt.simSensors }}
             className="dg-3d" />
         </div>

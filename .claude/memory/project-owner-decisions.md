@@ -44,6 +44,10 @@ type: project
   Komandan/Admin (not from ship condition); current operation "Laskar Sakti-26"; "Perintah Khusus" = Komandan's standing
   extra order (editable, not per department); Perintah Malam shows its date/time; Cuaca from BMKG with BMKG's condition text
   (never a bare "—"); Hidrografi sea-state bar green→red (the ONLY colour-graded status bar on the dashboard). Owner gave blanket approval to finish and release 2.1.7.
+- Dashboard 3D (owner, 30 Nov 2026, 2.1.8: "Kembalikan simulasi 3D berjalan"): the dashboard model sails again while there is
+  motion with a heading (navigation simulation → simulated $HEHDT; real data only GPS ≥ 0.5 kn + fresh gyro; never COG):
+  ship turned to heading, moving water + wake, compass ring + "U (utara)" marker — still NO toolbar/telemetry panel/banner/
+  status dots. Without motion: still side view.
 - Use the EXISTING demo Supabase project for all demo tables (owner: no new database).
 - Base44 cancelled; keep GitHub + Next.js + Supabase + Vercel.
 

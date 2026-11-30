@@ -46,10 +46,15 @@ type Props = {
   /** Called after this component writes to the database. */
   onDataChange?: () => void;
   /** Versi 2.1.7 (Dasbor saja): model 3D murni — tanpa bilah tampilan (mode/pusatkan/layar penuh), tanpa panel info,
-      tanpa spanduk, tanpa titik/penanda (status, utara), tanpa cincin arah dan tanpa sorotan kerusakan; model tidak
-      diputar mengikuti COG/simulasi dan data kondisi kapal tidak dimuat. Seret untuk memutar tetap berfungsi.
-      Penempatan lain (Kondisi Teknis, Logbook, Stok) tidak berubah. */
+      tanpa spanduk, tanpa titik status dan tanpa sorotan kerusakan; data kondisi kapal tidak dimuat. Seret untuk
+      memutar tetap berfungsi. Penempatan lain (Kondisi Teknis, Logbook, Stok) tidak berubah.
+      Versi 2.1.8 (pemilik: "Kembalikan simulasi 3D berjalan"): bila `motion` diberikan, model berlayar seperti tampilan
+      telemetri 2.1.6 — kapal menghadap haluan, laut mengalir dan buih mengikuti kecepatan, cincin arah dan penanda
+      "U (utara)" tampil — tetap tanpa panel/bilah. Tanpa `motion` model diam (tampilan samping). */
   bare?: boolean;
+  /** Hanya dengan `bare`: gerak kapal untuk model 3D Dasbor. `heading` WAJIB dari $HEHDT simulasi atau gyro/AHRS
+      (≤ 120 s) — tidak pernah dari COG; pemanggil memberi null bila tidak ada haluan, sehingga model tidak berlayar. */
+  motion?: { cog: number; sog: number; heading: number } | null;
   className?: string;
   /** Deprecated and ignored: the UI is always Bahasa Indonesia. Kept so existing callers still type-check. */
   lang?: "en" | "id";
@@ -119,7 +124,7 @@ function Gauge({ p, col }: { p: number | null; col: string }) {
   </svg>;
 }
 
-export default function VesselModel3D({ supabase, unitId, userId, role, canAccessClassV, modes, initialMode, nav: navRt, telemetrySlot, onRoomPick, roomPickLabel, onExternalMode, initialPart, panelCollapsed, onDataChange, bare, className }: Props) {
+export default function VesselModel3D({ supabase, unitId, userId, role, canAccessClassV, modes, initialMode, nav: navRt, telemetrySlot, onRoomPick, roomPickLabel, onExternalMode, initialPart, panelCollapsed, onDataChange, bare, motion, className }: Props) {
   const isAdmin = role === "admin", canManage = role === "admin" || role === "commander";
   const canOperate = ["admin", "commander", "officer", "operator"].includes(role);
 
@@ -275,14 +280,20 @@ export default function VesselModel3D({ supabase, unitId, userId, role, canAcces
   const rp = track.length >= 2 ? trackAt(track, rf) : null;
 
   const nav = useMemo(() => {
-    if (bare) return { cog: null as number | null, sog: 0, heading: null as number | null };
+    if (bare) return motion && mode === "telemetri"
+      ? { cog: motion.cog as number | null, sog: motion.sog, heading: motion.heading as number | null }
+      : { cog: null as number | null, sog: 0, heading: null as number | null };
     if (mode === "telemetri") {
       if (sim) return { cog: sim.cog, sog: sim.sog, heading: navRt?.sim?.heading_demo ?? null };
       if (gpsLive && gps && gps.course_degrees !== null && (gps.speed_knots ?? 0) >= 0.5) return { cog: gps.course_degrees, sog: gps.speed_knots ?? 0, heading: null };
     }
     if (mode === "putar-ulang" && rp && rp.cog !== null) return { cog: rp.cog, sog: rp.sog ?? 0, heading: null };
     return { cog: null as number | null, sog: 0, heading: null as number | null };
-  }, [bare, mode, sim, gpsLive, gps, rp]);
+  }, [bare, motion, mode, sim, gpsLive, gps, rp]);
+
+  /* Dasbor (bare): berlayar (telemetri) selama ada gerak dengan haluan; selain itu tampilan samping diam (status). */
+  const bareMoving = !!(bare && motion);
+  useEffect(() => { if (bare) setMode(bareMoving ? "telemetri" : "status"); }, [bare, bareMoving, setMode]);
 
   /* ---------- engine ---------- */
   const onMarkerRef = useRef<(k: string) => void>(() => {});
@@ -329,7 +340,10 @@ export default function VesselModel3D({ supabase, unitId, userId, role, canAcces
 
   const markers = useMemo<EngineMarker[]>(() => {
     const L: EngineMarker[] = [];
-    if (bare) return L;
+    if (bare) {
+      if (mode === "telemetri" && nav.cog !== null) L.push({ key: "n", w: [0, 0.1, -38], label: "U (utara)", col: "var(--v3d-red)", lb: true });
+      return L;
+    }
     if (mode === "status") for (const s of SYS) {
       const tone = sysTone(s.id);
       if (!tone) continue;
@@ -350,7 +364,7 @@ export default function VesselModel3D({ supabase, unitId, userId, role, canAcces
   useEffect(() => {
     const tanks: Record<string, number> = {};
     for (const tk of TANKS) { const f = tankInfo[tk.id]?.frac; if (f !== null && f !== undefined) tanks[tk.id] = f; }
-    engineRef.current?.set({ roomTints, tanks, faultParts: !bare && (mode === "kerusakan" || mode === "status") ? Object.keys(openByPart) : [], part: !bare && mode === "kerusakan" ? part : null, ringOn: !bare && (mode === "telemetri" || mode === "putar-ulang"), nav });
+    engineRef.current?.set({ roomTints, tanks, faultParts: !bare && (mode === "kerusakan" || mode === "status") ? Object.keys(openByPart) : [], part: !bare && mode === "kerusakan" ? part : null, ringOn: bare ? mode === "telemetri" : (mode === "telemetri" || mode === "putar-ulang"), nav });
   }, [bare, roomTints, tankInfo, openByPart, part, mode, nav, glFail]);
 
   /* ---------- marker clicks ---------- */
