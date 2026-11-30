@@ -4,13 +4,15 @@ description: Current production release, in-flight version and pending approvals
 type: project
 ---
 
-- Production (navyhub.app): **Versi 2.1.7**, feat/navyhub-operational-modules at ecae853 (= branch versi-2-1-7), Vercel
-  deployment dpl_E45m41fgffSHqbcEoowepxs2Vi1X (redeploy of Preview dpl_hhfhfpVBg1g6pZPkmvRamWoWzoxC, 30 Nov 2026 WIB).
-  Production migration v217_command_board applied 30 Nov 2026 (version 20261130120555): table command_board seeded
-  'operasi' / 'Laskar Sakti-26'. BMKG /api/weather verified live (adm4 31.72.02.1001 Tanjung Priok; BMKG_ADM4 unset).
-  Open: BMKG_MARITIME_AREA unset (production sea state shows "—"); owner to confirm R4 sea-state names, R7 demo night
-  order text, R8 dashboard 3D without status dots.
-  Previous: Versi 2.1.6 c3d9eee (dpl_3hwCvpVymqoYtawPn5TR1yH1uU8J; migration v216_drop_resupply_liferafts 20261130094344:
+- Production (navyhub.app): **Versi 2.1.8**, feat/navyhub-operational-modules at 80d14ad (= branch versi-2-1-8), Vercel
+  deployment dpl_4N7fwXCUwesBfPKvyj3wnWxScxDT (redeploy of Preview dpl_G5svB3RdLbqKmejp4kWLhV9DgUfC, 30 Nov 2026 WIB).
+  Production migration v218_account_identity applied 30 Nov 2026 (version 20261130163330; post-apply test 74/74, rolled
+  back). Weather follows the stored Admin fix read server-side (verified live on navyhub.app).
+  Open: BMKG_MARITIME_AREA unset (production sea state shows "—"); native Android/iOS apps lack location permission
+  (Master GPS only in browser/PWA); demo dataset texts still contain "(demo)"; Figma read-back blocked by Starter limit;
+  areas without a reporting METAR station within 200 km (e.g. Palu) show visibility "—".
+  Previous: Versi 2.1.7 ecae853 (dpl_E45m41fgffSHqbcEoowepxs2Vi1X; migration v217_command_board 20261130120555);
+  Versi 2.1.6 c3d9eee (dpl_3hwCvpVymqoYtawPn5TR1yH1uU8J; migration v216_drop_resupply_liferafts 20261130094344:
   resupply + liferaft tables gone); Versi 2.1.5 5ac43f8 (dpl_7oe3bE8HxVuHF1NRMVi9ywkX1ZkY; migrations
   v215_readiness_night_notices 20261130070621, v215_resupply_reference 20261130070828, v215_sensor_readings 20261130070908);
   Versi 2.1.4 e863de7 (dpl_9R2BCKfhV7EKjJKPc4XgLD8Xow2v; archive_documents 20261130041138); Versi 2.1.3 c19cf7b
@@ -26,11 +28,10 @@ type: project
   (20261130120836, pre-R7 text); final v217.sql (md5 c02ad2f3708e34da2b4e37467a3c944c) re-applied 30 Nov 2026 as
   alnav_demo_v217_final (version 20261130124932; md5 verified = repo file): today's demo night order says "Mesin utama dan
   generator siap", submitted/acknowledged readiness rows all siap, board operasi / Laskar Sakti-26.
-- Versi 2.1.8 (branch versi-2-1-8, Preview only, NOT released yet): sailing 3D, caption-free Dashboard, Dashboard clock,
-  simulation/Master GPS ON/OFF switches, BMKG visibility fallback (METAR), Admin = ship position (auto Master GPS),
-  account name & rank editing, BMKG weather follows the ship position (server-side fix; reviewed twice). Demo DB: alnav_demo_v218 applied 30 Nov 2026 (version 20261130151142, md5 = repo file).
-  Production migration supabase/migrations/20261130160000_v218_account_identity.sql NOT applied yet — apply at release
-  (rollback test 73/73 passed on production, nothing persisted).
+- Versi 2.1.8 contents (released 30 Nov 2026): sailing 3D, caption-free Dashboard, Dashboard clock, simulation/Master GPS
+  ON/OFF switches, BMKG visibility fallback (METAR, reporting Indonesian stations), Admin = ship position (auto Master
+  GPS), account name & rank editing, BMKG weather follows the ship position (server-side fix; reviewed three times).
+  Demo DB: alnav_demo_v218 applied 30 Nov 2026 (version 20261130151142, md5 = repo file).
 - Versi 2.1.5 contents (released): Laporan Kesiapan with fixed divisions (OPS Senbah/Navkom, SIN MPK/MB, LOG Minlog, EKA
   dept-level) and Tarik kembali; Perintah Malam; Pengumuman; NMEA sensor simulation (labelled,
   memory-only) + onboard NMEA ingest (/api/gps hardware path, public.ingest_vessel_sensor); Pasang Surut. (Rencana Bekal Ulang and Rakit Penolong were removed in 2.1.6.)
