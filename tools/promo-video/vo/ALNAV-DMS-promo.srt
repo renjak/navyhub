@@ -1,0 +1,52 @@
+1
+00:00:00,200 --> 00:00:05,760
+On board, every watch, every check, every record is still written by hand.
+
+2
+00:00:05,950 --> 00:00:10,760
+Each system has its own display, its own panel, its own place on the bridge.
+
+3
+00:00:10,850 --> 00:00:14,240
+And none of it can be checked from one place, at any time.
+
+4
+00:00:14,400 --> 00:00:15,040
+Until now.
+
+5
+00:00:15,350 --> 00:00:19,040
+Meet ALNAV DMS.
+
+6
+00:00:19,150 --> 00:00:24,400
+One app for the whole ship: logbook, maintenance, logistics, crew and documents, monitored in real time.
+
+7
+00:00:24,550 --> 00:00:29,560
+See the status of every system, in real time, on a digital 3D model of the ship.
+
+8
+00:00:30,250 --> 00:00:34,740
+Track position, speed and course over ground, live from GPS.
+
+9
+00:00:35,300 --> 00:00:39,780
+Report a fault right where it happens, and the whole chain of command sees it instantly.
+
+10
+00:00:40,350 --> 00:00:43,450
+Fuel and fresh water levels, always up to date.
+
+11
+00:00:45,050 --> 00:00:49,030
+Daily orders and watch checklists, signed off digitally, even from a phone.
+
+12
+00:00:49,750 --> 00:00:55,390
+Monitor your ship anytime, anywhere, and everyone sees only what their role allows.
+
+13
+00:00:55,750 --> 00:00:59,560
+ALNAV DMS. The whole ship, on one screen.
+

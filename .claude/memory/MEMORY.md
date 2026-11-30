@@ -17,3 +17,4 @@ Keep under 200 lines. Update project-current-state.md after every production rel
 
 ## Reference
 - [reference-infra.md](reference-infra.md) — Vercel/Supabase IDs, exact release procedure, container network quirks
+- [reference-promo-video.md](reference-promo-video.md) — 60 s promo video v4: concept, owner rules, pipeline (tools/promo-video)
