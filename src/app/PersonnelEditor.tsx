@@ -301,10 +301,10 @@ export function PersonnelPanel({ supabase, unitId, rows, loaded, busy, canManage
                 <td className="dg-ppl-meta is-num" data-label="NRP">{show(r.nrp)}</td>
                 <td className="dg-ppl-meta" data-label="Jabatan">{show(r.position)}</td>
                 <td className="dg-ppl-meta" data-label="Departemen">{depLabel(r.department_code) || "—"}</td>
-                <td className="dg-ppl-meta" data-label="Periode">{periodLabel(r.roster_period)}</td>
+                <td className="dg-ppl-meta dg-ppl-period" data-label="Periode">{periodLabel(r.roster_period)}</td>
                 {canManage && <td className="dg-ppl-actions">{isDemoLockedPersonnel(r.id)
                   ? <span className="dg-ppl-lock" title={DEMO_LOCK_TEXT}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2" /><path d="M8 11V8a4 4 0 018 0v3" /></svg>
-                      <span><span className="dg-sr">{show(r.full_name)}: </span>Data asli · terkunci di demo</span></span>
+                      <span><span className="dg-sr">{show(r.full_name)}: </span><span className="dg-ppl-lock-part">Data asli ·</span> <span className="dg-ppl-lock-part">terkunci di demo</span></span></span>
                   : <button type="button" className="dg-btn" onClick={() => setEdit({ id: r.id })} aria-label={"Ubah data " + show(r.full_name)}>Ubah</button>}</td>}
               </tr>;
             })}</tbody>
