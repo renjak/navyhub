@@ -45,6 +45,9 @@ type Props = {
   initialPart?: string;
   /** Called after this component writes to the database. */
   onDataChange?: () => void;
+  /** Versi 2.1.7 (Dasbor saja): model 3D murni — tanpa bilah tampilan (mode/pusatkan/layar penuh), tanpa panel info dan
+      tanpa spanduk. Seret untuk memutar tetap berfungsi; titik sistem tetap dapat diketuk. Penempatan lain tidak berubah. */
+  bare?: boolean;
   className?: string;
   /** Deprecated and ignored: the UI is always Bahasa Indonesia. Kept so existing callers still type-check. */
   lang?: "en" | "id";
@@ -69,6 +72,10 @@ const num = (v: unknown): number | null => { if (v === null || v === undefined |
 const rgb = (c: Rgb) => "rgb(" + c.map(v => Math.round(v * 255)).join(",") + ")";
 const deg3 = (v: number) => String(Math.round(((v % 360) + 360) % 360)).padStart(3, "0") + "°";
 const COL: Record<Tone, string> = { live: "var(--v3d-ok)", demo: "var(--v3d-demo)", info: "var(--v3d-info)", warn: "var(--v3d-warn)", bad: "var(--v3d-bad)", none: "var(--v3d-none)" };
+/** Titik kondisi pada kapal (Status & Kerusakan, keputusan pemilik 2.1.7): HANYA dua warna. Hijau = siap dan aman,
+    merah = ada masalah. Data gagal/belum dimuat → titik disembunyikan (tidak pernah hijau tanpa data, tanpa warna ketiga). */
+type Dot = "ok" | "bad";
+const DOT: Record<Dot, string> = { ok: "var(--v3d-ok)", bad: "var(--v3d-bad)" };
 const SRC: Record<string, string> = { onboard_gps: "GPS kapal", admin_device_gps: "Posisi perangkat Admin (proksi)", demo_fallback: "Posisi demo (cadangan), bukan GPS kapal" };
 /** Jenis posisi (ambang sama dengan NavRuntime.fixState): hanya GPS kapal ≤15 menit yang "Terkini"; proksi Admin ≤2 menit;
     posisi demo cadangan selalu berlabel demo, tidak pernah "Terkini". */
@@ -94,6 +101,14 @@ const ICON: Record<Mode, React.ReactNode> = {
 const Svg = ({ children, size = 18 }: { children: React.ReactNode; size?: number }) =>
   <svg viewBox="0 0 24 24" width={size} height={size} fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{children}</svg>;
 
+/** Legenda titik dua warna (Status & Kerusakan). */
+function Legend2() {
+  return <div className="v3d-legend">
+    <span><i className="v3d-dot" style={{ background: DOT.ok }} />Hijau: siap dan aman</span>
+    <span><i className="v3d-dot" style={{ background: DOT.bad }} />Merah: ada masalah</span>
+  </div>;
+}
+
 function Gauge({ p, col }: { p: number | null; col: string }) {
   const q = Math.max(0, Math.min(1, p ?? 0)), a = Math.PI * (1 - q), x = 60 + 48 * Math.cos(a), y = 62 - 48 * Math.sin(a);
   return <svg viewBox="0 0 120 70" width="100%" height="76" aria-hidden="true">
@@ -102,7 +117,7 @@ function Gauge({ p, col }: { p: number | null; col: string }) {
   </svg>;
 }
 
-export default function VesselModel3D({ supabase, unitId, userId, role, canAccessClassV, modes, initialMode, nav: navRt, telemetrySlot, onRoomPick, roomPickLabel, onExternalMode, initialPart, panelCollapsed, onDataChange, className }: Props) {
+export default function VesselModel3D({ supabase, unitId, userId, role, canAccessClassV, modes, initialMode, nav: navRt, telemetrySlot, onRoomPick, roomPickLabel, onExternalMode, initialPart, panelCollapsed, onDataChange, bare, className }: Props) {
   const isAdmin = role === "admin", canManage = role === "admin" || role === "commander";
   const canOperate = ["admin", "commander", "officer", "operator"].includes(role);
 
@@ -235,6 +250,22 @@ export default function VesselModel3D({ supabase, unitId, userId, role, canAcces
     }
     return ["info", "Tidak ada laporan kerusakan", 0];
   }
+  /** Warna titik sistem: merah bila ada kerusakan terbuka, tangki < 30 % (atau belum ada data tangki), GPS lama/tidak
+      ada; selain itu hijau. null = data belum/gagal dimuat → titik tidak ditampilkan. */
+  function sysTone(id: SysId): Dot | null {
+    if (!loaded || loadErr.all) return null;
+    if (id === "bbm" || id === "aw") {
+      if (loadErr.supply) return null;
+      const f = tankInfo[id]?.frac ?? null;
+      return f !== null && f >= 0.3 ? "ok" : "bad";
+    }
+    if (loadErr.faults) return null;
+    if (openFaults.some(f => f.part && PART[f.part]?.sys === id)) return "bad";
+    if (id === "gps") { if (loadErr.gps) return null; return gpsKind === "live" || gpsKind === "proxy" ? "ok" : "bad"; }
+    return "ok";
+  }
+  /** Titik bagian kapal (Kerusakan) dapat diwarnai hanya bila laporan kerusakan berhasil dimuat. */
+  const partDots = loaded && !loadErr.all && !loadErr.faults;
 
   /* replay track */
   const track: TrackPoint[] = replayDemo ? DEMO_TRACK : replayRows;
@@ -295,18 +326,20 @@ export default function VesselModel3D({ supabase, unitId, userId, role, canAcces
   const markers = useMemo<EngineMarker[]>(() => {
     const L: EngineMarker[] = [];
     if (mode === "status") for (const s of SYS) {
+      const tone = sysTone(s.id);
+      if (!tone) continue;
       const [k, txt, nOpen] = sysStatus(s.id);
       const short = k === "none" ? " · —" : nOpen > 0 ? " · " + nOpen + " rusak" : s.id === "gps" ? " · " + GPS_SHORT[gpsKind] : k === "info" ? "" : " · " + txt.split(" · ")[0];
-      L.push({ key: "sys:" + s.id, p: s.p, label: s.n + short, col: COL[k], lb: !narrow || k !== "info" || s.id === "gps", pulse: k === "bad" && nOpen > 0 });
+      L.push({ key: "sys:" + s.id, p: s.p, label: s.n + short, col: DOT[tone], lb: !narrow || tone === "bad" || s.id === "gps", pulse: nOpen > 0 });
     }
-    else if (mode === "kerusakan") for (const p of PARTS) { const n = openByPart[p.id] || 0; L.push({ key: "part:" + p.id, p: p.p, label: p.n + (n ? " · " + n + " terbuka" : ""), col: n ? COL.bad : COL.info, sel: part === p.id, pulse: n > 0 }); }
+    else if (mode === "kerusakan") { if (partDots) for (const p of PARTS) { const n = openByPart[p.id] || 0; L.push({ key: "part:" + p.id, p: p.p, label: p.n + (n ? " · " + n + " terbuka" : ""), col: n ? DOT.bad : DOT.ok, sel: part === p.id, pulse: n > 0 }); } }
     else if (mode === "tangki") for (const tk of TANKS) { const f = tankInfo[tk.id]?.frac ?? null; L.push({ key: "tank:" + tk.id, p: [(tk.x0 + tk.x1) / 2, 0, tk.z1 + 0.4], label: tk.short + " · " + (f === null ? "—" : Math.round(f * 100) + "%"), col: rgb(tk.col), lb: true }); }
     else if (mode === "geladak") for (const r of ROOMS) { if (deck !== "semua" && r.deck !== deck) continue; const lock = roomLocked(r.id); L.push({ key: "room:" + r.id, r: r.id, label: roomName(r.id), col: rgb(lock ? TYPEC.terbatas : r.type === "terbatas" ? TYPEC.senjata : TYPEC[r.type]), sel: room === r.id }); }
     else if (mode === "jaga") for (const p of POSTS) { const name = p.id === "pj" ? pjName : null; L.push({ key: "post:" + p.id, p: p.p, label: p.n + " · " + (name || "—"), col: name ? COL.live : COL.none, lb: true }); }
     else if (mode === "latihan") for (const r of ROOMS) { if (r.deck !== drillDeck) continue; const s = drill[r.id]; L.push({ key: "drill:" + r.id, r: r.id, label: (roomLocked(r.id) ? "Kompartemen terbatas" : r.n) + (s ? " · " + DRILLN[s] : ""), col: s ? rgb(DRILLC[s]) : COL.none, lb: !!s, pulse: !!s }); }
     else if ((mode === "telemetri" || mode === "putar-ulang") && nav.cog !== null) L.push({ key: "n", w: [0, 0.1, -38], label: "U (utara)", col: "var(--v3d-red)", lb: true });
     return L;
-  }, [mode, part, deck, room, drillDeck, drill, openByPart, tankInfo, pjName, gps, gpsKind, loadErr, nav.cog === null, canAccessClassV, narrow]);
+  }, [mode, part, deck, room, drillDeck, drill, openByPart, tankInfo, pjName, gps, gpsKind, loadErr, loaded, partDots, nav.cog === null, canAccessClassV, narrow]);
 
   useEffect(() => { engineRef.current?.set({ markers }); }, [markers, glFail]);
   useEffect(() => {
@@ -318,7 +351,7 @@ export default function VesselModel3D({ supabase, unitId, userId, role, canAcces
   /* ---------- marker clicks ---------- */
   const goSys = (id: SysId) => {
     const s = SYS.find(x => x.id === id); if (!s) return;
-    if (modes && !modes.includes(s.mode)) {
+    if (bare || (modes && !modes.includes(s.mode))) {
       const withFault = PARTS.find(p => p.sys === id && openByPart[p.id]);
       onExternalMode?.(s.mode, (withFault || PARTS.find(p => p.sys === id))?.id);
       return;
@@ -472,10 +505,9 @@ export default function VesselModel3D({ supabase, unitId, userId, role, canAcces
     switch (mode) {
       case "status": return <>
         {errLine("all")}
-        <p className="v3d-note">Warna mengikuti data yang tersedia. Hijau hanya untuk data terkini; biru berarti tidak ada laporan kerusakan, bukan “sehat”; abu-abu berarti belum ada data.</p>
-        <div className="v3d-list">{SYS.map(s => { const [k, txt] = sysStatus(s.id); return <button type="button" key={s.id} className="v3d-row" onClick={() => goSys(s.id)}><span className="v3d-dot" style={{ background: COL[k] }} /><span className="v3d-grow"><b>{s.n}</b><small>{txt}</small></span>{chev}</button>; })}</div>
-        <div className="v3d-legend">{([["live", "Terkini"], ["info", gpsKind === "proxy" ? "Tidak ada laporan / proksi Admin" : "Tidak ada laporan"], ...(gpsKind === "demo" ? [["demo", "Posisi demo"]] : []), ["warn", "Perhatian / data lama"], ["bad", "Rusak / kritis"], ["none", "Belum ada data"]] as Array<[Tone, string]>).map(([k, l]) => <span key={k}><i className="v3d-dot" style={{ background: COL[k] }} />{l}</span>)}</div>
-        <p className="v3d-note">Tangki: kuning di bawah 30%, merah di bawah 15%.</p>
+        <div className="v3d-list">{SYS.map(s => { const [, txt] = sysStatus(s.id), tone = sysTone(s.id); return <button type="button" key={s.id} className="v3d-row" onClick={() => goSys(s.id)}>{tone ? <span className="v3d-dot" style={{ background: DOT[tone] }} /> : <span className="v3d-dot" aria-hidden="true" />}<span className="v3d-grow"><b>{s.n}</b><small>{txt}</small></span>{chev}</button>; })}</div>
+        <Legend2 />
+        <p className="v3d-note">Merah: ada kerusakan terbuka, tangki di bawah 30 % (atau belum ada data tangki), atau posisi GPS lama/belum ada. Bila data belum dapat dimuat, titik tidak ditampilkan.</p>
       </>;
       case "telemetri": {
         const chip: [Tone, string] = sim ? ["demo", "DEMO"] : !gps ? ["none", "Tidak ada data"] : gpsKind === "live" ? ["live", "Terkini"]
@@ -508,6 +540,7 @@ export default function VesselModel3D({ supabase, unitId, userId, role, canAcces
           {errLine("faults")}
           <label className="v3d-f">Bagian kapal<select value={part} onChange={e => setPart(e.target.value)}>{PARTS.map(x => <option key={x.id} value={x.id}>{x.n}{openByPart[x.id] ? " ●" : ""}</option>)}</select></label>
           {p && <p className="v3d-note">{p.cat} · {p.loc} · {assetCode(p)} · Kondisi aset: {cond ? conditionLabel(cond) : "—"}{here.length ? ` · ${here.length} laporan terbuka` : ""}</p>}
+          {partDots && <Legend2 />}
           {canOperate ? <>
             <label className="v3d-f">Uraian kerusakan<textarea maxLength={1000} value={faultText} onChange={e => setFaultText(e.target.value)} placeholder="mis. getaran tidak normal pada RPM tinggi" /></label>
             <label className="v3d-f">Prioritas<select value={faultPrio} onChange={e => setFaultPrio(e.target.value as PriorityId)}>{PRIORITIES.map(x => <option key={x.id} value={x.id}>{x.label}</option>)}</select></label>
@@ -605,21 +638,22 @@ export default function VesselModel3D({ supabase, unitId, userId, role, canAcces
     }
   }
 
-  return <div className={"v3d-root" + (modes ? " v3d-embed" : "") + (modeList.length < 2 ? " v3d-single" : "") + (className ? " " + className : "")} ref={rootRef} data-lenis-prevent>
+  return <div className={"v3d-root" + (modes ? " v3d-embed" : "") + (modeList.length < 2 ? " v3d-single" : "") + (bare ? " v3d-bare" : "") + (className ? " " + className : "")} ref={rootRef} data-lenis-prevent>
     <canvas ref={canvasRef} className="v3d-cv" aria-label="Model 3D KRI ALAMANG-644. Seret untuk memutar, cubit atau gulir untuk memperbesar, Shift+seret untuk menggeser." />
     <div ref={marksRef} className="v3d-marks" />
     {glFail && <div className="v3d-fallback"><p>{glFail === "lost" ? "Tampilan 3D berhenti karena GPU perangkat direset. Buka ulang halaman ini untuk memulai lagi." : "Perangkat atau browser ini tidak mendukung WebGL 2, jadi model 3D tidak bisa ditampilkan. Data tetap tersedia di menu lain."}</p></div>}
-    {banner && <div className="v3d-banner" style={{ color: banner.col }} role="status">{banner.text}</div>}
+    {banner && !bare && <div className="v3d-banner" style={{ color: banner.col }} role="status">{banner.text}</div>}
 
-    <div ref={modesRef} role="navigation" className="v3d-modes v3d-glass" aria-label="Tampilan model 3D">
+    {!bare && <div ref={modesRef} role="navigation" className="v3d-modes v3d-glass" aria-label="Tampilan model 3D">
       {modeList.length > 1 && modeList.map(([id, label]) => <button type="button" key={id} aria-current={mode === id} title={label} onClick={() => setMode(id)}><Svg>{ICON[id]}</Svg><b>{label}</b></button>)}
       <span className="v3d-tools">
         <button type="button" title="Pusatkan tampilan" aria-label="Pusatkan tampilan" onClick={() => engineRef.current?.view(true)}><Svg><circle cx="12" cy="12" r="3" /><path d="M12 2v4M12 18v4M2 12h4M18 12h4" /></Svg></button>
         {fsOk && <button type="button" title="Layar penuh" aria-label="Layar penuh" onClick={toggleFs}><Svg><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" /></Svg></button>}
       </span>
-    </div>
+    </div>}
 
-    {mode === "sambut" ? <div className="v3d-welcome">
+    {bare && mode === "status" && (loadErr.all || loadErr.faults || loadErr.supply || loadErr.gps) && <p className="v3d-bare-msg" role="status">Data kondisi kapal belum dapat dimuat; titik status tidak ditampilkan.</p>}
+    {bare ? null : mode === "sambut" ? <div className="v3d-welcome">
       <div className="v3d-wcard v3d-glass">
         <img className="v3d-logo" src="/branding/alnav-dms-logo.jpg" alt="Logo resmi ALNAV DMS" />
         <div><p className="v3d-greet" lang="en">{IS_WEB_DEMO ? "Welcome KABUZEN" : "Welcome aboard"}</p><h2 className="v3d-h">KRI ALAMANG-644</h2></div>

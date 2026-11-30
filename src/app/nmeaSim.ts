@@ -137,6 +137,40 @@ export function generateSimNmea(state: SimNmeaState): string[] {
   return out;
 }
 
+/* Keadaan laut (Versi 2.1.7, C7): skala WMO 0–9 (tabel kode 3700) dengan nama Indonesia dari pemilik dan rentang
+   tinggi gelombang indikatif (meter; null = tanpa batas atas). Dipakai kartu Hidrografi Dasbor: nilai dari BMKG Maritim
+   bila ada (dipetakan dari tinggi gelombang), atau dari simulasi navigasi lewat simSeaState. */
+export type SeaState = { code: number; name: string; waveM: readonly [number, number | null] };
+export const SEA_STATES: readonly SeaState[] = [
+  { code: 0, name: "tenang", waveM: [0, 0] },
+  { code: 1, name: "beriak", waveM: [0, 0.1] },
+  { code: 2, name: "ombak ringan", waveM: [0.1, 0.5] },
+  { code: 3, name: "sedang", waveM: [0.5, 1.25] },
+  { code: 4, name: "agak kasar", waveM: [1.25, 2.5] },
+  { code: 5, name: "kasar", waveM: [2.5, 4] },
+  { code: 6, name: "sangat kasar", waveM: [4, 6] },
+  { code: 7, name: "tinggi", waveM: [6, 9] },
+  { code: 8, name: "sangat tinggi", waveM: [9, 14] },
+  { code: 9, name: "ekstrem", waveM: [14, null] },
+];
+
+/** Kode WMO dari tinggi gelombang (m): kode terkecil yang batas atasnya ≥ tinggi itu. null bila bukan angka ≥ 0. */
+export function seaStateFromWaveHeight(heightM: number | null | undefined): SeaState | null {
+  if (heightM == null || !Number.isFinite(heightM) || heightM < 0) return null;
+  for (const s of SEA_STATES) if (s.waveM[1] === null || heightM <= s.waveM[1] + 1e-9) return s;
+  return SEA_STATES[SEA_STATES.length - 1];
+}
+
+/** HANYA SIMULASI: keadaan laut dari kecepatan angin sejati simulasi (pemetaan kasar WMO/Beaufort, knot dibulatkan):
+    <1 → 0, 1–3 → 1, 4–6 → 2, 7–10 → 3, 11–16 → 4, 17–21 → 5, 22–27 → 6, 28–33 → 7, 34–40 → 8, >40 → 9.
+    Tidak pernah disimpan; tampilan wajib berlabel SIMULASI. null bila kecepatan angin tidak sah. */
+export function simSeaState(windSpeedKn: number | null | undefined): SeaState | null {
+  if (windSpeedKn == null || !Number.isFinite(windSpeedKn) || windSpeedKn < 0) return null;
+  const kn = Math.round(windSpeedKn);
+  const code = kn < 1 ? 0 : kn <= 3 ? 1 : kn <= 6 ? 2 : kn <= 10 ? 3 : kn <= 16 ? 4 : kn <= 21 ? 5 : kn <= 27 ? 6 : kn <= 33 ? 7 : kn <= 40 ? 8 : 9;
+  return SEA_STATES[code];
+}
+
 /** Jenis kalimat ("HDT", "MDA", …) dari "$HEHDT,…"; null bila bukan alamat 5 huruf. */
 export function sentenceType(sentence: string): string | null {
   const m = /^\$[A-Z0-9]{2}([A-Z0-9]{3}),/.exec(sentence);
