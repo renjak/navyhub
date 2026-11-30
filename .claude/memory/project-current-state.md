@@ -20,6 +20,11 @@ type: project
   dept-level) and Tarik kembali; Perintah Malam; Pengumuman; Rencana Bekal Ulang; NMEA sensor simulation (labelled,
   memory-only) + onboard NMEA ingest (/api/gps hardware path, public.ingest_vessel_sensor); Rakit Penolong; Pasang Surut.
   Spec: thesis ideas only, not its claims or PHP/LAN design. Optional follow-up: admin-manage-user LINKS for new tables.
+- Versi 2.1.6 (branch versi-2-1-6, Preview navyhub-git-versi-2-1-6-644warship-2118.vercel.app): UI clean-up, Rencana Bekal
+  Ulang + Rakit Penolong removed. Demo DB applied 30 Nov 2026: alnav_demo_seed_refresh_216 + alnav_demo_v216 (Komandan lock
+  removed, plain NRPs, demo tables resupply_plans/resupply_plan_items/liferafts dropped). Production NOT yet: on "produksi"
+  deploy the app first, THEN apply supabase/migrations/20261130140000_v216_drop_resupply_liferafts.sql (guard: tables empty;
+  rolled-back test 46/46).
 - Known open items: Supabase "leaked password protection" disabled (owner action in Dashboard); repo migration
   file versions differ from remote versions (history out of sync, documented in the implementation log).
 
