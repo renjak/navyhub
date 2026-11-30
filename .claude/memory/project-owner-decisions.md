@@ -32,6 +32,11 @@ type: project
   "Master GPS · full access" in the account card, "Demo web · data fiktif" and the "Ringkasan KRI ALAMANG-644 ·" prefix.
   Keep only short labels (SIMULASI NMEA chip, DEMO chip). Demo: the real Komandan row is editable like any other row (lock
   removed); fictional NRPs are plain numbers (no "DEMO-").
+- Dashboard layout (owner, 30 Nov 2026, Versi 2.1.7, from a reference image — layout and data only, keep ALNAV colours/glass):
+  row 1 = 3D ship model WITHOUT card frame (left) + Status Kapal & Operasi yang Sedang Dilaksanakan (right); row 2 = Info
+  Navigasi · Cuaca · Hidrografi; row 3 = Informasi Umum (Berita · PHST · Perintah Malam · Perintah Khusus); notifications
+  (Logbook menunggu Komandan Randu, Kesiapan Kapal) at the bottom. Other dashboard cards removed (available in side menus).
+  Side menu "PHST Logbook" renamed "Logbook"; no "Cari modul" box; no date under the greeting.
 - Use the EXISTING demo Supabase project for all demo tables (owner: no new database).
 - Base44 cancelled; keep GitHub + Next.js + Supabase + Vercel.
 
