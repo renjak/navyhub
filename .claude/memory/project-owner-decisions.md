@@ -37,6 +37,8 @@ type: project
   Navigasi · Cuaca · Hidrografi; row 3 = Informasi Umum (Berita · PHST · Perintah Malam · Perintah Khusus); notifications
   (Logbook menunggu Komandan Randu, Kesiapan Kapal) at the bottom. Other dashboard cards removed (available in side menus).
   Side menu "PHST Logbook" renamed "Logbook"; no "Cari modul" box; no date under the greeting.
+- Colour rules (owner, 30 Nov 2026): sea-state bar is a green→red scale (left calm → right dangerous); 3D ship hotspot dots
+  in Kondisi Teknis use ONLY green (siap dan aman) and red (ada masalah).
 - Use the EXISTING demo Supabase project for all demo tables (owner: no new database).
 - Base44 cancelled; keep GitHub + Next.js + Supabase + Vercel.
 
