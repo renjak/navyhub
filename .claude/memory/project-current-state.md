@@ -6,7 +6,7 @@ type: project
 
 - Production (navyhub.app): **Versi 2.1.6**, feat/navyhub-operational-modules at c3d9eee (= branch versi-2-1-6; deployed build
   from commit 2d3cf65, code-identical), Vercel deployment dpl_3hwCvpVymqoYtawPn5TR1yH1uU8J (30 Nov 2026 WIB). Production
-  migration v216_drop_resupply_liferafts NOT yet applied (confirmation timed out; app 2.1.6 does not use the tables).
+  migration v216_drop_resupply_liferafts applied 30 Nov 2026 (version 20261130094344): resupply + liferaft tables gone.
   Previous: Versi 2.1.5 5ac43f8 (dpl_7oe3bE8HxVuHF1NRMVi9ywkX1ZkY; migrations v215_readiness_night_notices 20261130070621,
   v215_resupply_reference 20261130070828, v215_sensor_readings 20261130070908); Versi 2.1.4 e863de7
   (dpl_9R2BCKfhV7EKjJKPc4XgLD8Xow2v; archive_documents 20261130041138); Versi 2.1.3 c19cf7b (dpl_BBy4imJoWFBRNCmknGBmbq79ec6q).

@@ -243,4 +243,6 @@ Owner request (30 Nov 2026, "Kerjakan langsung"); pembaruan pemilik di hari yang
   dpl_3hwCvpVymqoYtawPn5TR1yH1uU8J created from Preview dpl_7zGU4GpGxJUkPizYDY3vpHgQvyCX (commit 2d3cf65; c3d9eee differs
   only in docs/memory).
 - Production DB (after the app was live): pre-check resupply_plans/resupply_plan_items/liferafts = 0/0/0 rows; migration
-  v216_drop_resupply_liferafts (repo 20261130140000): PENDING — the Supabase confirmation timed out; apply on the owner's go.
+  v216_drop_resupply_liferafts (repo 20261130140000) applied as version 20261130094344 after the owner's confirmation.
+  Post-check: the 3 tables and 4 functions are gone; tide_entries + guard_tide_entry and every other 2.1.5 table kept;
+  personnel 39, inventory_items 17, profiles 3 unchanged.
