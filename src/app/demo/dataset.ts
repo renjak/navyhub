@@ -900,7 +900,7 @@ export const DEMO_ACCOUNT_IDENTITY_ARGS_MSG = {
 } as const;
 /** \s pada regexp PostgreSQL di database ALNAV (UTF8, en_US.UTF-8; diperiksa di produksi 30 Nov 2026): spasi, tab, LF,
     VT, FF, CR, U+0085, U+00A0, U+1680, U+2000–U+200A, U+2028, U+2029, U+202F, U+205F, U+3000 — BUKAN U+FEFF. */
-const PG_SPACE_RUN = /[\t\n\v\f\r \u0085   -     　]+/g;
+const PG_SPACE_RUN = /[\t\n\v\f\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+/g;
 /** btrim(regexp_replace(coalesce(v, ''), '\s+', ' ', 'g')) — rangkaian spasi menjadi satu, spasi tepi dibuang. */
 export function demoNormalizeIdentityText(v: string | null | undefined): string {
   return String(v ?? "").replace(PG_SPACE_RUN, " ").replace(/^ +| +$/g, "");
