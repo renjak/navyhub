@@ -10,7 +10,7 @@ type: project
   Previous: Versi 2.1.8 80d14ad (dpl_4N7fwXCUwesBfPKvyj3wnWxScxDT; migration v218_account_identity 20261130163330,
   post-apply test 74/74). Weather follows the stored Admin fix read server-side (verified live on navyhub.app).
   Open: BMKG_MARITIME_AREA unset (production sea state shows "—"); native Android/iOS apps lack location permission
-  (Master GPS only in browser/PWA); demo dataset texts still contain "(demo)"; Figma read-back blocked by Starter limit;
+  (Master GPS only in browser/PWA); demo sample PDFs still say "DOKUMEN DEMO — FIKTIF" (owner OK); Figma read-back blocked;
   areas without a reporting METAR station within 200 km (e.g. Palu) show visibility "—".
   Previous: Versi 2.1.7 ecae853 (dpl_E45m41fgffSHqbcEoowepxs2Vi1X; migration v217_command_board 20261130120555);
   Versi 2.1.6 c3d9eee (dpl_3hwCvpVymqoYtawPn5TR1yH1uU8J; migration v216_drop_resupply_liferafts 20261130094344:
