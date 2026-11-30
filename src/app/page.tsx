@@ -32,11 +32,11 @@ const sb=IS_WEB_DEMO
 /* PDF reader is only needed for PHST import: load it on demand instead of with the app. */
 let pdfjsPromise:Promise<typeof import("pdfjs-dist/legacy/build/pdf.mjs")>|null=null;
 function loadPdfjs(){if(!pdfjsPromise)pdfjsPromise=import("pdfjs-dist/legacy/build/pdf.mjs").then(m=>{m.GlobalWorkerOptions.workerSrc=new URL("pdfjs-dist/legacy/build/pdf.worker.mjs",import.meta.url).toString();return m});return pdfjsPromise}
-/* title = sidebar label (English per owner decision, except "Kondisi Teknis"); nameId = Indonesian name for breadcrumb/search;
-  label/desc = Indonesian hero text and search keywords. Ids and tables never change. */
+/* title = sidebar label (English per owner decision, except "Kondisi Teknis"; 2.1.7: "PHST Logbook" → "Logbook");
+  nameId = Indonesian name for the breadcrumb; label/desc = Indonesian hero text. Ids and tables never change. */
 const menu=[
 {id:"Dashboard",title:"Dashboard",nameId:"Dasbor",label:"DASBOR",desc:"Pusat kendali · beranda",icon:"⌂"},
-{id:"NAVYLOG",title:"PHST Logbook",nameId:"Logbook PHST",label:"LOGBOOK PHST",desc:"Jurnal kegiatan, jaga & serah terima · Komandan Randu",icon:"▤",table:"activity_logs"},
+{id:"NAVYLOG",title:"Logbook",nameId:"Logbook",label:"LOGBOOK",desc:"Jurnal kegiatan, jaga & serah terima · Komandan Randu",icon:"▤",table:"activity_logs"},
 {id:"NAVYSTOCK",title:"Stock",nameId:"Stok & Logistik",label:"STOK & LOGISTIK",desc:"Persediaan, bahan bakar, air tawar & amunisi",icon:"▣",table:"inventory_items"},
 {id:"NAVYCREW",title:"Personnel",nameId:"Personel",label:"PERSONEL",desc:"Personel & jadwal jaga",icon:"♙",table:"personnel"},
 {id:"NAVYMAINT",title:"Kondisi Teknis",nameId:"Kondisi Teknis",label:"KONDISI TEKNIS",desc:"Kondisi aset, kerusakan & pemeliharaan",icon:"⚙",table:"maintenance_assets"},
@@ -178,7 +178,6 @@ const round2=(n:number)=>Math.round(n*100)/100;
 function LogShip3D({sb,unitId,userId,role,canAccessClassV,modes}:{sb:any;unitId:string;userId:string;role:string;canAccessClassV:boolean;modes:Array<"jaga"|"putar-ulang"|"latihan">}){const nav=useNav();return <VesselModel3D supabase={sb} unitId={unitId} userId={userId} role={role} canAccessClassV={canAccessClassV} modes={modes} nav={{gps:nav.gps,sim:null}} className="dg-3d"/>}
 export default function Home(){
  const [user,setUser]=useState<User|null>(null),[profile,setProfile]=useState<Profile|null>(null),[loading,setLoading]=useState(true),[email,setEmail]=useState(""),[password,setPassword]=useState(""),[error,setError]=useState(""),[busy,setBusy]=useState(false),[module,setModule]=useState("Dashboard"),[rows,setRows]=useState<RowData[]>([]),[rowsTable,setRowsTable]=useState(""),[movements,setMovements]=useState<RowData[]>([]),[search,setSearch]=useState(""),[notice,setNotice]=useState("");
- const [supplyRows,setSupplyRows]=useState<RowData[]>([]),[supplyTick,setSupplyTick]=useState(0);
  const [supplyDraft,setSupplyDraft]=useState<RowData|null>(null),[supplySaving,setSupplySaving]=useState(false);
  const [skiffFuelDraft,setSkiffFuelDraft]=useState<RowData|null>(null),[skiffFuelSaving,setSkiffFuelSaving]=useState(false);
  const [maintenanceRows,setMaintenanceRows]=useState<RowData[]>([]),[maintenanceDraft,setMaintenanceDraft]=useState<RowData|null>(null);
@@ -202,7 +201,6 @@ export default function Home(){
  const visibleMenu=useMemo(()=>menu.filter(m=>m.id!=="ADMINISTRATION"||isAdmin),[isAdmin]);
  const selected=menu.find(m=>m.id===module);
  useEffect(()=>{if(!visibleMenu.some(m=>m.id===module))setModule("Dashboard")},[visibleMenu,module]);
- useEffect(()=>{if(!profile?.unit_id)return;let live=true;(async()=>{const {data,error}=await sb.from("inventory_items").select("id,item_name,category,capacity_liters,stock_ready,stock_unready,unit_of_measure").eq("unit_id",profile.unit_id!).eq("is_active",true).in("category",["Air Tawar","BBM"]);if(live)setSupplyRows(error?[]:(data||[]) as RowData[])})();return()=>{live=false}},[profile?.unit_id,supplyTick]);
  async function handlePhstUpload(e:React.ChangeEvent<HTMLInputElement>){const file=e.target.files?.[0];if(!file)return;setDocBusy(true);setNotice("");setDocName(file.name);try{const ext=file.name.toLowerCase();const lines=ext.endsWith(".docx")?await readDocxText(file):ext.endsWith(".pdf")?await readPdfText(file):(()=>{throw new Error("Gunakan dokumen Word (.docx) atau PDF (.pdf).")})();const parsed=parsePhstLines(lines);if(!parsed.length)throw new Error("Tidak ditemukan bagian A sampai E atau jadwal kegiatan. Periksa format PHST.");const meta=parsePhstHeader(lines);setDocMeta(meta);setDocDailyMeta(parsePhstDailyMeta(lines));if(Object.keys(meta).length)parsed.push({activity_date:parsed[0].activity_date,activity_time:null,title:"Petugas dan kesiapan jaga",description:Object.entries(meta).map(([k,v])=>k+": "+v).join("\n"),category:"PHST META"});setDocPlans(parsed);setNotice("Dokumen berhasil dibaca. Periksa hasil ekstraksi sebelum menyimpan ke Logbook.")}catch(err){setDocPlans([]);setNotice(friendlyError(err,"Dokumen gagal diproses."))}finally{setDocBusy(false);e.target.value=""}}
  async function importPhstPlans(){
   if(!profile?.unit_id||!user||!docPlans.length){setNotice("Pastikan akun, unit, dan dokumen PHST sudah tersedia.");return;}
@@ -314,17 +312,13 @@ export default function Home(){
      +(Math.abs(stored-shown)>=0.005?" Saldo tersimpan sudah berubah sejak formulir dibuka ("+nfId(stored,2)+" liter), jadi penyesuaian dihitung dari saldo terbaru.":"");
    setSupplyDraft(null);
    if(refreshError){setNotice("Data tersimpan, tetapi tampilan belum dapat diperbarui: "+friendlyError(refreshError));return}
-   setSupplyRows((data||[]) as RowData[]);
    if(module==="NAVYSTOCK")await loadModule(msg);else setNotice(msg);
   }catch(error:any){fail(friendlyError(error,"Perubahan data gagal disimpan."))}
   finally{setSupplySaving(false)}
   }
  async function login(e:React.FormEvent){e.preventDefault();setBusy(true);setError("");const {error}=await sb.auth.signInWithPassword({email:email.trim(),password});if(error)setError("Gagal masuk. Periksa email/kata sandi atau hubungi administrator.");setBusy(false)}
- const [jump,setJump]=useState(""),jumpRef=useRef<HTMLInputElement>(null);
  const [clock,setClock]=useState<Date|null>(null);
  useEffect(()=>{setClock(new Date());const t=setInterval(()=>setClock(new Date()),20000);return()=>clearInterval(t)},[]);
- useEffect(()=>{const k=(e:KeyboardEvent)=>{if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==="k"){e.preventDefault();jumpRef.current?.focus()}};window.addEventListener("keydown",k);return()=>window.removeEventListener("keydown",k)},[]);
- const jumpMatches=useMemo(()=>{const q=jump.trim().toLowerCase();return q?visibleMenu.filter(m=>(m.nameId+" "+m.title+" "+m.label+" "+m.desc).toLowerCase().includes(q)):[]},[jump,visibleMenu]);
  /* Jaga Darat date lives here so it survives the Paga ⇄ Komandan switch and the Jaga Darat/Laut/Arsip tabs;
     it starts again at today (WIB) when the logbook is opened from another module. */
  const [darDate,setDarDate]=useState(()=>todayWib()),[komandanFocus,setKomandanFocus]=useState<string|null>(null);
@@ -383,12 +377,6 @@ return withLoader(<NavRuntimeProvider supabase={sb} unitId={profile.unit_id} isA
 <main className="dg-main">
 <header className="dg-glass dg-header">
 <div className="dg-crumb">KRI ALAMANG-644 <span aria-hidden="true">›</span> <b>{selected?.nameId||"Dasbor"}</b></div>
-<form className="dg-search" role="search" onSubmit={e=>{e.preventDefault();if(jumpMatches[0]){openModule(jumpMatches[0].id);setJump("");jumpRef.current?.blur()}}}>
-<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
-<input ref={jumpRef} aria-label="Cari modul" list="dg-modules" value={jump} onChange={e=>setJump(e.target.value)} placeholder="Cari modul…"/>
-<datalist id="dg-modules">{visibleMenu.map(m=><option key={m.id} value={m.nameId}/>)}</datalist>
-<kbd>⌘K</kbd>
-</form>
 <div className="dg-header-tools">
 <NavRunningChips/>
 <div className="dg-clock"><b>{clockWib} WIB · {clockUtc} UTC</b><small>{clockDate}</small></div>
@@ -398,9 +386,8 @@ return withLoader(<NavRuntimeProvider supabase={sb} unitId={profile.unit_id} isA
 <div className="dg-content">
 {IS_WEB_DEMO&&<div className={"dg-glass dg-viewer dg-demo-banner"+(demoStatus==="offline"?" is-offline":"")} role="status" aria-live="polite"><b>DEMO</b><span>{DEMO_BANNER_TEXT[demoStatus]}</span></div>}
 {isViewer&&<div className="dg-glass dg-viewer"><b>Mode Peninjau · hanya baca</b><span>Anda dapat memantau informasi kapal, tetapi tidak dapat mengubah atau menghapus data.</span></div>}
-{module==="Dashboard"&&<DashboardHome supabase={sb} unitId={unitId} userId={user.id} role={profile.role} greetingName={greetName} isAdmin={isAdmin} canAccessClassV={canAccessClassV} supplyRows={supplyRows}
-onOpen={(id,partId)=>{setFocusPart(partId);openModule(id)}} onEditSupply={item=>{const cur=Number(item.stock_ready||0);setSupplyDraft({...item,target_stock:String(cur),stock_ready_current:cur})}}
-komandanPending={randuCount} onOpenKomandan={openKomandan} allowedClasses={profile.stock_classes} notice={notice} viewer={isViewer}/>}
+{module==="Dashboard"&&<DashboardHome supabase={sb} unitId={unitId} userId={user.id} role={profile.role} greetingName={greetName} canAccessClassV={canAccessClassV}
+onOpen={(id,partId)=>{setFocusPart(partId);openModule(id)}} komandanPending={randuCount} onOpenKomandan={openKomandan} viewer={isViewer}/>}
 {isAdmin&&supplyDraft&&<div className="supply-modal" role="presentation" onMouseDown={e=>{if(e.target===e.currentTarget&&!supplySaving)setSupplyDraft(null)}}>
 <section className="supply-modal-dialog" role="dialog" aria-modal="true" aria-labelledby="supply-editor-title"><header><div><small>KONTROL ADMIN · BEKAL KAPAL</small><h3 id="supply-editor-title">
 Perbarui {supplyDraft.category==="Air Tawar"?"Air Tawar":"Bahan Bakar (HSD)"}</h3><p>Perubahan isi dicatat sebagai transaksi penyesuaian saldo agar riwayat persediaan tetap terlacak.</p></div>
@@ -450,9 +437,9 @@ onNewMovement={itemId=>setStockEditor({mode:"movement",itemId})} onNewItem={d=>s
  onEditSkiff={item=>{const cur=Number(item.stock_ready||0);setSkiffFuelDraft({...item,target_stock:String(cur),stock_ready_current:cur})}}
 tank3d={<section className="dg-glass dg-card dg-3d-section"><div className="dg-card-head"><div><div className="dg-eyebrow">Model 3D · Bahan Bakar &amp; Air Tawar</div><h2 className="dg-h dg-card-title">
 Tangki bahan bakar &amp; air tawar</h2><div className="dg-sub">Isi tangki berasal dari persediaan HSD dan Air Tawar. {isAdmin?"Masukkan hasil sounding untuk memperbarui saldo.":"Hanya Admin yang dapat memperbarui hasil sounding."} Posisi tangki pada model bersifat skematis.</div></div></div>
-<VesselModel3D supabase={sb} unitId={unitId} userId={user.id} role={profile.role} canAccessClassV={canAccessClassV} modes={["tangki"]} onDataChange={()=>{void loadModule();setSupplyTick(t=>t+1)}} className="dg-3d"/></section>}
+<VesselModel3D supabase={sb} unitId={unitId} userId={user.id} role={profile.role} canAccessClassV={canAccessClassV} modes={["tangki"]} onDataChange={()=>void loadModule()} className="dg-3d"/></section>}
 editors={<>{stockEditor&&<StockEditors supabase={sb} profile={profile} userId={user.id} items={rows} canManage={canManage} canAccessClassV={canAccessClassV} mode={stockEditor.mode} itemId={stockEditor.itemId} draft={stockEditor.draft}
-onClose={()=>setStockEditor(null)} onSaved={msg=>{setStockEditor(null);setSupplyTick(t=>t+1);void loadModule(msg)}}/>}
+onClose={()=>setStockEditor(null)} onSaved={msg=>{setStockEditor(null);void loadModule(msg)}}/>}
 {isAdmin&&skiffFuelDraft&&<div className="dg-modal" role="dialog" aria-modal="true" aria-labelledby="skiff-editor-title"><section className="dg-modal-card dg-editor"><h3 id="skiff-editor-title">Isi BBM skoci</h3>
 <p>Dicatat dalam liter aktual sebagai penyesuaian saldo. BBM skoci tidak memiliki persentase kapasitas atau batang level.</p><div className="editor-grid"><label>BBM skoci (liter)<input type="number" min="0" step="any" inputMode="decimal"
 value={skiffFuelDraft.target_stock??""} onChange={e=>setSkiffFuelDraft((v:any)=>({...v,target_stock:e.target.value,_err:""}))}/><small>Saldo saat ini: {nfId(skiffFuelDraft.stock_ready_current||0,2)} liter</small></label></div>

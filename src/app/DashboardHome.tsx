@@ -2,20 +2,26 @@
 import { useEffect, useMemo, useState } from "react";
 import dynamic from "next/dynamic";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { NavControls, fixState, useNav, useHaluan } from "./NavRuntime";
-import { SensorReadout } from "./SensorReadout";
-import { depLabel, latLonDm, todayWib } from "./displayId";
-import { STOCK_GROUPS, groupOf, groupsForClasses, type StockGroup } from "./stockGroups";
+import { NavControls, fixState, timeWibSec, useHaluan, useNav } from "./NavRuntime";
+import { SimNmeaChip } from "./SensorReadout";
+import { dateId, depLabel, latLonDms, nfId, timeId, todayWib } from "./displayId";
 import { IS_WEB_DEMO } from "./demo/mode";
 import NavMapButton from "./NavMap";
 import { requestArchiveTab } from "./ArchiveCenter";
 import CrewNotices from "./CrewNotices";
-import { ReadinessTile, requestOpsTab } from "./Readiness";
+import { ReadinessTile, isMissingTable, readinessLabel, reportOverall, requestOpsTab, worstReadiness } from "./Readiness";
 import "./styles/dashboard.css";
 const VesselModel3D = dynamic(() => import("./VesselModel3D"), { ssr: false, loading: () => <div className="dg-3d-loading">Memuat model 3D…</div> });
 
-/* Dasbor — dark glass. Setiap angka dibaca dari Supabase sesuai RLS akun yang masuk;
-   yang tidak ada tampil "—". Tidak ada nilai yang dikarang. Hitungan harian = hari ini (WIB). */
+/* Dasbor (Versi 2.1.7, tata letak menurut gambar acuan pemilik; warna & glassmorphism tetap).
+   Baris 1: model 3D kapal saja (tanpa bingkai kartu) | Status Kapal + Operasi yang Sedang Dilaksanakan.
+   Baris 2: Info Navigasi | Cuaca | Hidrografi. Baris 3: Informasi Umum (Berita, PHST, Perintah Malam, Perintah Khusus).
+   Baris 4: notifikasi Logbook menunggu Komandan Randu + Kesiapan Kapal. Kartu lain (stok, tangki, status sistem, dll.)
+   dihapus dari dasbor karena sudah ada di menu samping masing-masing.
+   Setiap nilai dibaca dari Supabase sesuai RLS akun yang masuk (hanya baca); yang tidak ada tampil "—". Tidak ada nilai
+   yang dikarang, tidak ada status LIVE palsu. Simulasi tetap berlabel ("Simulasi (DEMO)", "SIMULASI NMEA") dan tidak
+   pernah disimpan. Haluan hanya dari gyro (≤ 120 s) atau $HEHDT simulasi; COG tidak pernah dipakai sebagai haluan.
+   Tanggal = hari ini (WIB); dimuat ulang saat lewat tengah malam WIB walau Dasbor tetap terbuka. */
 
 type Row = Record<string, any>;
 type Props = {
@@ -24,177 +30,360 @@ type Props = {
   userId: string;
   role: string;
   greetingName: string;
-  isAdmin: boolean;
   canAccessClassV: boolean;
-  supplyRows: Row[];
   onOpen: (moduleId: string, partId?: string) => void;
-  onEditSupply: (item: Row) => void;
   /** Jumlah hari logbook yang siap di-Randu (hanya diisi untuk admin/komandan). Ubin tampil bila > 0. */
   komandanPending?: number;
   /** Membuka Logbook pada tampilan Komandan. */
   onOpenKomandan?: () => void;
-  /** profiles.stock_classes akun ini; kelompok di luar daftar tampil terkunci (RLS tetap penentu akhir). */
-  allowedClasses?: string[] | null;
-  /** Pesan hasil aksi shell (mis. modal tangki) agar terlihat di Dasbor. */
-  notice?: string;
-  /** Mode Peninjau (2.1.5): kartu Pengumuman hanya baca, ubin Kesiapan Kapal disembunyikan. Bawaan: role === "viewer". */
+  /** Mode Peninjau: Pengumuman hanya baca, ubin Kesiapan Kapal disembunyikan. Bawaan: role === "viewer". */
   viewer?: boolean;
 };
+/** Hasil satu kueri dasbor: memuat / ada data / tabel belum aktif di database ini / gagal dimuat. */
+type Q<T> = { s: "loading" } | { s: "ok"; v: T } | { s: "off" } | { s: "err" };
+const LOADING = { s: "loading" } as const;
+const qOf = <T,>(r: { error: any; data: any }, map: (d: any) => T): Q<T> => (r.error ? (isMissingTable(r.error) ? { s: "off" } : { s: "err" }) : { s: "ok", v: map(r.data) });
 
-const DEPTS = ["OPS", "SIN", "EKA", "LOG"] as const;
-const OPEN_FAULT = ["reported", "in_progress"];
-const UNGROUPED = "_none";
+type Phst = { order: Row; tugas: string | null; situasi: string | null; siaga: string | null; khusus: Array<{ dep: string; acts: string[] }>; items: Row[] | null } | null;
+type Dash = { ready: Q<Row[]>; phst: Q<Phst>; notices: Q<Row[]>; night: Q<Row[]>; tide: Q<Row[]> };
+const EMPTY: Dash = { ready: LOADING, phst: LOADING, notices: LOADING, night: LOADING, tide: LOADING };
 
 function wibHour() {
   return Number(new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Jakarta", hour: "2-digit", hour12: false }).format(new Date()));
 }
-/* Sapaan tetap Bahasa Inggris (keputusan pemilik). */
+/* Sapaan tetap Bahasa Inggris (keputusan pemilik). Tanggal di bawah sapaan dihapus (2.1.7). */
 function greeting() {
   const h = wibHour();
   return h < 11 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening";
 }
-const longDate = () => new Intl.DateTimeFormat("id-ID", { timeZone: "Asia/Jakarta", weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(new Date());
-const timeWib = (iso: string) => new Intl.DateTimeFormat("id-ID", { timeZone: "Asia/Jakarta", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date(iso)) + " WIB";
-
-/** Barang amunisi (kelas V) — hanya untuk akun berhak; RLS juga menyaring. */
-const isAmmo = (r: Row) => String(r?.supply_class ?? "").toUpperCase().trim() === "V" || groupOf(r) === "amunisi";
-
-/** Akses tampilan kelompok: Amunisi disembunyikan bila tidak berhak; kelompok lain di luar profiles.stock_classes terkunci. */
-function groupAccess(g: StockGroup, manager: boolean, classV: boolean, allowed: string[] | null | undefined): "open" | "locked" | "hidden" {
-  if (g.restricted) return classV && (manager || !allowed || allowed.includes(g.supplyClass)) ? "open" : "hidden";
-  if (manager || !allowed) return "open";
-  const ok = groupsForClasses(allowed).some(x => x.id === g.id) || (g.id === "suku_cadang" && allowed.includes("IV"));
-  return ok ? "open" : "locked";
-}
-
-const num = (v: any) => (v === null || v === undefined || v === "" || !Number.isFinite(Number(v)) ? null : Number(v));
-const fmtInt = (v: number | null) => (v === null ? "—" : v.toLocaleString("id-ID"));
-
-type Gps = { position_at: string; latitude: number; longitude: number; speed_knots: number | null; course_degrees: number | null; source: string | null; accuracy_m: number | null } | null;
-function gpsState(g: Gps): { key: "live" | "proxy" | "stale" | "none" | "demo"; label: string } {
-  const k = fixState(g);
-  return { key: k, label: k === "live" ? "Terkini" : k === "proxy" ? "Proksi perangkat Admin" : k === "stale" ? "Data lama" : "Belum ada data" };
-}
+const nowHmWib = () => new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Jakarta", hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date());
+const addDay = (d: string, n: number) => { const t = new Date(d + "T00:00:00Z"); t.setUTCDate(t.getUTCDate() + n); return t.toISOString().slice(0, 10); };
+const timeWib = (iso: string) => dateId(iso, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hour12: false }) + " WIB";
+const hm = (t: unknown) => (typeof t === "string" && /^\d{2}:\d{2}/.test(t) ? t.slice(0, 2) + "." + t.slice(3, 5) : "");
+const txt = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : null);
+const num = (v: unknown) => (v === null || v === undefined || v === "" || !Number.isFinite(Number(v)) ? null : Number(v));
+const nf1 = (v: number) => v.toLocaleString("id-ID", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const deg3 = (v: number) => String(((Math.round(v) % 360) + 360) % 360).padStart(3, "0") + "°";
 const sourceLabel = (s: string) => (s === "onboard_gps" ? "GPS kapal" : s === "admin_device_gps" ? "perangkat Admin (proksi)" : s === "demo_fallback" ? "posisi demo (cadangan), bukan GPS kapal" : s);
+/** Arah asal angin → nama mata angin (16 arah). */
+const POINTS = ["utara", "utara-timur laut", "timur laut", "timur-timur laut", "timur", "timur-tenggara", "tenggara", "selatan-tenggara",
+  "selatan", "selatan-barat daya", "barat daya", "barat-barat daya", "barat", "barat-barat laut", "barat laut", "utara-barat laut"];
+const pointOf = (deg: number) => POINTS[Math.round((((deg % 360) + 360) % 360) / 22.5) % 16];
 
-function Gauge({ pct, tone, label }: { pct: number | null; tone: string; label: string }) {
-  return (
-    <svg viewBox="0 0 120 70" className="dg-gauge" role="img" aria-label={label}>
-      <path d="M12 62 A48 48 0 0 1 108 62" pathLength={100} className="dg-gauge-track" />
-      {pct !== null && pct > 0 && <path d="M12 62 A48 48 0 0 1 108 62" pathLength={100} className="dg-gauge-fill" style={{ stroke: tone, strokeDasharray: `${Math.min(100, pct)} 100` }} />}
-    </svg>
-  );
+/* ---------- pasang surut & arus (tide_entries; referensi yang dicatat awak, tidak pernah dihitung/ditebak) ---------- */
+type TideRef = { row: Row; when: "next" | "last" | "day" };
+/** Pasang/surut berikutnya (jam ≥ sekarang, hari ini atau besok) dan arus terakhir hari ini (jam ≤ sekarang), atau
+    berikutnya bila belum ada, atau entri arus hari ini tanpa jam. Baris sudah urut tanggal lalu jam. */
+function tideSummary(rows: Row[], today: string, nowHm: string): { tide: TideRef | null; arus: TideRef | null } {
+  const key = (r: Row) => String(r.entry_date).slice(0, 10) + " " + hm(r.entry_time);
+  const now = today + " " + nowHm.replace(":", ".");
+  const timed = rows.filter(r => hm(r.entry_time));
+  const next = timed.find(r => (r.kind === "pasang" || r.kind === "surut") && key(r) >= now);
+  const arusT = timed.filter(r => r.kind === "arus");
+  const last = [...arusT].reverse().find(r => String(r.entry_date).slice(0, 10) === today && key(r) <= now);
+  const arusNext = arusT.find(r => key(r) > now);
+  const arusDay = rows.find(r => r.kind === "arus" && !hm(r.entry_time) && String(r.entry_date).slice(0, 10) === today);
+  return {
+    tide: next ? { row: next, when: "next" } : null,
+    arus: last ? { row: last, when: "last" } : arusNext ? { row: arusNext, when: "next" } : arusDay ? { row: arusDay, when: "day" } : null,
+  };
 }
 
-export default function DashboardHome({ supabase: sb, unitId, userId, role, greetingName, isAdmin, canAccessClassV, supplyRows, onOpen, onEditSupply, komandanPending = 0, onOpenKomandan, allowedClasses, notice, viewer }: Props) {
+/** Kompas kecil: jarum menunjuk haluan; tanpa haluan tidak ada jarum. */
+function Compass({ deg, label }: { deg: number | null; label: string }) {
+  return <svg viewBox="0 0 64 64" className="dg-compass" role="img" aria-label={label}>
+    <circle cx="32" cy="32" r="29" className="dg-compass-ring" />
+    <path d="M32 5v5M59 32h-5M32 59v-5M5 32h5" className="dg-compass-tick" />
+    <text x="32" y="21" textAnchor="middle" className="dg-compass-n">U</text>
+    {deg !== null && <g transform={`rotate(${Math.round(deg * 10) / 10} 32 32)`}>
+      <path d="M32 9 L36.5 33 L32 29.5 L27.5 33 Z" className="dg-compass-tip" />
+      <path d="M32 55 L27.5 33 L32 36.5 L36.5 33 Z" className="dg-compass-tail" />
+    </g>}
+    <circle cx="32" cy="32" r="2.6" className="dg-compass-hub" />
+  </svg>;
+}
+
+export default function DashboardHome({ supabase: sb, unitId, userId, role, greetingName, canAccessClassV, onOpen, komandanPending = 0, onOpenKomandan, viewer }: Props) {
   const navRt = useNav();
-  /* 2.1.5: haluan dari gyro kapal (≤ 120 s) atau, saat simulasi, dari kalimat NMEA simulasi $HEHDT (berlabel); selain itu "—".
-     COG tidak pernah dipakai. Kedalaman/cuaca (SensorReadout) mengikuti simulasi dengan label "SIMULASI NMEA".
-     2.1.6 (keputusan pemilik): paragraf penjelasan di bawah kartu Telemetri dihapus (juga hitungan "N posisi tersimpan");
-     sumber posisi nyata tetap tampil pada label Posisi (GPS kapal / perangkat Admin (proksi) / posisi demo), dan catatan
-     haluan data nyata ("Gyro kapal · waktu" / "Memerlukan gyro/AHRS; COG bukan haluan.") kini tampil di kotak Haluan;
-     saat simulasi catatan haluan kosong sehingga tidak dirender. */
   const haluan = useHaluan();
-  const gpsErr = !!navRt.gpsError;
   const sim = navRt.sim;
-  const gps: Gps = sim || navRt.gps;
-  const [items, setItems] = useState<Row[] | null>(null);
-  const [counts, setCounts] = useState<Record<string, number | null>>({});
-  const [phst, setPhst] = useState<Row | null | undefined>(undefined);
+  const gps = sim || navRt.gps;
+  const simOn = !!sim && !!navRt.simSensors;
+  const view = simOn && navRt.simSensors ? navRt.simSensors : navRt.sensors;
   const manager = role === "admin" || role === "commander";
-  /* Tanggal WIB berjalan: hitungan "Hari ini" dan PHST dimuat ulang saat lewat tengah malam WIB walau Dasbor tetap terbuka. */
+  const isViewer = viewer ?? role === "viewer";
+  const showReadiness = manager && !isViewer;
+  const randu = Math.max(0, Math.floor(Number(komandanPending) || 0));
+
+  /* Tanggal WIB berjalan + jam (untuk pasang surut berikutnya), diperbarui tiap menit. */
   const [today, setToday] = useState(() => todayWib());
+  const [nowHm, setNowHm] = useState(() => nowHmWib());
   useEffect(() => {
-    const t = window.setInterval(() => setToday(todayWib()), 60_000);
+    const t = window.setInterval(() => { setToday(todayWib()); setNowHm(nowHmWib()); }, 60_000);
     return () => window.clearInterval(t);
   }, []);
+  const [data, setData] = useState<Dash>(EMPTY);
+  const [tick, setTick] = useState(0);
+  const [showNotices, setShowNotices] = useState(false);
 
   useEffect(() => {
     let live = true;
-    const head = (t: string) => sb.from(t).select("*", { count: "exact", head: true }).eq("unit_id", unitId);
+    setData(EMPTY);
     (async () => {
-      const [inv, per, prof, mov, chk, faults, watch, order, logs, runs, docs] = await Promise.all([
-        sb.from("inventory_items").select("id,category,supply_class,department_code").eq("unit_id", unitId).eq("is_active", true).limit(2000),
-        sb.rpc("personnel_directory", {}, { count: "exact", head: true }),
-        head("profiles"),
-        head("stock_movements"),
-        head("checklists").eq("is_active", true),
-        head("maintenance_records").in("status", OPEN_FAULT),
-        head("daily_watch_reports").neq("status", "draft").is("approved_at", null),
-        sb.from("phst_daily_orders").select("duty_officer,readiness_level").eq("unit_id", unitId).eq("activity_date", today).maybeSingle(),
-        head("activity_logs").eq("activity_date", today).neq("category", "PHST META"),
-        head("checklist_runs").eq("duty_date", today),
-        head("archive_documents") // dokumen Pusat Arsip yang terlihat oleh akun ini (RLS sifat); "—" bila tabel belum ada
+      const [rr, ord, logs, nt, no, td] = await Promise.all([
+        sb.from("readiness_reports").select("personel_status,materiil_status,logistik_status,acknowledged_at").eq("unit_id", unitId).eq("report_date", today).eq("status", "diketahui").limit(200),
+        sb.from("phst_daily_orders").select("id,activity_date,duty_officer,readiness_level,situation,main_task").eq("unit_id", unitId).eq("activity_date", today).maybeSingle(),
+        sb.from("activity_logs").select("category,title,description,created_at").eq("unit_id", unitId).eq("activity_date", today).in("category", ["A. SITUASI", "B. TUGAS POKOK", "D. KHUSUS"]).order("created_at", { ascending: false }).limit(200),
+        sb.from("crew_notices").select("id,title,priority,posted_by_name,created_at,expires_at").eq("unit_id", unitId).order("created_at", { ascending: false }).limit(20),
+        sb.from("night_orders").select("id,body,issued_at,issued_by_name").eq("unit_id", unitId).eq("order_date", today).eq("status", "terbit").order("issued_at", { ascending: false }).limit(10),
+        sb.from("tide_entries").select("station,entry_date,entry_time,kind,height_m,current_speed_kn,current_dir_deg,source_ref").eq("unit_id", unitId).gte("entry_date", today).lte("entry_date", addDay(today, 1))
+          .order("entry_date", { ascending: true }).order("entry_time", { ascending: true, nullsFirst: false }).limit(200),
       ]);
+      /* PHST hari ini (sama dengan Jaga Darat): baris terbaru per (bagian, judul); ringkasan dari phst_daily_orders, cadangan dari A/B. */
+      const order = !ord.error && ord.data && String(ord.data.activity_date).slice(0, 10) === today ? (ord.data as Row) : null;
+      let items: Row[] | null = null;
+      if (order) {
+        const c = await sb.from("phst_checklist_items").select("sequence_no,scheduled_time,activity_text").eq("unit_id", unitId).eq("daily_order_id", order.id).order("sequence_no", { ascending: true }).limit(100);
+        items = c.error ? null : ((c.data || []) as Row[]);
+      }
       if (!live) return;
-      setItems(inv.error ? null : (inv.data || []).filter((r: Row) => canAccessClassV || !isAmmo(r)));
-      const c = (r: { error: any; count: number | null }) => (r.error ? null : r.count ?? 0);
-      setCounts({ personnel: c(per), accounts: c(prof), movements: c(mov), checklists: c(chk), faults: c(faults), watch: c(watch), logs: c(logs), runs: c(runs), docs: c(docs) });
-      setPhst(order.error ? undefined : order.data || null);
-    })();
+      const latest = new Map<string, Row>();
+      for (const r of (logs.error ? [] : logs.data || []) as Row[]) { const k = r.category + "|" + String(r.title || "").trim(); if (!latest.has(k)) latest.set(k, r); }
+      const sec = (c: string) => [...latest.values()].filter(r => r.category === c);
+      const fromA = (re: RegExp) => txt(sec("A. SITUASI").find(r => re.test(String(r.title || "")))?.description);
+      const phst: Q<Phst> = ord.error ? (isMissingTable(ord.error) ? { s: "off" } : { s: "err" }) : {
+        s: "ok", v: order ? {
+          order, items,
+          tugas: txt(order.main_task) ?? txt(sec("B. TUGAS POKOK")[0]?.description),
+          situasi: txt(order.situation) ?? fromA(/posisi/i),
+          siaga: txt(order.readiness_level) ?? fromA(/siaga/i),
+          khusus: sec("D. KHUSUS").map(r => ({ dep: String(r.title || ""), acts: String(r.description || "").split("\n").map(s => s.replace(/^•\s*/, "").trim()).filter(s => s && !/^Kegiatan:?$/i.test(s) && !/^Manajemen risiko:/i.test(s)) })).filter(x => x.acts.length),
+        } : null,
+      };
+      setData({
+        ready: qOf(rr, d => (d || []) as Row[]),
+        phst,
+        notices: qOf(nt, d => (d || []) as Row[]),
+        night: qOf(no, d => (d || []) as Row[]),
+        tide: qOf(td, d => (d || []) as Row[]),
+      });
+    })().catch(() => { if (live) setData({ ready: { s: "err" }, phst: { s: "err" }, notices: { s: "err" }, night: { s: "err" }, tide: { s: "err" } }); });
     return () => { live = false; };
-  }, [sb, unitId, canAccessClassV, today]);
+  }, [sb, unitId, today, tick]);
 
-  /* stok per kelompok (bukan per kelas) */
-  const byGroup = useMemo(() => {
-    const m: Record<string, number> = {};
-    for (const r of items || []) { const k = groupOf(r) ?? UNGROUPED; m[k] = (m[k] || 0) + 1; }
-    return m;
-  }, [items]);
-  const groupRows = useMemo(() => {
-    const rows = STOCK_GROUPS.map(g => ({ g, access: groupAccess(g, manager, canAccessClassV, allowedClasses) }))
-      .filter(x => x.access !== "hidden")
-      .map(x => ({ id: x.g.id as string, label: x.g.label, n: byGroup[x.g.id] || 0, locked: x.access === "locked" }));
-    /* Sama dengan StockWorkspace: barang tanpa kelompok hanya terlihat oleh Admin/Komandan. */
-    if (manager && byGroup[UNGROUPED]) rows.push({ id: UNGROUPED, label: "Belum dikelompokkan", n: byGroup[UNGROUPED], locked: false });
-    return rows;
-  }, [byGroup, manager, canAccessClassV, allowedClasses]);
-  const ammoShown = groupRows.some(r => r.id === "amunisi");
-  const maxGroup = Math.max(1, ...groupRows.filter(r => !r.locked).map(r => r.n));
-  const filledGroups = groupRows.filter(r => r.id !== UNGROUPED && !r.locked && r.n > 0).length;
-  const byDept = useMemo(() => {
-    const m: Record<string, { n: number; groups: Set<string> }> = {};
-    for (const d of DEPTS) m[d] = { n: 0, groups: new Set() };
-    for (const r of items || []) { const d = String(r.department_code || "").toUpperCase(); if (m[d]) { m[d].n++; const k = groupOf(r); if (k) m[d].groups.add(k); } }
-    return m;
-  }, [items]);
+  /* ---------- Status Kapal: tingkat terburuk dari laporan kesiapan hari ini yang sudah "Diketahui Komandan" ---------- */
+  const ready = data.ready;
+  const acked = ready.s === "ok" ? ready.v : [];
+  const level = worstReadiness(acked.map(reportOverall));
+  const lastAck = acked.map(r => r.acknowledged_at).filter(Boolean).sort().pop() as string | undefined;
+  const readyLine = ready.s === "loading" ? "Memuat…" : ready.s === "off" ? "Laporan kesiapan belum aktif di database ini." : ready.s === "err" ? "Status kesiapan tidak dapat dimuat."
+    : !acked.length ? "Belum ada laporan kesiapan yang diketahui Komandan hari ini."
+      : `Tingkat terburuk dari ${nfId(acked.length)} laporan kesiapan hari ini yang sudah diketahui Komandan.`;
 
-  const tanks = (["BBM", "Air Tawar"] as const).map(cat => {
-    const it = supplyRows.find(r => r.category === cat);
-    const cap = num(it?.capacity_liters), stock = num(it?.stock_ready);
-    const pct = it && cap && cap > 0 && stock !== null ? Math.max(0, Math.min(100, Math.round((stock / cap) * 100))) : null;
-    const tone = pct === null ? "" : pct < 15 ? "var(--dg-bad)" : pct < 30 ? "var(--dg-warn)" : cat === "BBM" ? "var(--dg-ok)" : "var(--dg-info)";
-    return { cat, label: cat === "BBM" ? "Bahan Bakar (HSD)" : "Air Tawar", it, cap, stock, pct, tone };
-  });
-  const lowTank = tanks.filter(t => t.pct !== null).sort((a, b) => (a.pct! - b.pct!))[0];
+  /* ---------- PHST hari ini ---------- */
+  const phst = data.phst.s === "ok" ? data.phst.v : null;
+  const phstLoading = data.phst.s === "loading";
+  const noPhstText = phstLoading ? "Memuat…" : data.phst.s === "err" ? "PHST hari ini tidak dapat dimuat." : "Belum ada PHST untuk hari ini.";
+  const items = phst?.items ?? [];
+  const shownItems = items.slice(0, 4);
 
-  const gsReal = gpsState(navRt.gps);
-  const gs = sim ? { key: "demo" as const, label: "Simulasi (DEMO)" } : gpsState(navRt.gps);
-  const env = process.env.NEXT_PUBLIC_VERCEL_ENV;
-  const envLabel = IS_WEB_DEMO ? "Demo" : env === "production" ? "Produksi" : env === "preview" ? "Pratinjau (Preview)" : env === "development" || process.env.NODE_ENV === "development" ? "Lokal (dev)" : "—";
-  const v = (k: string) => (counts[k] === undefined ? "…" : counts[k] === null ? "—" : fmtInt(counts[k] as number));
-  const randu = Math.max(0, Math.floor(Number(komandanPending) || 0));
-  /* 2.1.5: ubin "Kesiapan Kapal" untuk Komandan/Admin (bukan peninjau). */
-  const isViewer = viewer ?? role === "viewer";
-  const showReadiness = manager && !isViewer;
+  /* ---------- Info Navigasi ---------- */
+  const gs = sim ? { key: "demo", label: "Simulasi (DEMO)" } : (() => {
+    const k = fixState(navRt.gps);
+    return { key: k, label: k === "live" ? "Terkini" : k === "proxy" ? "Proksi perangkat Admin" : k === "stale" ? "Data lama" : "Belum ada data" };
+  })();
+  const depth = view.depth, w = view.weather;
+  const hasWeather = !!(w.airTemp || w.humidity || w.pressure || w.windSpeed || w.windDir);
 
-  /* Demo web: langsung tampilan Telemetri, tanpa kartu sambutan (keputusan pemilik, 30 Nov 2026);
-     kunci tetap agar simulasi otomatis tidak memasang ulang model. */
-  const modes3d = ["status", "telemetri"] as const;
-  const initial3d = IS_WEB_DEMO || sim || gsReal.key === "live" || gsReal.key === "proxy" ? "telemetri" as const : "status" as const;
+  /* ---------- Hidrografi ---------- */
+  const tideRows = data.tide.s === "ok" ? data.tide.v : [];
+  const { tide, arus } = useMemo(() => tideSummary(tideRows, today, nowHm), [tideRows, today, nowHm]);
+  const tideMsg = data.tide.s === "loading" ? "Memuat…" : data.tide.s === "off" ? "Pasang surut & arus belum aktif di database ini." : data.tide.s === "err" ? "Data pasang surut tidak dapat dimuat." : "";
+  const tideSource = txt((tide?.row ?? arus?.row)?.source_ref);
+  const tideStation = txt((tide?.row ?? arus?.row)?.station);
+  const tideDay = (r: Row) => (String(r.entry_date).slice(0, 10) === today ? "" : " · besok");
+
+  /* ---------- Informasi Umum ---------- */
+  const nowMs = Date.now();
+  const notices = data.notices.s === "ok" ? data.notices.v.filter(n => !n.expires_at || Date.parse(n.expires_at) > nowMs).slice(0, 2) : [];
+  const nights = data.night.s === "ok" ? data.night.v : [];
+  const night = nights[0];
+  const msg = (q: Q<unknown>, off: string, err: string) => (q.s === "loading" ? "Memuat…" : q.s === "off" ? off : q.s === "err" ? err : "");
+
+  /* Demo web: langsung tampilan Telemetri pada model 3D (keputusan pemilik); kunci tetap agar simulasi otomatis tidak memasang ulang model. */
+  const realKey = fixState(navRt.gps);
+  const initial3d = IS_WEB_DEMO || sim || realKey === "live" || realKey === "proxy" ? "telemetri" as const : "status" as const;
   const key3d = IS_WEB_DEMO ? "3d-demo" : sim ? "3d-sim" : "3d-real";
 
   return (
     <div className="dg-dash">
       <section className="dg-titlebar">
-        <div>
-          <h1 className="dg-h"><span lang="en">{greeting()}</span>, {greetingName}</h1>
-          <p>{longDate()}</p>
+        <h1 className="dg-h"><span lang="en">{greeting()}</span>, {greetingName}</h1>
+      </section>
+
+      {/* Baris 1: model 3D kapal saja | Status Kapal + Operasi */}
+      <section className="dg-dash-top">
+        <div className="dg-dash-ship">
+          <VesselModel3D supabase={sb} unitId={unitId} userId={userId} role={role} canAccessClassV={canAccessClassV}
+            key={key3d} modes={["status", "telemetri"]} initialMode={initial3d} panelCollapsed
+            nav={{ gps: navRt.gps, sim: navRt.sim, sensors: navRt.sensors, simSensors: navRt.simSensors }} telemetrySlot={<p className="v3d-note">Kontrol Master GPS dan simulasi ada di kartu Info Navigasi.</p>}
+            onExternalMode={(m, partId) => onOpen(m === "tangki" ? "NAVYSTOCK" : m === "jaga" || m === "putar-ulang" || m === "latihan" ? "NAVYLOG" : "NAVYMAINT", partId)}
+            className="dg-3d" />
         </div>
-        {(randu > 0 || showReadiness) && <div className="dg-ops-tiles">
+        <div className="dg-dash-side">
+          <article className="dg-glass dg-card dg-dash-status" aria-labelledby="dg-dash-status-h">
+            <div className="dg-card-head">
+              <h2 id="dg-dash-status-h" className="dg-h dg-card-title">Status Kapal</h2>
+              {lastAck && <span className="dg-dash-meta">Diketahui Komandan · {timeId(lastAck)} WIB</span>}
+            </div>
+            <div className={"dg-dash-verdict is-" + (level ?? "none")} role="status" aria-live="polite">
+              <b className="dg-h">{ready.s === "loading" ? "…" : level ? readinessLabel(level).toUpperCase() : "—"}</b>
+              <span>{readyLine}</span>
+            </div>
+          </article>
+
+          <article className="dg-glass dg-card dg-dash-op" aria-labelledby="dg-dash-op-h">
+            <div className="dg-card-head">
+              <h2 id="dg-dash-op-h" className="dg-h dg-card-title">Operasi yang Sedang Dilaksanakan</h2>
+              {phst && <span className="dg-dash-meta">PHST · {dateId(today)}</span>}
+            </div>
+            <div className="dg-dash-op-main">
+              <span className="dg-eyebrow">Tugas pokok</span>
+              <p className="dg-h dg-dash-op-title">{phst?.tugas ?? "—"}</p>
+              <p className="dg-dash-op-sub">{phst ? <><span className="dg-dim">Situasi · </span>{phst.situasi ?? "—"}</> : noPhstText}</p>
+            </div>
+            <div className="dg-grid2 dg-dash-op-grid">
+              <div className="dg-well"><span>Tingkat kesiagaan</span><b>{phst?.siaga ?? "—"}</b></div>
+              <div className="dg-well"><span>Perwira Jaga</span><b>{txt(phst?.order.duty_officer) ?? "—"}</b></div>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      {/* Baris 2: Info Navigasi | Cuaca | Hidrografi */}
+      <section className="dg-dash-env">
+        <article className="dg-glass dg-card dg-dash-nav" aria-labelledby="dg-dash-nav-h">
+          <div className="dg-card-head">
+            <div><h2 id="dg-dash-nav-h" className="dg-h dg-card-title">Info Navigasi</h2><div className="dg-sub">GPS · gyro · echo sounder</div></div>
+            <span className={"dg-pill dg-pill-" + gs.key}><i />{navRt.gpsError && !sim ? "Tidak dapat dimuat" : gs.label}</span>
+          </div>
+          <div className="dg-dash-wells">
+            <div className="dg-well">
+              <span>{sim ? "Posisi simulasi (DEMO)" : "Posisi"}</span>
+              <b className="dg-dash-pos">{gps ? <><span>{latLonDms(gps.latitude, "LU", "LS")}</span><span>{latLonDms(gps.longitude, "BT", "BB")}</span></> : "—"}</b>
+              {!sim && <small>{navRt.gps ? timeWib(navRt.gps.position_at) + (navRt.gps.source ? " · " + sourceLabel(navRt.gps.source) : "") : "Belum ada data posisi"}</small>}
+            </div>
+            <div className="dg-well dg-dash-hdg">
+              <div>
+                <span>Haluan{haluan.kind === "demo" && <SimNmeaChip />}</span>
+                <b>{haluan.value}</b>
+                {haluan.note && <small>{haluan.note}</small>}
+              </div>
+              <Compass deg={haluan.deg} label={haluan.deg === null ? "Kompas: belum ada data haluan" : "Kompas haluan " + haluan.value} />
+            </div>
+            <div className="dg-well">
+              <span>Cepat · SOG</span>
+              <b>{gps?.speed_knots != null ? <>{nf1(gps.speed_knots)}<em className="dg-unit">knot</em></> : "—"}</b>
+            </div>
+            <div className="dg-well">
+              <span>Kedalaman{simOn && <SimNmeaChip />}</span>
+              <b>{depth ? <>{nf1(depth.value)}<em className="dg-unit">meter</em></> : "—"}</b>
+              {!simOn && <small>{depth ? "Echo sounder · " + timeWibSec(depth.at) : "Belum ada data ≤ 10 menit"}</small>}
+            </div>
+          </div>
+          <div className="dg-dash-navfoot">
+            <NavControls />
+            <NavMapButton className="dg-btn dg-dash-mapbtn" label="Buka peta" />
+          </div>
+        </article>
+
+        <article className="dg-glass dg-card dg-dash-wx" aria-labelledby="dg-dash-wx-h">
+          <div className="dg-card-head">
+            <div><h2 id="dg-dash-wx-h" className="dg-h dg-card-title">Cuaca</h2><div className="dg-sub">Angin · barometer · suhu &amp; kelembapan</div></div>
+            {simOn && <SimNmeaChip />}
+          </div>
+          <div className="dg-well dg-dash-cond"><span>Kondisi cuaca</span><b>—</b><small>Belum ada sumber data kondisi cuaca.</small></div>
+          <div className="dg-dash-wells">
+            <div className="dg-well">
+              <span>Angin (arah · cepat)</span>
+              <b>{w.windDir || w.windSpeed ? <>{w.windDir ? deg3(w.windDir.value) : "—"} · {w.windSpeed ? <>{nf1(w.windSpeed.value)}<em className="dg-unit">kn</em></> : "—"}</> : "—"}</b>
+              {w.windDir && <small>Dari {pointOf(w.windDir.value)}</small>}
+            </div>
+            <div className="dg-well"><span>Tekanan udara</span><b>{w.pressure ? <>{nf1(w.pressure.value)}<em className="dg-unit">hPa</em></> : "—"}</b></div>
+            <div className="dg-well"><span>Suhu udara luar</span><b>{w.airTemp ? <>{nf1(w.airTemp.value)}<em className="dg-unit">°C</em></> : "—"}</b></div>
+            <div className="dg-well"><span>Kelembapan udara</span><b>{w.humidity ? <>{nfId(w.humidity.value)}<em className="dg-unit">%</em></> : "—"}</b></div>
+          </div>
+          {!simOn && <p className="dg-note">{hasWeather ? "Stasiun cuaca" + (w.at ? " · " + timeWibSec(w.at) : "") : navRt.sensorsState === "error" ? "Data sensor tidak dapat dimuat saat ini." : "Belum ada data stasiun cuaca ≤ 10 menit."}</p>}
+        </article>
+
+        <article className="dg-glass dg-card dg-dash-hydro" aria-labelledby="dg-dash-hydro-h">
+          <div className="dg-card-head">
+            <div><h2 id="dg-dash-hydro-h" className="dg-h dg-card-title">Hidrografi</h2><div className="dg-sub">Pasang surut &amp; arus</div></div>
+          </div>
+          <div className="dg-well">
+            <span>{tide ? (tide.row.kind === "pasang" ? "Pasang" : "Surut") + " berikutnya" : "Pasang / surut berikutnya"}</span>
+            <b>{tide ? <>{num(tide.row.height_m) !== null ? <>{nfId(num(tide.row.height_m), 2)}<em className="dg-unit">meter</em></> : "—"}</> : "—"}</b>
+            <small>{tide ? "Pukul " + hm(tide.row.entry_time) + " WIB" + tideDay(tide.row) : tideMsg || "Belum ada data pasang surut berikutnya."}</small>
+          </div>
+          <div className="dg-well">
+            <span>{arus ? (arus.when === "last" ? "Arus terakhir" : arus.when === "next" ? "Arus berikutnya" : "Arus hari ini") : "Arus"}</span>
+            <b>{arus ? <>{num(arus.row.current_speed_kn) !== null ? <>{nfId(num(arus.row.current_speed_kn), 1)}<em className="dg-unit">kn</em></> : "—"} · {num(arus.row.current_dir_deg) !== null ? deg3(num(arus.row.current_dir_deg)!) : "—"}</> : "—"}</b>
+            <small>{arus ? (hm(arus.row.entry_time) ? "Pukul " + hm(arus.row.entry_time) + " WIB" + tideDay(arus.row) : "Tanpa jam") : tideMsg || "Belum ada data arus."}</small>
+          </div>
+          {(tideStation || tideSource) && <p className="dg-note">{[tideStation, tideSource ? "Sumber: " + tideSource : null].filter(Boolean).join(" · ")}</p>}
+        </article>
+      </section>
+
+      {/* Baris 3: Informasi Umum */}
+      <section className="dg-glass dg-card dg-dash-info" aria-labelledby="dg-dash-info-h">
+        <div className="dg-card-head">
+          <h2 id="dg-dash-info-h" className="dg-h dg-card-title">Informasi Umum</h2>
+          <button type="button" className="dg-dash-link" onClick={() => { requestArchiveTab("dokumen"); onOpen("NAVYDOCS"); }}>Lihat arsip</button>
+        </div>
+        <div className="dg-dash-info-grid">
+          <article className="dg-dash-item" aria-labelledby="dg-dash-news-h">
+            <h3 id="dg-dash-news-h" className="dg-h">Informasi / Berita</h3>
+            {notices.length ? <ul className="dg-dash-news">{notices.map(n => <li key={n.id}>
+              <b>{n.priority === "penting" && <span className="dg-ops-flag">Penting</span>}{n.title}</b>
+              <small>{txt(n.posted_by_name) ?? "—"} · {timeWib(n.created_at)}</small>
+            </li>)}</ul> : <><p className="dg-dash-none">—</p><p className="dg-note">{msg(data.notices, "Pengumuman belum aktif di database ini.", "Pengumuman tidak dapat dimuat.") || "Belum ada pengumuman."}</p></>}
+            {data.notices.s !== "off" && <button type="button" className="dg-dash-link dg-dash-item-foot" aria-expanded={showNotices} aria-controls="dg-dash-notices"
+              onClick={() => { if (showNotices) setTick(t => t + 1); setShowNotices(v => !v); }}>{showNotices ? "Tutup daftar pengumuman" : "Semua pengumuman"}</button>}
+          </article>
+
+          <article className="dg-dash-item" aria-labelledby="dg-dash-phst-h">
+            <h3 id="dg-dash-phst-h" className="dg-h">PHST</h3>
+            {phst && shownItems.length ? <ol className="dg-dash-sched">{shownItems.map((it, i) => <li key={i}><time>{hm(it.scheduled_time) || "—"}</time><span>{it.activity_text}</span></li>)}</ol>
+              : <><p className="dg-dash-none">—</p><p className="dg-note">{!phst ? noPhstText : phst.items === null ? "Jadwal PHST tidak dapat dimuat." : "PHST hari ini tidak memiliki jadwal Bagian C."}</p></>}
+            {items.length > shownItems.length && <button type="button" className="dg-dash-link" onClick={() => onOpen("NAVYLOG")}>+{nfId(items.length - shownItems.length)} kegiatan lain di Logbook</button>}
+            {phst && <small className="dg-dash-item-foot">Perwira Jaga {txt(phst.order.duty_officer) ?? "—"} · berlaku {dateId(today)}</small>}
+          </article>
+
+          <article className="dg-dash-item" aria-labelledby="dg-dash-night-h">
+            <h3 id="dg-dash-night-h" className="dg-h">Perintah Malam</h3>
+            {night ? <p className="dg-dash-body">{String(night.body || "").trim() || "—"}</p>
+              : <><p className="dg-dash-none">—</p><p className="dg-note">{msg(data.night, "Perintah Malam belum aktif di database ini.", "Perintah Malam tidak dapat dimuat.") || "Belum ada Perintah Malam terbit untuk hari ini."}</p></>}
+            {night && <small className="dg-dash-item-foot">{txt(night.issued_by_name) ?? "—"} · terbit {night.issued_at ? timeId(night.issued_at) + " WIB" : "—"}{nights.length > 1 ? ` · +${nights.length - 1} adendum` : ""}</small>}
+          </article>
+
+          <article className="dg-dash-item is-khusus" aria-labelledby="dg-dash-khusus-h">
+            <h3 id="dg-dash-khusus-h" className="dg-h">Perintah Khusus</h3>
+            {phst && phst.khusus.length ? <ul className="dg-dash-khusus">{phst.khusus.map(k => <li key={k.dep}><em>{depLabel(k.dep) || k.dep}</em> {k.acts.join(" · ")}</li>)}</ul>
+              : <><p className="dg-dash-none">—</p><p className="dg-note">{!phst ? noPhstText : "Tidak ada kegiatan khusus tertulis di PHST hari ini."}</p></>}
+            {phst && phst.khusus.length > 0 && <small className="dg-dash-item-foot">PHST Bagian D · {dateId(today)}</small>}
+          </article>
+        </div>
+      </section>
+
+      {showNotices && <section id="dg-dash-notices" className="dg-dash-notices">
+        <CrewNotices supabase={sb} unitId={unitId} userId={userId} role={role} viewer={isViewer} />
+      </section>}
+
+      {/* Baris 4 (bawah): notifikasi */}
+      {(randu > 0 || showReadiness) && <section className="dg-dash-alerts" aria-label="Notifikasi">
         {randu > 0 && (
           <div className="dg-glass dg-randu-tile">
-            <b className="dg-h dg-randu-count" aria-hidden="true">{fmtInt(randu)}</b>
+            <b className="dg-h dg-randu-count" aria-hidden="true">{nfId(randu)}</b>
             <div className="dg-randu-text" role="status" aria-live="polite">
               <strong>Logbook menunggu Komandan Randu</strong>
               <small>{randu} hari siap diperiksa Komandan</small>
@@ -203,131 +392,7 @@ export default function DashboardHome({ supabase: sb, unitId, userId, role, gree
           </div>
         )}
         {showReadiness && <ReadinessTile supabase={sb} unitId={unitId} onOpen={() => { requestOpsTab("NAVYMAINT", "kesiapan"); onOpen("NAVYMAINT"); }} />}
-        </div>}
-      </section>
-
-      {notice ? <p className="dg-note dg-notice" role="status">{notice}</p> : null}
-
-      <section className="dg-row">
-        <article className="dg-glass dg-card dg-identity">
-          <div className="dg-card-head">
-            <div>
-              <div className="dg-eyebrow">Identitas kapal</div>
-              <h2 className="dg-h dg-ship-name">KRI ALAMANG-644</h2>
-            </div>
-            <span className="dg-sub dg-hint">Klik bagian kapal untuk detail · seret untuk memutar</span>
-          </div>
-          <VesselModel3D supabase={sb} unitId={unitId} userId={userId} role={role} canAccessClassV={canAccessClassV}
-            key={key3d} modes={[...modes3d]} initialMode={initial3d} panelCollapsed
-            nav={{ gps: navRt.gps, sim: navRt.sim, sensors: navRt.sensors, simSensors: navRt.simSensors }} telemetrySlot={<p className="v3d-note">Kontrol Master GPS dan simulasi ada di kartu Telemetri.</p>}
-            onExternalMode={(m, partId) => onOpen(m === "tangki" ? "NAVYSTOCK" : m === "jaga" || m === "putar-ulang" || m === "latihan" ? "NAVYLOG" : "NAVYMAINT", partId)}
-            className="dg-3d" />
-          <div className="dg-specs">
-            <div className="dg-well"><span>Panjang (LOA)</span><b>44,00 m</b></div>
-            <div className="dg-well"><span>Lebar · sarat</span><b>7,40 · 1,80 m</b></div>
-            <div className="dg-well"><span>Kecepatan</span><b>27 / 24 kn</b></div>
-            <div className="dg-well"><span>Mesin</span><b>3 × MAN V12</b></div>
-          </div>
-        </article>
-
-        <article className="dg-glass dg-card dg-telemetry">
-          <div className="dg-card-head">
-            <h2 className="dg-h dg-card-title">Telemetri</h2>
-            <span className={"dg-pill dg-pill-" + gs.key}><i />{gpsErr ? "Tidak dapat dimuat" : gs.label}</span>
-          </div>
-          <div className="dg-grid2">
-            <div className="dg-well dg-span2"><span>{sim ? "Posisi simulasi (DEMO)" : "Posisi"}{gps && !sim ? " · " + timeWib(gps.position_at) : ""}{!sim && navRt.gps?.source ? " · " + sourceLabel(navRt.gps.source) : ""}</span><b className="dg-mono">{gps ? `${latLonDm(gps.latitude, "U", "S")}  ${latLonDm(gps.longitude, "T", "B")}` : "—"}</b></div>
-            <div className="dg-well"><span>SOG</span><b>{gps?.speed_knots != null ? gps.speed_knots.toLocaleString("id-ID", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + " kn" : "—"}</b></div>
-            <div className="dg-well"><span>COG</span><b>{gps?.course_degrees != null ? String(Math.round(gps.course_degrees)).padStart(3, "0") + "°" : "—"}</b></div>
-            <div className="dg-well dg-span2"><span>{haluan.label}</span><b>{haluan.value}</b>{haluan.note && <small>{haluan.note}</small>}</div>
-          </div>
-          <SensorReadout showHeading={false} />
-          <NavControls />
-          <div className="dg-btn-row">
-            <NavMapButton className="dg-btn dg-btn-block" label="Buka peta" />
-            <button type="button" className="dg-btn dg-btn-block" onClick={() => onOpen("NAVYLOG")}>Jejak di Logbook</button>
-          </div>
-        </article>
-      </section>
-
-      <section className="dg-row dg-kpis">
-        <button type="button" className="dg-glass dg-card dg-kpi" onClick={() => onOpen("NAVYCREW")}><span>Personel</span><b className="dg-h">{v("personnel")}</b><small>terdaftar{counts.accounts != null ? ` · ${fmtInt(counts.accounts as number)} akun aplikasi` : ""}</small></button>
-        <button type="button" className="dg-glass dg-card dg-kpi" onClick={() => onOpen("NAVYSTOCK")}><span>Item stok</span><b className="dg-h">{items ? fmtInt(items.length) : "—"}</b><small>{items ? `${filledGroups} kelompok terisi` : "—"}{counts.movements != null ? ` · ${fmtInt(counts.movements as number)} transaksi` : ""}</small></button>
-        <button type="button" className="dg-glass dg-card dg-kpi" onClick={() => onOpen("NAVYLOG")}><span>Log aktivitas</span><b className="dg-h">{v("logs")}</b><small>Hari ini</small></button>
-        <button type="button" className="dg-glass dg-card dg-kpi" onClick={() => onOpen("NAVYLOG")}><span>Ceklis</span><b className="dg-h">{v("checklists")}</b><small>templat · {v("runs")} dijalankan hari ini</small></button>
-        <button type="button" className="dg-glass dg-card dg-kpi" onClick={() => { requestArchiveTab("dokumen"); onOpen("NAVYDOCS"); }}><span>Arsip dokumen</span><b className="dg-h">{v("docs")}</b><small>surat, laporan &amp; file kapal</small></button>
-      </section>
-
-      {/* 2.1.5: Pengumuman untuk seluruh awak (tabel crew_notices; "—"/pesan bila belum aktif). */}
-      <section className="dg-row">
-        <CrewNotices supabase={sb} unitId={unitId} userId={userId} role={role} viewer={isViewer} />
-      </section>
-
-      <section className="dg-row">
-        <article className="dg-glass dg-card dg-third">
-          <h2 className="dg-h dg-card-title">Tangki</h2>
-          <div className="dg-tanks">
-            {tanks.map(t => {
-              const editable = isAdmin && !!t.it;
-              const body = <>
-                <div className="dg-gauge-wrap"><Gauge pct={t.pct} tone={t.tone} label={`${t.label}, ${t.pct === null ? "belum ada pembacaan" : t.pct + " persen"}`} /><b>{t.pct === null ? "—" : t.pct + "%"}</b></div>
-                <div className="dg-tank-name">{t.label}</div>
-                <small>{t.stock !== null && t.it ? fmtInt(t.stock) + "\u00a0L · " : ""}kapasitas {t.cap ? fmtInt(t.cap) + "\u00a0L" : "—"}</small>
-              </>;
-              return editable
-                ? <button type="button" key={t.cat} className="dg-tank dg-tank-edit" onClick={() => onEditSupply(t.it!)} title="Perbarui hasil sounding" aria-label={`Perbarui hasil sounding ${t.label}`}>{body}</button>
-                : <div key={t.cat} className="dg-tank">{body}</div>;
-            })}
-          </div>
-          <p className="dg-note">{tanks.every(t => t.pct === null) ? "Belum ada pembacaan level tangki." : "Kuning di bawah 30%, merah di bawah 15%."}{isAdmin && tanks.some(t => t.it) ? " Ketuk tangki untuk memperbarui hasil sounding." : ""}</p>
-        </article>
-
-        <article className="dg-glass dg-card dg-third">
-          <h2 className="dg-h dg-card-title">Stok per kelompok</h2>
-          <div className="dg-bars dg-groups">
-            {groupRows.map(r => (
-              <div key={r.id} className="dg-bar-row">
-                <span>{r.label}</span>
-                <span className="dg-bar">{!r.locked && r.n > 0 && <i style={{ width: Math.max(4, Math.round((r.n / maxGroup) * 100)) + "%" }} />}</span>
-                <b className={r.locked || !r.n ? "dg-dim" : ""} aria-label={r.locked ? "Tidak ada akses" : undefined}>{r.locked ? "🔒" : items ? fmtInt(r.n) : "—"}</b>
-              </div>
-            ))}
-          </div>
-          <p className="dg-note">{ammoShown ? "Amunisi berakses terbatas: hanya Admin, Komandan atau akun berhak." : "Amunisi tidak ditampilkan: akses terbatas untuk Admin, Komandan atau akun berhak."}</p>
-        </article>
-
-        <article className="dg-glass dg-card dg-third">
-          <h2 className="dg-h dg-card-title">Status sistem</h2>
-          <div className="dg-status">
-            <div className="dg-well"><i className={"dg-dot dg-dot-" + (gsReal.key === "live" ? "ok" : gsReal.key === "proxy" ? "info" : gsReal.key === "stale" ? "warn" : "none")} /><span>GPS</span><em>{gpsErr ? "—" : gsReal.key === "live" ? "terkini" : gsReal.key === "proxy" ? "proksi Admin" : gsReal.key === "stale" ? "data lama" : "belum ada data"}</em></div>
-            <div className="dg-well"><i className={"dg-dot dg-dot-" + (!lowTank ? "none" : lowTank.pct! < 15 ? "bad" : lowTank.pct! < 30 ? "warn" : "ok")} /><span>Tangki terendah</span><em>{lowTank ? `${lowTank.label} ${lowTank.pct}%` : "—"}</em></div>
-            <div className="dg-well"><i className={"dg-dot dg-dot-" + (counts.faults == null ? "none" : counts.faults > 0 ? "bad" : "info")} /><span>Kerusakan terbuka</span><em>{counts.faults == null ? "—" : counts.faults === 0 ? "tidak ada laporan" : fmtInt(counts.faults)}</em></div>
-            <div className="dg-well"><i className="dg-dot dg-dot-info" /><span>Lingkungan</span><em>{envLabel}</em></div>
-          </div>
-        </article>
-      </section>
-
-      <section className="dg-row">
-        <article className="dg-glass dg-card dg-wide">
-          <h2 className="dg-h dg-card-title">Perlu tindakan</h2>
-          <div className="dg-grid2">
-            <button type="button" className="dg-well dg-action" onClick={() => { requestArchiveTab("jaga"); onOpen("NAVYDOCS"); }}><b className="dg-h">{v("watch")}</b><span>laporan jaga menunggu verifikasi</span></button>
-            <button type="button" className="dg-well dg-action" onClick={() => onOpen("NAVYMAINT")}><b className="dg-h">{v("faults")}</b><span>kerusakan terbuka</span></button>
-            <button type="button" className="dg-well dg-action" onClick={() => onOpen("NAVYLOG")}><b className="dg-h">{v("runs")}</b><span>ceklis dijalankan hari ini</span></button>
-            <button type="button" className="dg-well dg-action" onClick={() => onOpen("NAVYLOG")}><b className="dg-h">{phst === undefined ? "—" : phst ? "Ada" : "—"}</b><span>PHST hari ini{phst?.duty_officer ? ` · Pa Jaga ${phst.duty_officer}` : ""}</span></button>
-          </div>
-        </article>
-        <article className="dg-glass dg-card dg-third">
-          <h2 className="dg-h dg-card-title">Departemen</h2>
-          <div className="dg-grid2">
-            {DEPTS.map(d => {
-              const x = byDept[d];
-              const groups = STOCK_GROUPS.filter(g => x.groups.has(g.id)).map(g => g.label).join(", ");
-              return <div key={d} className="dg-well"><div className="dg-h dg-dept">{depLabel(d)}</div><div className={x.n ? "dg-sub" : "dg-dim"}>{x.n ? `${fmtInt(x.n)} item${groups ? " · " + groups : ""}` : "—"}</div></div>;
-            })}
-          </div>
-        </article>
-      </section>
+      </section>}
 
       <p className="dg-foot">Semua angka dibaca langsung dari database sesuai hak akses akun ini. “—” berarti belum ada data; tidak ada nilai yang dikarang.</p>
     </div>

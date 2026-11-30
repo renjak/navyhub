@@ -321,7 +321,7 @@ export default function KomandanRandu({ supabase, unitId, userId, role, canRandu
   return <section className="dg-glass dg-card dg-kr" aria-labelledby="kr-title">
     <div className="dg-card-head">
       <div>
-        <div className="dg-eyebrow">Logbook PHST · Tampilan Komandan</div>
+        <div className="dg-eyebrow">Logbook · Tampilan Komandan</div>
         <h2 id="kr-title" className="dg-h dg-card-title">Pemeriksaan Komandan</h2>
         <div className="dg-sub">Ceklis Bagian C {QUEUE_DAYS} hari terakhir (WIB). Setelah Komandan Randu, ceklis tanggal itu terkunci untuk semua akun.</div>
       </div>

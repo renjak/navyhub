@@ -126,6 +126,17 @@ export function latLonDm(v: unknown, pos: string, neg: string, dp = 3): string {
   const mm = m.toFixed(dp).padStart(dp > 0 ? dp + 3 : 2, "0").replace(".", ",");
   return `${d}°${mm}′\u00a0${x < 0 ? neg : pos}`;
 }
+/** Lintang/bujur derajat-menit-detik dengan arah Indonesia (Dasbor 2.1.7): "05°52′14″ LS", "106°48′36″ BT".
+    pos/neg = "LU"/"LS" atau "BT"/"BB"; detik dibulatkan (60″ dibawa ke menit, 60′ ke derajat); kosong → "—". */
+export function latLonDms(v: unknown, pos: string, neg: string): string {
+  const x = v === null || v === undefined || v === "" ? NaN : Number(v);
+  if (!Number.isFinite(x)) return "—";
+  let total = Math.round(Math.abs(x) * 3600);
+  const d = Math.floor(total / 3600); total -= d * 3600;
+  const m = Math.floor(total / 60), s = total - m * 60;
+  const p2 = (n: number) => String(n).padStart(2, "0");
+  return `${p2(d)}°${p2(m)}′${p2(s)}″ ${x < 0 ? neg : pos}`;
+}
 /* Pesan galat untuk layar. Pesan dari trigger/RPC database (P0001) dan dari kode aplikasi sudah berbahasa
    Indonesia dan ditampilkan apa adanya; galat jaringan browser ("Failed to fetch"), PostgREST/Postgres
    (RLS, unique, FK, CHECK) dan pustaka (pdf.js, Edge Function) yang berbahasa Inggris diganti teks Indonesia. */

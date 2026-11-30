@@ -238,7 +238,9 @@ export function simulatedSensors(sim: Fix | null): { view: SensorView; nmea: str
 const deg3 = (v: number) => String(((Math.round(v) % 360) + 360) % 360).padStart(3, "0") + "°";
 export const timeWibSec = (iso: string) => new Intl.DateTimeFormat("id-ID", { timeZone: "Asia/Jakarta", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false }).format(new Date(iso)) + " WIB";
 
-export type HaluanView = { kind: "demo" | "gyro" | "none"; label: string; value: string; note: string; at: string | null };
+export type HaluanView = { kind: "demo" | "gyro" | "none"; label: string; value: string; note: string; at: string | null;
+  /** Numeric heading (degrees true) for a compass dial; null = no heading ("—", no needle). Never COG. */
+  deg: number | null };
 /** Haluan for every telemetry surface: simulation → simulated NMEA $HEHDT (parsed, labelled "SIMULASI NMEA";
     note "" since 2.1.6 — surfaces render no note when it is empty); a fresh gyro reading (≤ 120 s) → "Gyro";
     otherwise "—". Never derived from COG.
@@ -246,10 +248,10 @@ export type HaluanView = { kind: "demo" | "gyro" | "none"; label: string; value:
 export function haluanView(sim: Fix | null, sensors: SensorView, simSensors?: SensorView | null): HaluanView {
   if (sim) {
     const h = (simSensors === undefined ? simulatedSensors(sim)?.view : simSensors)?.heading ?? null;
-    return { kind: "demo", label: "Haluan · Gyro (SIMULASI NMEA)", value: h ? deg3(h.value) : "—", note: "", at: h ? h.at : null };
+    return { kind: "demo", label: "Haluan · Gyro (SIMULASI NMEA)", value: h ? deg3(h.value) : "—", note: "", at: h ? h.at : null, deg: h ? h.value : null };
   }
-  if (sensors.heading) return { kind: "gyro", label: "Haluan · Gyro", value: deg3(sensors.heading.value), note: "Gyro kapal · " + timeWibSec(sensors.heading.at), at: sensors.heading.at };
-  return { kind: "none", label: "Haluan", value: "—", note: "Memerlukan gyro/AHRS; COG bukan haluan.", at: null };
+  if (sensors.heading) return { kind: "gyro", label: "Haluan · Gyro", value: deg3(sensors.heading.value), note: "Gyro kapal · " + timeWibSec(sensors.heading.at), at: sensors.heading.at, deg: sensors.heading.value };
+  return { kind: "none", label: "Haluan", value: "—", note: "Memerlukan gyro/AHRS; COG bukan haluan.", at: null, deg: null };
 }
 export function useHaluan(): HaluanView {
   const { sim, sensors, simSensors } = useNav();
@@ -266,19 +268,19 @@ export function NavRunningChips() {
   </div>;
 }
 
-/** Compact Master GPS + simulation controls (used on the Dashboard telemetry card). */
+/** Master GPS (Admin only) + simulation controls — compact footer rows of the Dashboard "Info Navigasi" card (2.1.7):
+    a short status line + one button each; the proxy/simulation honesty notes stay in the status text. */
 export function NavControls() {
   const { canMaster, tracking, trackState, lastSentAt, trackError, startMaster, stopMaster, sim, startSim, stopSim } = useNav();
   const t = (iso: string) => new Intl.DateTimeFormat("id-ID", { timeZone: "Asia/Jakarta", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false }).format(new Date(iso)) + " WIB";
-  return <div className="dg-navctl">
-    {canMaster && <div className="dg-well dg-navctl-row">
-      <div><b>Master GPS perangkat Admin</b><small>{tracking ? (trackState === "ACTIVE" ? "Mengirim posisi tiap 30 detik" : trackState === "ACQUIRING" ? "Mengambil posisi perangkat…" : "Periksa izin/koneksi lokasi") + (lastSentAt ? " · terakhir " + t(lastSentAt) : "") : "Posisi perangkat dikirim sebagai proksi posisi kapal, bukan GPS kapal."}</small></div>
-      <button type="button" className={"dg-btn" + (tracking ? " dg-btn-stop" : "")} onClick={tracking ? stopMaster : startMaster}>{tracking ? "Hentikan" : "Aktifkan"}</button>
+  return <div className="dg-navctl is-compact">
+    {canMaster && <div className="dg-navctl-row">
+      <div><b>Master GPS perangkat Admin</b><small>{tracking ? (trackState === "ACTIVE" ? "Mengirim tiap 30 detik" : trackState === "ACQUIRING" ? "Mengambil posisi perangkat…" : "Periksa izin/koneksi lokasi") + (lastSentAt ? " · terakhir " + t(lastSentAt) : "") : "Proksi posisi kapal, bukan GPS kapal"}</small></div>
+      <button type="button" className={"dg-btn" + (tracking ? " dg-btn-stop" : "")} onClick={tracking ? stopMaster : startMaster} aria-label={tracking ? "Hentikan Master GPS" : "Aktifkan Master GPS"}>{tracking ? "Hentikan" : "Aktifkan"}</button>
     </div>}
-    <div className="dg-well dg-navctl-row">
-      <div><b>Simulasi navigasi (DEMO)</b><small>{sim ? "Lintasan sintetis dan kalimat NMEA simulasi (haluan, kedalaman, cuaca) berjalan; bukan data kapal dan tidak disimpan ke database." : "Uji gerak model 3D serta haluan, kedalaman dan cuaca dari NMEA simulasi tanpa mengubah data."}</small></div>
-      <button type="button" className={"dg-btn" + (sim ? " dg-btn-stop" : "")} onClick={sim ? stopSim : startSim}>{sim ? "Hentikan" : "Jalankan"}</button>
+    <div className="dg-navctl-row">
+      <div><b>Simulasi navigasi (DEMO)</b><small>{sim ? "Berjalan · bukan data kapal, tidak disimpan" : "Uji tanpa mengubah data"}</small></div>
+      <button type="button" className={"dg-btn" + (sim ? " dg-btn-stop" : "")} onClick={sim ? stopSim : startSim} aria-label={sim ? "Hentikan simulasi navigasi" : "Jalankan simulasi navigasi"}>{sim ? "Hentikan" : "Jalankan"}</button>
     </div>
     {trackError && tracking && <p className="dg-note dg-err">{trackError}</p>}
   </div>;
-}
