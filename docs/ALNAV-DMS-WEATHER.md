@@ -98,7 +98,9 @@ No error details, URLs or stack traces are ever returned.
 `marine.sea_state` is the WMO sea-state code (table 3700) from the upper bound of BMKG's wave range:
 0 = 0 m, 1 ≤ 0.1, 2 ≤ 0.5, 3 ≤ 1.25, 4 ≤ 2.5, 5 ≤ 4, 6 ≤ 6, 7 ≤ 9, 8 ≤ 14, 9 > 14 m. Without a range, BMKG's category
 is mapped: Tenang 2, Rendah 3, Sedang 4, Tinggi 5, Sangat Tinggi 6, Ekstrem 7, Sangat Ekstrem 8. Show BMKG's own
-`wave_cat` / `wave_desc` next to the bar.
+`wave_cat` / `wave_desc` next to the bar. The dashboard names the WMO codes after WMO 3700 (`SEA_STATES` in
+`src/app/nmeaSim.ts`): 0 tenang, 1 beriak, 2 halus, 3 ombak ringan (slight, 0.5–1.25 m = BMKG "Rendah"), 4 sedang
+(moderate, 1.25–2.5 m = BMKG "Sedang"), 5 kasar, 6 sangat kasar, 7 tinggi, 8 sangat tinggi, 9 ekstrem.
 
 The maritime area is **opt-in**: set `BMKG_MARITIME_AREA` to the area file name used by peta-maritim.bmkg.go.id
 (`<kode>_<nama perairan>`, e.g. the area covering Teluk Jakarta / Kepulauan Seribu; only `A–Z a–z 0–9 . _ - ( )` and
@@ -108,7 +110,13 @@ and the Hidrografi bar falls back to the labelled simulation (only while the nav
 ## Caching, timeouts, failure behaviour
 
 - CDN: success `Cache-Control: public, max-age=300, s-maxage=900, stale-while-revalidate=1800`;
-  failure `public, max-age=30, s-maxage=60, stale-while-revalidate=60` (recovers within a minute).
+  failure `no-store` (neither the browser nor the CDN keeps a failure, so the dashboard's "Coba lagi" really reaches the
+  server; the button also requests with `cache: "no-store"`).
+- Failure memo (per server instance, `FAIL_MEMO_MS` = 20 s from the start of the failed attempt): after a failed BMKG
+  round the instance does not contact BMKG again for 20 s; requests in between are answered at once from the stale copy
+  or with `{ok:false}` whose `checked_at` is the time of the real attempt (the card shows "dicoba HH.MM.SS WIB").
+  Concurrent requests on one instance share a single in-flight load. Together these stop repeated or cache-busting
+  requests (e.g. `/api/weather?x=<random>`, which bypasses the CDN key) from multiplying BMKG requests or function time.
 - Server instance memory: a good forecast is reused for 15 min (maritime 30 min); if BMKG then fails, the last good forecast
   is served for up to 6 h with `stale: true`.
 - Each BMKG request: 5 s timeout (`AbortSignal.timeout`), whole forecast lookup ≤ 8 s, at most 4 adm4 attempts; maritime is
