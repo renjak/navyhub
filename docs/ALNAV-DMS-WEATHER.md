@@ -45,9 +45,12 @@ A response whose `lokasi.adm4` differs from the requested code is rejected. The 
 instance and tried first next time. **Which code is used is visible in every response (`adm4`, `location.desa`,
 `location.kecamatan`)**, and the card shows BMKG's location name, so the display stays honest even if a fallback is used.
 
-Verification status: the build container cannot reach BMKG hosts (network policy), so the codes above are **not yet
-verified live**. On the Vercel Preview open `/api/weather` and check `ok: true`, `adm4` and `location.kecamatan`
-("Tanjung Priok" expected). Then pin the verified code with `BMKG_ADM4` (Preview + Production) and record it here.
+Verification status: **verified live on the Vercel Preview of 2.1.7 (30 Nov 2026, 19.46 WIB)** — `GET /api/weather`
+returned `ok: true`, `adm4: "31.72.02.1001"`, `location`: Tanjung Priok / Tanjung Priok / Kota Adm. Jakarta Utara / DKI
+Jakarta, forecast 20.00 WIB "Cerah", 27 °C, 88 %, wind 3.6 kn from tenggara (147°), `vs_text: null` (BMKG gave no
+visibility for that entry; the card then shows "—" for Jarak pandang only). Because the verified code is the first
+built-in candidate, `BMKG_ADM4` is not set (optional; set it only to change the location). The build container itself
+still cannot reach BMKG hosts (network policy).
 
 ## API: `GET /api/weather` (src/app/api/weather/route.ts)
 
@@ -142,5 +145,6 @@ and the Hidrografi bar falls back to the labelled simulation (only while the nav
 - `src/app/__fixtures__/bmkg-prakiraan-cuaca.json`, `bmkg-prakiraan-cuaca-rusak.json`, `bmkg-maritim-perairan.json` —
   fixtures in BMKG's documented shape; **all values are synthetic** (marked `_catatan`), never shown as weather.
 
-Not verified yet (needs the Vercel Preview): live BMKG responses, the adm4 code actually used, CDN caching headers in
-practice, the maritime area file name.
+Verified on the Vercel Preview (30 Nov 2026): live BMKG response and adm4 `31.72.02.1001` (Tanjung Priok); the
+browser-facing header on a success was `cache-control: public, max-age=300` (Vercel's CDN consumes `s-maxage`).
+Not verified yet: the maritime area file name (`BMKG_MARITIME_AREA` unset, so `marine` is `null`).
