@@ -13,7 +13,7 @@ Keep under 200 lines. Update project-current-state.md after every production rel
 
 ## Project
 - [project-current-state.md](project-current-state.md) — Production = 2.1.3 (c19cf7b); 2.1.4 Pusat Arsip in progress + decisions
-- [project-owner-decisions.md](project-owner-decisions.md) — Komandan Randu, checklist, stock groups, Kondisi Teknis, web demo, GPS
+- [project-owner-decisions.md](project-owner-decisions.md) — Komandan Randu, checklist, stock groups, Kondisi Teknis, demo, GPS, divisions, NMEA sim
 
 ## Reference
 - [reference-infra.md](reference-infra.md) — Vercel/Supabase IDs, exact release procedure, container network quirks

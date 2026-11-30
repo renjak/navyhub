@@ -18,6 +18,16 @@ type: project
 - Web demo crew is fictional EXCEPT the Komandan KRI, who uses real data (owner, 30 Nov 2026):
   Letkol Laut (P) Rudi Sulistiyanto, S.T., M.M.D.S. (dataset KOMANDAN_NAME/KOMANDAN_RANK). NRP, TMT and education were
   not given → left empty ("—"), never invented. Fictional crew member renamed "Rizal Simanjuntak" to avoid a second "Rudi".
+- Organisation (owner, 30 Nov 2026): keep 4 departments OPS/SIN/EKA/LOG. Divisions: OPS → Senbah, Navkom; SIN → MPK, MB;
+  LOG → Minlog; EKA → none (department level only). Abbreviations only, no invented expansions (src/app/orgDivisions.ts,
+  DB CHECK on readiness_reports.division). Unrelated to watch divisions A/B/C.
+- Readiness reports / resupply plans: department head (or admin) may "Tarik kembali" a submitted item until the
+  Komandan acknowledges/approves. Kesiapan Kapal tile counts only submitted/acknowledged reports (drafts excluded).
+- Sensors (owner: "simulasikan langsung, anggap dari NMEA"): gyro heading, depth and weather are simulated as real NMEA
+  sentences ($HEHDT/$SDDPT/$SDDBT/$WIMDA/$WIMWV) parsed by the real parser, labelled "SIMULASI NMEA", memory-only,
+  never persisted. Automatic in the web demo; on navyhub.app only while "Simulasi navigasi" runs; otherwise real data or "—".
+- Real Komandan row is locked against visitor edits in the shared web demo.
+- Use the EXISTING demo Supabase project for all demo tables (owner: no new database).
 - Base44 cancelled; keep GitHub + Next.js + Supabase + Vercel.
 
 **Why:** owner answers to the Nov 2026 master prompt and follow-ups.
