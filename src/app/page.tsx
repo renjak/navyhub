@@ -3,6 +3,7 @@ import {useCallback,useEffect,useMemo,useRef,useState,useSyncExternalStore} from
 import {createClient,type User} from "@supabase/supabase-js";
 import JagaDarat from "./JagaDarat";
 import AdminAccess from "./AdminAccess";
+import {AccountIdentityDialog} from "./AccountIdentity";
 import JagaLaut from "./JagaLaut";
 import StockWorkspace from "./StockWorkspace";
 import StockEditors,{type StockEditorMode,type NewItemDraft,conditionFor} from "./StockEditors";
@@ -190,6 +191,12 @@ export default function Home(){
  const [docName,setDocName]=useState("");
  const [docBusy,setDocBusy]=useState(false);
  const refreshProfile=useCallback(async(u:User)=>{const {data,error}=await sb.from("profiles").select("id,full_name,rank_title,unit_id,role,is_active,department_code,is_department_head,can_access_class_v,stock_classes").eq("id",u.id).maybeSingle();if(error)throw error;setProfile(data as Profile|null)},[]);
+ /* 2.1.8: after the Admin changes the name/rank of the signed-in account (sidebar account card or Administration),
+    reload the profile so the sidebar name and the Dashboard greeting update at once. If the reload fails the saved
+    values are shown directly (the database already stored them). identityRev reloads the Administration list. */
+ const [identityOpen,setIdentityOpen]=useState(false),[identityRev,setIdentityRev]=useState(0);
+ const applyIdentity=useCallback(async(id:string,fullName:string,rankTitle:string|null)=>{if(!user||id!==user.id)return;
+  try{await refreshProfile(user)}catch{setProfile(p=>p&&p.id===id?{...p,full_name:fullName,rank_title:rankTitle}:p)}},[user,refreshProfile]);
  useEffect(()=>{let alive=true;const t0=performance.now();sb.auth.getSession().then(async({data})=>{const u=data.session?.user??null;if(!alive)return;setUser(u);if(u){try{await refreshProfile(u)}catch(e){setError("Gagal memuat profil akun.")}}/* keep the 3D loading mark on screen long enough for one full turn */const wait=Math.max(0,1500-(performance.now()-t0));window.setTimeout(()=>{if(alive)setLoading(false)},wait)});const {data:listener}=sb.auth.onAuthStateChange((_event,session)=>{const u=session?.user??null;setUser(u);if(!u){setProfile(null);setRows([]);setRowsTable("");setMovements([])}else{setTimeout(()=>refreshProfile(u).catch(()=>setError("Gagal memuat profil.")),0)}});return()=>{alive=false;listener.subscription.unsubscribe()}},[refreshProfile]);
  const isViewer=profile?.role==="viewer";
  const isAdmin=profile?.role==="admin";
@@ -369,11 +376,20 @@ return withLoader(<NavRuntimeProvider supabase={sb} unitId={profile.unit_id} isA
 </button>
 <nav className="dg-nav" aria-label="Modul">{menuGroups.map(g=><div key={g.label} className="dg-nav-group"><div className="dg-nav-label" lang="en">{g.label}</div>{g.ids.filter(id=>visibleMenu.some(m=>m.id===id)).map(id=>{const m=menu.find(x=>x.id===id)!;return <button type="button" key={id} aria-current={module===id?"page":undefined} onClick={()=>openModule(id)}><NavIcon id={id}/><span lang={m.title===m.nameId?undefined:"en"}>{m.title}</span>{id==="NAVYLOG"&&randuCount>0&&<><span className="dg-randu-badge" aria-hidden="true">{randuCount}</span><span className="dg-sr">, {randuCount} logbook menunggu Komandan Randu</span></>}</button>})}</div>)}</nav>
 <div className="dg-user">
+{/* 2.1.8 (owner): only the Admin edits the account name/rank here (web demo: the active web user, KABUZEN = admin). */}
+{isAdmin?<button type="button" className="dg-user-edit" aria-haspopup="dialog" aria-label={"Ubah nama & pangkat · "+displayName} title="Ubah nama & pangkat" onClick={()=>setIdentityOpen(true)}>
+<span className="dg-avatar" aria-hidden="true">{initials}</span>
+<span className="dg-user-text"><b>{displayName}</b>{roleLabel&&<small lang="en">{roleLabel}</small>}</span>
+<svg className="dg-user-edit-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 20h4L19 9a2.8 2.8 0 00-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg>
+</button>:<>
 <div className="dg-avatar" aria-hidden="true">{initials}</div>
 <div className="dg-user-text"><b>{displayName}</b>{roleLabel&&<small lang="en">{roleLabel}</small>}</div>
+</>}
 <button type="button" className="dg-icon-btn" aria-label={IS_WEB_DEMO?"Masuk ke aplikasi resmi":"Keluar"} title={IS_WEB_DEMO?"Demo · masuk ke aplikasi resmi":"Keluar"} onClick={()=>IS_WEB_DEMO?openRealSignIn():sb.auth.signOut({scope:"local"})}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M15 4h3a2 2 0 012 2v12a2 2 0 01-2 2h-3M10 16l-4-4 4-4M6 12h10"/></svg></button>
 </div>
 </aside>
+{identityOpen&&isAdmin&&<AccountIdentityDialog sb={sb} profileId={profile.id} fullName={profile.full_name} rankTitle={profile.rank_title} onClose={()=>setIdentityOpen(false)}
+onSaved={async(n,r)=>{await applyIdentity(profile.id,n,r);setIdentityRev(v=>v+1)}}/>}
 <main className="dg-main">
 <header className="dg-glass dg-header">
 <div className="dg-crumb">KRI ALAMANG-644 <span aria-hidden="true">›</span> <b>{selected?.nameId||"Dasbor"}</b></div>
@@ -464,7 +480,7 @@ sourceNote={IS_WEB_DEMO?(demoStatus==="offline"?"Hanya tersimpan sementara di br
 onReload={msg=>loadModule(msg)}/>}
 
 </>}
-{module==="ADMINISTRATION"&&isAdmin&&<AdminAccess sb={sb} meId={profile.id} unitId={profile.unit_id}/>}
+{module==="ADMINISTRATION"&&isAdmin&&<AdminAccess sb={sb} meId={profile.id} unitId={profile.unit_id} refreshKey={identityRev} onIdentityChange={applyIdentity}/>}
 {!selected?.table&&module!=="ADMINISTRATION" && <section className="panel coming">
 <div className="coming-icon">◇</div>
 

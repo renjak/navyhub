@@ -4,16 +4,20 @@ import Portal from "./Portal";
 import "./styles/stock.css";
 import { depLabel, friendlyError } from "./displayId";
 import { ACCESS_CHIPS, STOCK_GROUPS } from "./stockGroups";
+import { IDENTITY_MISSING_TEXT, NAME_MAX, RANK_MAX, identityProblem, saveAccountIdentity, tidyText } from "./AccountIdentity";
 
 /* Administrasi · akun dan akses (hanya Admin).
    Per akun: peran, departemen, Kepala Departemen, akses kelompok stok, aktif/nonaktif.
    Akses stok tersimpan per kelas di database (profiles.stock_classes: I, III, IV, V, VIII, IX) karena RLS
    (private.can_access_stock_class) bekerja per kelas; layar ini menampilkannya sebagai kelompok (ACCESS_CHIPS).
    Penegakan tetap di database; layar ini hanya mengubah profil lewat RPC admin_update_account.
+   2.1.8 (pemilik): nama akun dan pangkat diubah lewat RPC admin_update_account_identity (AccountIdentity.tsx), juga
+   untuk akun Admin sendiri; akun Admin hanya dapat diubah nama/pangkatnya (peran dan akses tidak, admin_update_account
+   menolaknya), jadi editornya hanya menampilkan dua isian itu.
    Akun baru diundang lewat email (edge function admin-invite-user). */
 
 type Account = { id: string; full_name: string; rank_title: string | null; role: string; is_active: boolean; department_code: string | null; is_department_head: boolean; stock_classes: string[] | null };
-type Draft = { role: string; department_code: string; is_department_head: boolean; stock_classes: string[]; is_active: boolean };
+type Draft = { full_name: string; rank_title: string; role: string; department_code: string; is_department_head: boolean; stock_classes: string[]; is_active: boolean };
 type NewDraft = { full_name: string; email: string; rank_title: string; role: string; department_code: string; stock_classes: string[] };
 
 const ALL = ["I", "III", "IV", "V", "VIII", "IX"]; // kode kelas tersimpan (CHECK profiles.stock_classes)
@@ -25,6 +29,7 @@ const CHIP_GROUPS: Record<string, string> = Object.fromEntries(ACCESS_CHIPS.map(
 const chipOn = (classes: string[], value: string[]) => classes.some(c => value.includes(c));
 const seeAll = (role: string) => role === "admin" || role === "commander";
 const initials = (n: string) => n.split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]).join("").toUpperCase() || "?";
+const sameSet = (a: string[], b: string[]) => a.length === b.length && a.every(x => b.includes(x));
 
 function Seg({ label, value, options, onChange, disabled }: { label: string; value: string; options: Array<[string, string]>; onChange: (v: string) => void; disabled?: boolean }) {
   return <div className="adm-field"><span className="adm-label">{label}</span>
@@ -75,12 +80,23 @@ async function fnError(data: any, error: any): Promise<string> {
   return error ? friendlyError(error) : "Terjadi kesalahan yang tidak dikenal.";
 }
 
-export default function AdminAccess({ sb, meId, unitId }: { sb: any; meId: string; unitId: string }) {
+/* refreshKey: naik ketika nama/pangkat akun yang sedang dipakai diubah dari kartu akun di menu samping (daftar dimuat ulang).
+   onIdentityChange: dipanggil setelah nama/pangkat satu akun tersimpan (page.tsx memuat ulang profil bila itu akun sendiri). */
+export default function AdminAccess({ sb, meId, unitId, refreshKey = 0, onIdentityChange }: {
+  sb: any; meId: string; unitId: string; refreshKey?: number; onIdentityChange?: (profileId: string, fullName: string, rankTitle: string | null) => void | Promise<void>;
+}) {
   const [rows, setRows] = useState<Account[]>([]), [busy, setBusy] = useState(true), [err, setErr] = useState(""), [msg, setMsg] = useState("");
   const [q, setQ] = useState("");
   const [edit, setEdit] = useState<Account | null>(null), [draft, setDraft] = useState<Draft | null>(null), [saving, setSaving] = useState(false), [formErr, setFormErr] = useState("");
   const [invite, setInvite] = useState<NewDraft | null>(null);
-  useEffect(() => { setFormErr(""); }, [invite?.full_name, invite?.email]);
+  useEffect(() => { setFormErr(""); }, [invite?.full_name, invite?.email, draft?.full_name, draft?.rank_title]);
+  // Escape menutup dialog yang terbuka (kecuali saat menyimpan)
+  useEffect(() => {
+    if (!edit && !invite) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape" && !saving) { e.preventDefault(); setEdit(null); setDraft(null); setInvite(null); } };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [edit, invite, saving]);
 
   const load = useCallback(async () => {
     setBusy(true); setErr("");
@@ -88,24 +104,45 @@ export default function AdminAccess({ sb, meId, unitId }: { sb: any; meId: strin
     if (error) setErr("Daftar akun tidak dapat dimuat: " + friendlyError(error)); else setRows((data || []) as Account[]);
     setBusy(false);
   }, [sb, unitId]);
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => { void load(); }, [load, refreshKey]);
 
   const shown = useMemo(() => { const k = q.trim().toLowerCase(); return k ? rows.filter(r => (r.full_name + " " + (r.rank_title || "") + " " + r.role + " " + (ROLE_LABEL[r.role] || "") + " " + depLabel(r.department_code)).toLowerCase().includes(k)) : rows; }, [rows, q]);
 
-  const openEdit = (a: Account) => { setEdit(a); setFormErr(""); setDraft({ role: a.role, department_code: a.department_code || "", is_department_head: a.is_department_head, stock_classes: a.stock_classes || DEFAULT_CLASSES, is_active: a.is_active }); };
+  /* Akun Admin (termasuk akun sendiri): hanya nama dan pangkat; peran/akses/hapus tidak tersedia. */
+  const identityOnly = (a: Account) => a.id === meId || a.role === "admin";
+  const openEdit = (a: Account) => { setEdit(a); setFormErr(""); setDraft({ full_name: a.full_name || "", rank_title: a.rank_title || "", role: a.role, department_code: a.department_code || "", is_department_head: a.is_department_head, stock_classes: a.stock_classes || DEFAULT_CLASSES, is_active: a.is_active }); };
+  const closeEdit = () => { setEdit(null); setDraft(null); };
   const saveEdit = async () => {
     if (!edit || !draft) return;
-    if (draft.is_department_head && !draft.department_code) { setFormErr("Kepala Departemen harus memiliki departemen."); return; }
+    const only = identityOnly(edit);
+    const name = tidyText(draft.full_name), rank = tidyText(draft.rank_title);
+    const bad = identityProblem(name, rank);
+    if (bad) { setFormErr(bad); return; }
+    if (!only && draft.is_department_head && !draft.department_code) { setFormErr("Kepala Departemen harus memiliki departemen."); return; }
+    const idChanged = name !== tidyText(edit.full_name) || rank !== tidyText(edit.rank_title);
+    // akun lama tanpa stock_classes: simpan seperti sebelumnya agar nilai bawaan tertulis
+    const accessChanged = !only && (draft.role !== edit.role || draft.department_code !== (edit.department_code || "") || draft.is_department_head !== edit.is_department_head
+      || draft.is_active !== edit.is_active || !edit.stock_classes || !sameSet(draft.stock_classes, edit.stock_classes));
+    if (!idChanged && !accessChanged) { closeEdit(); setMsg("Tidak ada perubahan: " + (edit.full_name || "akun")); return; }
     setSaving(true); setFormErr("");
-    // satu panggilan database: memeriksa pemanggil adalah Admin satuan, memvalidasi dan menulis log audit
-    const { error } = await sb.rpc("admin_update_account", { p_profile_id: edit.id, p_role: draft.role, p_department_code: draft.department_code || null, p_is_department_head: draft.is_department_head, p_stock_classes: draft.stock_classes, p_is_active: draft.is_active });
-    if (error) { setSaving(false); setFormErr("Tidak tersimpan: " + friendlyError(error)); return; }
-    if (!edit.is_active && draft.is_active) {
-      // akun yang dihapus juga diblokir akses masuknya; buka blokir itu juga
-      const r = await sb.functions.invoke("admin-manage-user", { body: { action: "restore", profile_id: edit.id } });
-      if (r.error || !r.data?.success) { setSaving(false); setFormErr("Tersimpan, tetapi akses masuk belum dapat dipulihkan: " + await fnError(r.data, r.error)); await load(); return; }
+    if (idChanged) {
+      // nama/pangkat lebih dulu: RPC terpisah yang juga berlaku untuk akun Admin, dengan log audit sendiri
+      const r = await saveAccountIdentity(sb, edit.id, name, rank);
+      if (!r.ok) { setSaving(false); setFormErr(r.missing ? IDENTITY_MISSING_TEXT : "Tidak tersimpan: " + r.message); return; }
+      setEdit(e => e && ({ ...e, full_name: r.fullName, rank_title: r.rankTitle })); // coba ulang tidak mengirim nama lagi
+      try { await onIdentityChange?.(edit.id, r.fullName, r.rankTitle); } catch { /* tampilan profil diperbarui saat dimuat ulang */ }
     }
-    setSaving(false); setEdit(null); setDraft(null); setMsg("Tersimpan: " + edit.full_name); await load();
+    if (accessChanged) {
+      // satu panggilan database: memeriksa pemanggil adalah Admin satuan, memvalidasi dan menulis log audit
+      const { error } = await sb.rpc("admin_update_account", { p_profile_id: edit.id, p_role: draft.role, p_department_code: draft.department_code || null, p_is_department_head: draft.is_department_head, p_stock_classes: draft.stock_classes, p_is_active: draft.is_active });
+      if (error) { setSaving(false); setFormErr((idChanged ? "Nama dan pangkat tersimpan, tetapi peran dan akses tidak tersimpan: " : "Tidak tersimpan: ") + friendlyError(error)); if (idChanged) await load(); return; }
+      if (!edit.is_active && draft.is_active) {
+        // akun yang dihapus juga diblokir akses masuknya; buka blokir itu juga
+        const r = await sb.functions.invoke("admin-manage-user", { body: { action: "restore", profile_id: edit.id } });
+        if (r.error || !r.data?.success) { setSaving(false); setFormErr("Tersimpan, tetapi akses masuk belum dapat dipulihkan: " + await fnError(r.data, r.error)); await load(); return; }
+      }
+    }
+    setSaving(false); closeEdit(); setMsg("Tersimpan: " + name); await load();
   };
 
   const removeAccount = async () => {
@@ -151,23 +188,33 @@ export default function AdminAccess({ sb, meId, unitId }: { sb: any; meId: strin
           <span className="adm-chip">{a.department_code ? depLabel(a.department_code) : "Tanpa departemen"}</span>
           {a.is_department_head && <span className="adm-chip">Kepala Departemen</span>}
           {!a.is_active && <span className="adm-chip is-bad">Nonaktif</span>}
+          {me && <span className="adm-chip">Akun Anda</span>}
         </div>
         <div className="adm-cls adm-cls-groups" aria-label="Akses stok">{seeAll(a.role) ? <span className="adm-all">Semua kelompok stok</span> : ACCESS_CHIPS.map(c => { const on = chipOn(c.classes, cls); return <span key={c.id} className={on ? "on" : ""} title={c.label + (on ? " diizinkan" : " tidak diizinkan")}><em className="dg-sr">{on ? "Diizinkan: " : "Tidak diizinkan: "}</em>{c.label}</span>; })}</div>
-        <button type="button" className="dg-btn adm-manage" disabled={me || a.role === "admin"} onClick={() => openEdit(a)}>{me ? "Akun Anda" : a.role === "admin" ? "Admin utama" : "Atur akses"}</button>
+        <button type="button" className="dg-btn adm-manage" aria-haspopup="dialog" aria-label={(identityOnly(a) ? "Ubah nama & pangkat " : "Atur akses ") + (a.full_name || "akun")} onClick={() => openEdit(a)}>{identityOnly(a) ? "Ubah nama & pangkat" : "Atur akses"}</button>
       </article>;
     })}{!shown.length && <p className="dg-note">Akun tidak ditemukan.</p>}</div>}
 
-    {edit && draft && <Portal><div className="dg-modal" data-lenis-prevent role="dialog" aria-modal="true" aria-label={"Atur akses " + edit.full_name} onMouseDown={e => { if (e.target === e.currentTarget && !saving) setEdit(null); }}>
+    {edit && draft && (() => {
+      const only = identityOnly(edit), self = edit.id === meId;
+      return <Portal><div className="dg-modal" data-lenis-prevent role="dialog" aria-modal="true" aria-label={(only ? "Ubah nama & pangkat " : "Atur akses ") + edit.full_name} onMouseDown={e => { if (e.target === e.currentTarget && !saving) closeEdit(); }}>
       <div className="dg-modal-card dg-editor adm-editor">
         <div className="adm-editor-head"><div className="adm-who"><i aria-hidden="true">{initials(edit.full_name)}</i><div><b>{edit.full_name}</b><small>{edit.rank_title || "—"}</small></div></div></div>
-        <Seg label="Peran" value={draft.role} onChange={v => setDraft(d => d && ({ ...d, role: v }))} options={[["viewer", ROLE_LABEL.viewer], ["operator", ROLE_LABEL.operator], ["officer", ROLE_LABEL.officer], ["commander", ROLE_LABEL.commander]]} />
-        <Seg label="Departemen" value={draft.department_code} onChange={v => setDraft(d => d && ({ ...d, department_code: v, is_department_head: v ? d.is_department_head : false }))} options={DEPTS} />
-        <Switch label="Kepala Departemen" checked={draft.is_department_head} disabled={!draft.department_code} hint={draft.department_code ? undefined : "Pilih departemen terlebih dahulu"} onChange={v => setDraft(d => d && ({ ...d, is_department_head: v }))} />
-        <ClassPicker value={draft.stock_classes} onChange={v => setDraft(d => d && ({ ...d, stock_classes: v }))} note={seeAll(draft.role) ? "Komandan selalu melihat semua kelompok stok." : undefined} />
-        <Switch label="Akun aktif" checked={draft.is_active} hint={draft.is_active ? undefined : "Akun nonaktif tidak dapat membuka data apa pun"} onChange={v => setDraft(d => d && ({ ...d, is_active: v }))} />
+        <div className="adm-inputs">
+          <label><span className="adm-label">Nama akun</span><input value={draft.full_name} maxLength={NAME_MAX} autoComplete="off" autoFocus={only} onChange={e => setDraft(d => d && ({ ...d, full_name: e.target.value }))} /></label>
+          <label><span className="adm-label">Pangkat</span><input value={draft.rank_title} maxLength={RANK_MAX} autoComplete="off" placeholder="mis. Letda" onChange={e => setDraft(d => d && ({ ...d, rank_title: e.target.value }))} /></label>
+        </div>
+        {only ? <p className="adm-hint">{self ? "Ini akun Anda sendiri. " : ""}Peran dan hak akses akun Admin tidak diubah di sini; hanya nama dan pangkat.</p> : <>
+          <Seg label="Peran" value={draft.role} onChange={v => setDraft(d => d && ({ ...d, role: v }))} options={[["viewer", ROLE_LABEL.viewer], ["operator", ROLE_LABEL.operator], ["officer", ROLE_LABEL.officer], ["commander", ROLE_LABEL.commander]]} />
+          <Seg label="Departemen" value={draft.department_code} onChange={v => setDraft(d => d && ({ ...d, department_code: v, is_department_head: v ? d.is_department_head : false }))} options={DEPTS} />
+          <Switch label="Kepala Departemen" checked={draft.is_department_head} disabled={!draft.department_code} hint={draft.department_code ? undefined : "Pilih departemen terlebih dahulu"} onChange={v => setDraft(d => d && ({ ...d, is_department_head: v }))} />
+          <ClassPicker value={draft.stock_classes} onChange={v => setDraft(d => d && ({ ...d, stock_classes: v }))} note={seeAll(draft.role) ? "Komandan selalu melihat semua kelompok stok." : undefined} />
+          <Switch label="Akun aktif" checked={draft.is_active} hint={draft.is_active ? undefined : "Akun nonaktif tidak dapat membuka data apa pun"} onChange={v => setDraft(d => d && ({ ...d, is_active: v }))} />
+        </>}
         {formErr && <p className="dg-note dg-err" role="alert">{formErr}</p>}
-        <div className="adm-actions"><button type="button" className="dg-btn adm-danger" onClick={removeAccount} disabled={saving}>Hapus akun</button><span className="adm-spacer" /><button type="button" className="dg-btn" onClick={() => setEdit(null)} disabled={saving}>Batal</button><button type="button" className="dg-btn dg-btn-accent" onClick={saveEdit} disabled={saving}>{saving ? "Menyimpan…" : "Simpan"}</button></div>
-      </div></div></Portal>}
+        <div className="adm-actions">{!only && <><button type="button" className="dg-btn adm-danger" onClick={removeAccount} disabled={saving}>Hapus akun</button><span className="adm-spacer" /></>}<button type="button" className="dg-btn" onClick={closeEdit} disabled={saving}>Batal</button><button type="button" className="dg-btn dg-btn-accent" onClick={saveEdit} disabled={saving}>{saving ? "Menyimpan…" : "Simpan"}</button></div>
+      </div></div></Portal>;
+    })()}
 
     {invite && <Portal><div className="dg-modal" data-lenis-prevent role="dialog" aria-modal="true" aria-label="Akun baru" onMouseDown={e => { if (e.target === e.currentTarget && !saving) setInvite(null); }}>
       <div className="dg-modal-card dg-editor adm-editor">
