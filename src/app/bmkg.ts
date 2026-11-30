@@ -109,6 +109,9 @@ export type WeatherOk = {
   wd_to: string | null;
   vs_text: string | null;
   vs_m: number | null;
+  /** Asal jarak pandang (2.1.8): "forecast" = entri prakiraan terdekat, "forecast-nearby" = entri BMKG lain ≤ 3 jam,
+      "metar:<ICAO>" = pengamatan METAR bandara terdekat (stasiun meteorologi BMKG), null = tidak ada. */
+  vs_source: string | null;
   tcc: number | null;
   tp: number | null;
   analysis_date: string | null;
@@ -439,6 +442,67 @@ export function parseBmkgMaritime(json: unknown, nowMs: number): MarineView | nu
   };
 }
 
+/* ------------------------------------------------------------------ jarak pandang: cadangan (2.1.8) */
+
+/** Entri BMKG lain yang dipakai bila entri terdekat tidak memuat jarak pandang: paling jauh 3 jam darinya. */
+export const VS_NEIGHBOR_MS = 3 * 3600_000;
+/** Cadangan terakhir: pengamatan METAR bandara terdekat pangkalan — diterbitkan stasiun meteorologi BMKG, disalurkan
+    API data publik aviationweather.gov (tanpa kunci): Halim Perdanakusuma (WIHH), lalu Soekarno-Hatta (WIII). */
+export const METAR_STATIONS: readonly string[] = ["WIHH", "WIII"];
+export const METAR_URL = "https://aviationweather.gov/api/data/metar?ids=" + METAR_STATIONS.join(",") + "&format=json&hours=3";
+export const METAR_MAX_AGE_MS = 3 * 3600_000;
+export const METAR_FRESH_MS = 20 * 60_000;
+export const METAR_TIMEOUT_MS = 3000;
+
+/** Meter → teks gaya BMKG: ≥ 9999 m "> 10 km", ≥ 5 km dibulatkan km, di bawahnya satu desimal ("4,5 km"). */
+export function visibilityText(m: number): string {
+  if (m >= 9999) return "> 10 km";
+  if (m >= 5000) return Math.round(m / 1000) + " km";
+  return String(Math.round(m / 100) / 10).replace(".", ",") + " km";
+}
+
+/** Jarak pandang (meter) dari METAR mentah: grup sesudah angin (dan sesudah grup arah angin berubah dddVddd);
+    "9999" → 10000, "CAVOK" → 10000; selain itu null. */
+export function metarVisibilityM(raw: string): number | null {
+  const toks = raw.trim().split(/\s+/);
+  const wi = toks.findIndex(t => /^(\d{3}|VRB)\d{2,3}(G\d{2,3})?(KT|MPS)$/.test(t));
+  if (wi < 0) return null;
+  for (let i = wi + 1; i < Math.min(toks.length, wi + 3); i++) {
+    const t = toks[i];
+    if (/^\d{3}V\d{3}$/.test(t)) continue;
+    if (t === "CAVOK") return 10000;
+    const m = /^(\d{4})(NDV)?$/.exec(t);
+    return m ? (Number(m[1]) >= 9999 ? 10000 : Number(m[1])) : null;
+  }
+  return null;
+}
+
+const metarTime = (o: Record<string, unknown>): number | null => {
+  const s = cleanNum(o.obsTime, 946684800, 4102444800);
+  return s !== null ? s * 1000 : parseUtcStamp(o.reportTime);
+};
+
+/** Jarak pandang dari respons JSON aviationweather.gov: stasiun sesuai urutan METAR_STATIONS, pengamatan terbaru
+    ≤ METAR_MAX_AGE_MS; rawOb diutamakan, lalu "visib" (mil laut statuta; "6+"/"10+" = > 10 km). */
+export function parseMetarVisibility(json: unknown, nowMs: number): { vsM: number; vsText: string; station: string; at: number } | null {
+  if (!Array.isArray(json)) return null;
+  for (const st of METAR_STATIONS) {
+    const obs = json.filter(isObj).filter(o => o.icaoId === st)
+      .map(o => ({ o, at: metarTime(o) }))
+      .filter((x): x is { o: Record<string, unknown>; at: number } => x.at !== null && nowMs - x.at >= -600_000 && nowMs - x.at <= METAR_MAX_AGE_MS)
+      .sort((a, b) => b.at - a.at);
+    for (const { o, at } of obs) {
+      let m = typeof o.rawOb === "string" ? metarVisibilityM(o.rawOb) : null;
+      if (m === null) {
+        if (o.visib === "6+" || o.visib === "10+") m = 10000;
+        else { const sm = cleanNum(o.visib, 0, 60); if (sm !== null) m = Math.round(sm * 1609.344); }
+      }
+      if (m !== null && m >= 0 && m <= 100000) return { vsM: m, vsText: visibilityText(m), station: st, at };
+    }
+  }
+  return null;
+}
+
 /* ------------------------------------------------------------------ respons */
 
 /** Rakit respons sukses dari prakiraan; null bila tidak ada entri yang cukup dekat dengan sekarang. */
@@ -446,6 +510,9 @@ export function buildWeatherPayload(fc: BmkgForecast, nowMs: number,
   meta: { adm4: string; fetchedAt: number; stale: boolean; marine: MarineView | null }): WeatherOk | null {
   const e = pickClosest(fc.entries, nowMs);
   if (!e) return null;
+  /* Jarak pandang: entri terdekat; bila kosong, entri BMKG lain yang memuatnya dalam ±3 jam (tetap data BMKG). */
+  const hasVs = (x: BmkgEntry) => x.vsText !== null || x.vsM !== null;
+  const vsEntry = hasVs(e) ? e : pickClosest(fc.entries.filter(hasVs), e.validAt, VS_NEIGHBOR_MS);
   const hour = Number(e.localDatetime.slice(11, 13));
   return {
     ok: true,
@@ -469,8 +536,9 @@ export function buildWeatherPayload(fc: BmkgForecast, nowMs: number,
     wd: e.wd,
     wd_id: compassId(e.wd, e.wdDeg),
     wd_to: e.wdTo,
-    vs_text: e.vsText,
-    vs_m: e.vsM,
+    vs_text: vsEntry ? vsEntry.vsText ?? (vsEntry.vsM !== null ? visibilityText(vsEntry.vsM) : null) : null,
+    vs_m: vsEntry ? vsEntry.vsM : null,
+    vs_source: vsEntry ? (vsEntry === e ? "forecast" : "forecast-nearby") : null,
     tcc: e.tcc,
     tp: e.tp,
     analysis_date: fc.analysisDate,
@@ -547,9 +615,12 @@ export type WeatherCache = {
   marineFailAt: { area: string; at: number } | null;
   /** Satu pemuatan yang sedang berjalan; permintaan serentak menunggu hasil yang sama (tanpa pengambilan ganda). */
   inflight: Promise<WeatherResponse> | null;
+  /** METAR terakhir yang berhasil diambil (cadangan jarak pandang) dan memo kegagalannya. */
+  metar: { at: number; json: unknown } | null;
+  metarFailAt: number | null;
 };
 export const newWeatherCache = (): WeatherCache =>
-  ({ forecast: null, marine: null, preferredAdm4: null, forecastFailAt: null, marineFailAt: null, inflight: null });
+  ({ forecast: null, marine: null, preferredAdm4: null, forecastFailAt: null, marineFailAt: null, inflight: null, metar: null, metarFailAt: null });
 /** Memo kegagalan masih berlaku? Selisih negatif kecil (jam tidak sinkron) dianggap masih berlaku — lebih hemat ke BMKG. */
 const failMemoActive = (at: number | null | undefined, nowMs: number) =>
   at != null && Math.abs(nowMs - at) < FAIL_MEMO_MS;
@@ -615,6 +686,19 @@ async function loadMarine(o: LoadOpts): Promise<MarineView | null> {
   return c && c.area === area && o.nowMs - c.at < FORECAST_STALE_MS ? parseBmkgMaritime(c.json, o.nowMs) : null;
 }
 
+/** Cadangan jarak pandang dari METAR (hanya dipanggil bila prakiraan BMKG tidak memuatnya); cache 20 menit, memo gagal. */
+async function loadMetar(o: LoadOpts): Promise<ReturnType<typeof parseMetarVisibility>> {
+  const c = o.cache.metar;
+  const cached = () => (c ? parseMetarVisibility(c.json, o.nowMs) : null);
+  if (c && o.nowMs - c.at >= 0 && o.nowMs - c.at < METAR_FRESH_MS) return cached();
+  if (failMemoActive(o.cache.metarFailAt, o.nowMs)) return cached();
+  let json: unknown = null;
+  try { json = await o.fetchJson(METAR_URL, METAR_TIMEOUT_MS); } catch { json = null; }
+  if (Array.isArray(json)) { o.cache.metar = { at: o.nowMs, json }; o.cache.metarFailAt = null; }
+  else o.cache.metarFailAt = o.nowMs;
+  return parseMetarVisibility(json, o.nowMs) ?? cached();
+}
+
 /** Ambil cuaca terkini BMKG (prakiraan adm4 + opsional maritim). Tidak pernah melempar. Permintaan serentak pada
     instance yang sama berbagi satu pemuatan (o.cache.inflight); setelah kegagalan, BMKG tidak dihubungi lagi selama
     FAIL_MEMO_MS — sehingga permintaan berulang (mis. URL dengan query acak yang melewati cache CDN) tidak
@@ -636,7 +720,13 @@ async function loadWeatherOnce(o: LoadOpts): Promise<WeatherResponse> {
       loadMarine(o).catch(() => null),
     ]);
     if (!f) return failed();
-    return buildWeatherPayload(f.fc, o.nowMs, { adm4: f.adm4, fetchedAt: f.at, stale: f.stale, marine }) ?? failed();
+    const out = buildWeatherPayload(f.fc, o.nowMs, { adm4: f.adm4, fetchedAt: f.at, stale: f.stale, marine });
+    if (!out) return failed();
+    if (out.vs_text === null && out.vs_m === null) {
+      const mt = await loadMetar(o).catch(() => null);
+      if (mt) { out.vs_text = mt.vsText; out.vs_m = mt.vsM; out.vs_source = "metar:" + mt.station; }
+    }
+    return out;
   } catch {
     return weatherFail(o.nowMs);
   }

@@ -6,7 +6,9 @@ import { createFetchJson, loadWeather, newWeatherCache, type WeatherCache } from
    (prakiraan cuaca per kelurahan; opsional prakiraan wilayah perairan BMKG Maritim), mengurai secara defensif
    (src/app/bmkg.ts) dan mengembalikan JSON ringkas. Gagal → HTTP 200 {ok:false, message:"Data BMKG tidak dapat
    dimuat"}; rincian galat tidak pernah dikirim ke klien. Lihat docs/ALNAV-DMS-WEATHER.md.
-   Env (opsional, bukan rahasia): BMKG_ADM4 (kode kelurahan, boleh daftar dipisah koma), BMKG_MARITIME_AREA. */
+   Env (opsional, bukan rahasia): BMKG_ADM4 (kode kelurahan, boleh daftar dipisah koma), BMKG_MARITIME_AREA.
+   2.1.8: jarak pandang tidak kosong — entri BMKG terdekat, entri BMKG lain ≤ 3 jam, lalu METAR WIHH/WIII (stasiun
+   meteorologi BMKG; lewat API data publik aviationweather.gov, tanpa kunci); asal dicatat di `vs_source`. */
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 15;

@@ -148,3 +148,16 @@ and the Hidrografi bar falls back to the labelled simulation (only while the nav
 Verified on the Vercel Preview (30 Nov 2026): live BMKG response and adm4 `31.72.02.1001` (Tanjung Priok); the
 browser-facing header on a success was `cache-control: public, max-age=300` (Vercel's CDN consumes `s-maxage`).
 Not verified yet: the maritime area file name (`BMKG_MARITIME_AREA` unset, so `marine` is `null`).
+
+## Visibility never empty (2.1.8, owner: "Jarak pandang jangan kosong")
+On 30 Nov 2026 the BMKG forecast entry closest to now had no `vs`/`vs_text`, so the card showed "—". The server now fills
+`vs_text`/`vs_m` from real sources only, in this order, and records which one in `vs_source`:
+1. `forecast` — the closest BMKG forecast entry (as before);
+2. `forecast-nearby` — another BMKG forecast entry with visibility, at most 3 h from the closest entry;
+3. `metar:WIHH` / `metar:WIII` — the latest METAR (≤ 3 h old) of Halim Perdanakusuma, then Soekarno-Hatta. METARs at
+   Indonesian airports are issued by BMKG meteorological stations; they are read from the public, key-less NOAA data API
+   `https://aviationweather.gov/api/data/metar?ids=WIHH,WIII&format=json&hours=3` (fetched only when 1–2 give nothing;
+   3 s timeout; cached 20 min per instance; 20 s failure memo). Visibility group after the wind group (`9999`/`CAVOK` →
+   "> 10 km", e.g. `8000` → "8 km", `0800` → "0,8 km"), else the `visib` field (statute miles; "6+" → "> 10 km").
+If none is available the card shows "—" (no value is ever invented). Tests: `node src/app/bmkg.test.mjs` (33/33).
+

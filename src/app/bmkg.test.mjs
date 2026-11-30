@@ -11,6 +11,7 @@ import {
   forecastUrl, maritimeUrl, parseBmkgMaritime, parseWaveRange, waveCodeFromHeight, waveCodeFromCategory, kmhToKnots,
   compassId, weatherIcon, tzOffsetHours, parseUtcStamp, parseLocalStamp, formatLocal, cleanNum, cleanText,
   HOMEPORT_ADM4_CANDIDATES, BMKG_ATTRIBUTION, WEATHER_FAIL_MESSAGE, FORECAST_FRESH_MS, FORECAST_STALE_MS, FAIL_MEMO_MS,
+  visibilityText, metarVisibilityM, parseMetarVisibility, METAR_URL, METAR_FRESH_MS,
 } from "./bmkg.ts";
 
 const fx = name => JSON.parse(readFileSync(new URL("./__fixtures__/" + name, import.meta.url), "utf8"));
@@ -22,7 +23,7 @@ const clone = v => JSON.parse(JSON.stringify(v));
 
 /* Kontrak klien (kunci tingkat atas respons sukses) — dipakai kartu Cuaca di Dasbor. Ubah bersama UI. */
 const OK_KEYS = ["ok", "source", "attribution", "adm4", "location", "valid_at", "local_datetime", "tz", "weather_desc", "weather_desc_en",
-  "weather_code", "icon", "is_day", "t", "hu", "ws", "ws_kmh", "wd_deg", "wd", "wd_id", "wd_to", "vs_text", "vs_m", "tcc", "tp",
+  "weather_code", "icon", "is_day", "t", "hu", "ws", "ws_kmh", "wd_deg", "wd", "wd_id", "wd_to", "vs_text", "vs_m", "vs_source", "tcc", "tp",
   "analysis_date", "fetched_at", "stale", "marine"];
 
 test("pengurai: fixture BMKG lengkap → lokasi + 10 entri terurut", () => {
@@ -514,3 +515,112 @@ test("createFetchJson: 200 JSON, non-2xx, JSON rusak, terlalu besar, waktu habis
     await new Promise(r => server.close(r));
   }
 });
+
+/* ---------------------------------------------------------------- jarak pandang tidak kosong (2.1.8) */
+
+/** Salinan fixture tanpa jarak pandang; `keep(entry)` = entri yang tetap memuatnya. */
+function withoutVs(json, keep = () => false) {
+  const c = clone(json);
+  const walk = v => {
+    if (Array.isArray(v)) { v.forEach(walk); return; }
+    if (v && typeof v === "object") {
+      if ("vs_text" in v || "vs" in v) { if (!keep(v)) { delete v.vs_text; delete v.vs; } }
+      else Object.values(v).forEach(walk);
+    }
+  };
+  walk(c);
+  return c;
+}
+const metarObs = (icaoId, atIso, rawOb, visib = "6+") => ({ icaoId, obsTime: Date.parse(atIso) / 1000, reportTime: atIso, rawOb, visib });
+
+test("jarak pandang: teks gaya BMKG dari meter", () => {
+  assert.equal(visibilityText(10000), "> 10 km");
+  assert.equal(visibilityText(9999), "> 10 km");
+  assert.equal(visibilityText(8000), "8 km");
+  assert.equal(visibilityText(4500), "4,5 km");
+  assert.equal(visibilityText(800), "0,8 km");
+});
+
+test("METAR mentah: grup jarak pandang sesudah angin", () => {
+  assert.equal(metarVisibilityM("METAR WIHH 301400Z 13004KT 8000 FEW020 27/24 Q1009 NOSIG"), 8000);
+  assert.equal(metarVisibilityM("WIHH 301400Z VRB02KT CAVOK 27/24 Q1009 NOSIG"), 10000);
+  assert.equal(metarVisibilityM("WIII 301400Z 14005KT 100V180 9999 SCT020 28/24 Q1009"), 10000);
+  assert.equal(metarVisibilityM("WIHH 301400Z 13004KT 0800NDV FG 25/25 Q1010"), 800);
+  assert.equal(metarVisibilityM("WIHH 301400Z 13004KT ////// 27/24"), null);
+  assert.equal(metarVisibilityM("bukan metar"), null);
+});
+
+test("METAR JSON: urutan stasiun, data basi diabaikan, cadangan visib", () => {
+  const now = T("2026-11-30T14:10:00Z");
+  const both = [metarObs("WIII", "2026-11-30T14:00:00Z", "WIII 301400Z 14005KT 9999 SCT020 28/24 Q1009"),
+    metarObs("WIHH", "2026-11-30T13:30:00Z", "WIHH 301330Z 13004KT 7000 FEW020 27/24 Q1009")];
+  assert.deepEqual(parseMetarVisibility(both, now), { vsM: 7000, vsText: "7 km", station: "WIHH", at: T("2026-11-30T13:30:00Z") });
+  const staleHalim = [metarObs("WIHH", "2026-11-30T09:00:00Z", "WIHH 300900Z 13004KT 6000 27/24"), both[0]];
+  assert.equal(parseMetarVisibility(staleHalim, now).station, "WIII");
+  const visibOnly = [metarObs("WIHH", "2026-11-30T14:00:00Z", "WIHH 301400Z ///// 27/24", "6+")];
+  assert.equal(parseMetarVisibility(visibOnly, now).vsText, "> 10 km");
+  const visibNum = [metarObs("WIHH", "2026-11-30T14:00:00Z", "rusak", 3)];
+  assert.equal(parseMetarVisibility(visibNum, now).vsM, 4828);
+  assert.equal(parseMetarVisibility({ error: "x" }, now), null);
+  assert.equal(parseMetarVisibility([], now), null);
+});
+
+test("prakiraan: entri terdekat tanpa jarak pandang → entri BMKG lain ≤ 3 jam; tidak ada → null", () => {
+  const now = T("2026-11-30T08:10:00Z"); // entri terdekat 09:00Z
+  const keepNeighbor = withoutVs(OK, e => e.utc_datetime?.startsWith("2026-11-30 06:00") || e.datetime?.startsWith("2026-11-30T06:00"));
+  const p = buildWeatherPayload(parseBmkgForecast(keepNeighbor), now, { adm4: "31.72.02.1001", fetchedAt: now, stale: false, marine: null });
+  assert.equal(p.valid_at, "2026-11-30T09:00:00.000Z");
+  assert.ok(p.vs_text, "jarak pandang diisi dari entri tetangga");
+  assert.equal(p.vs_source, "forecast-nearby");
+  const none = buildWeatherPayload(parseBmkgForecast(withoutVs(OK)), now, { adm4: "31.72.02.1001", fetchedAt: now, stale: false, marine: null });
+  assert.equal(none.vs_text, null);
+  assert.equal(none.vs_m, null);
+  assert.equal(none.vs_source, null);
+  const own = buildWeatherPayload(parseBmkgForecast(OK), now, { adm4: "31.72.02.1001", fetchedAt: now, stale: false, marine: null });
+  assert.equal(own.vs_source, "forecast");
+});
+
+test("prakiraan: hanya vs (meter) tanpa vs_text → teks dihitung", () => {
+  const now = T("2026-11-30T08:10:00Z");
+  const c = clone(OK);
+  const walk = v => { if (Array.isArray(v)) v.forEach(walk); else if (v && typeof v === "object") { if ("vs_text" in v) { delete v.vs_text; v.vs = 4500; } else Object.values(v).forEach(walk); } };
+  walk(c);
+  const p = buildWeatherPayload(parseBmkgForecast(c), now, { adm4: "31.72.02.1001", fetchedAt: now, stale: false, marine: null });
+  assert.equal(p.vs_text, "4,5 km");
+  assert.equal(p.vs_m, 4500);
+});
+
+test("layanan: tanpa jarak pandang BMKG → METAR (cache 20 menit, memo gagal); ada di BMKG → METAR tidak diambil", async () => {
+  const now = T("2026-11-30T08:10:00Z");
+  const metar = [metarObs("WIHH", "2026-11-30T08:00:00Z", "WIHH 300800Z 13008KT 9000 SCT020 31/24 Q1008")];
+  const noVs = withoutVs(OK);
+  const f = fakeFetch(url => (url === METAR_URL ? metar : url.includes("prakiraan-cuaca") ? noVs : undefined));
+  const cache = newWeatherCache();
+  const r = await loadWeather({ fetchJson: f, nowMs: now, cache });
+  assert.equal(r.ok, true);
+  assert.equal(r.vs_text, "9 km");
+  assert.equal(r.vs_m, 9000);
+  assert.equal(r.vs_source, "metar:WIHH");
+  const metarCalls = () => f.calls.filter(c => c.url === METAR_URL).length;
+  assert.equal(metarCalls(), 1);
+  assert.ok(f.calls.find(c => c.url === METAR_URL).timeoutMs <= 3000);
+  await loadWeather({ fetchJson: f, nowMs: now + 5 * 60_000, cache });
+  assert.equal(metarCalls(), 1, "METAR dari cache selama 20 menit");
+  await loadWeather({ fetchJson: f, nowMs: now + METAR_FRESH_MS + 60_000, cache });
+  assert.equal(metarCalls(), 2);
+
+  const down = fakeFetch(url => (url === METAR_URL ? null : url.includes("prakiraan-cuaca") ? noVs : undefined));
+  const c2 = newWeatherCache();
+  const r2 = await loadWeather({ fetchJson: down, nowMs: now, cache: c2 });
+  assert.equal(r2.ok, true);
+  assert.equal(r2.vs_text, null);
+  assert.equal(r2.vs_source, null);
+  await loadWeather({ fetchJson: down, nowMs: now + 5_000, cache: c2 });
+  assert.equal(down.calls.filter(c => c.url === METAR_URL).length, 1, "memo kegagalan METAR");
+
+  const withVs = fakeFetch(url => (url.includes("prakiraan-cuaca") ? OK : url === METAR_URL ? metar : undefined));
+  const r3 = await loadWeather({ fetchJson: withVs, nowMs: now, cache: newWeatherCache() });
+  assert.equal(r3.vs_source, "forecast");
+  assert.equal(withVs.calls.filter(c => c.url === METAR_URL).length, 0);
+});
+
