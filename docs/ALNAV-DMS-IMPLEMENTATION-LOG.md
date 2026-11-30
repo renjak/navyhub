@@ -237,3 +237,10 @@ Owner request (30 Nov 2026, "Kerjakan langsung"); pembaruan pemilik di hari yang
   function md5 = repo) and `alnav_demo_v216` (supabase/demo/v216.sql). Verified: Komandan lock trigger gone, 0 NRPs with
   "DEMO-" (38 plain), resupply_plans/resupply_plan_items/liferafts dropped, tide_entries/readiness_reports kept.
   Production: migration 20261130140000 NOT applied (release step after the 2.1.6 app is live).
+
+### 2026-11-30 — Versi 2.1.6 released to production (owner: "Produksi")
+- Deploy: feat/navyhub-operational-modules fast-forwarded 5ac43f8 → c3d9eee; production deployment
+  dpl_3hwCvpVymqoYtawPn5TR1yH1uU8J created from Preview dpl_7zGU4GpGxJUkPizYDY3vpHgQvyCX (commit 2d3cf65; c3d9eee differs
+  only in docs/memory).
+- Production DB (after the app was live): pre-check resupply_plans/resupply_plan_items/liferafts = 0/0/0 rows; migration
+  v216_drop_resupply_liferafts (repo 20261130140000): PENDING — the Supabase confirmation timed out; apply on the owner's go.

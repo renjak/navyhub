@@ -4,10 +4,11 @@ description: Current production release, in-flight version and pending approvals
 type: project
 ---
 
-- Production (navyhub.app): **Versi 2.1.5**, commit 5ac43f8 on feat/navyhub-operational-modules (= branch versi-2-1-5),
-  Vercel deployment dpl_7oe3bE8HxVuHF1NRMVi9ywkX1ZkY (30 Nov 2026 WIB), promoted from Preview dpl_GhakMNH5YJ5rix7xcXLGRmPfF4QG.
-  Production migrations applied 30 Nov 2026: v215_readiness_night_notices 20261130070621, v215_resupply_reference
-  20261130070828, v215_sensor_readings 20261130070908 (md5 = repo files). Previous: Versi 2.1.4 e863de7
+- Production (navyhub.app): **Versi 2.1.6**, feat/navyhub-operational-modules at c3d9eee (= branch versi-2-1-6; deployed build
+  from commit 2d3cf65, code-identical), Vercel deployment dpl_3hwCvpVymqoYtawPn5TR1yH1uU8J (30 Nov 2026 WIB). Production
+  migration v216_drop_resupply_liferafts NOT yet applied (confirmation timed out; app 2.1.6 does not use the tables).
+  Previous: Versi 2.1.5 5ac43f8 (dpl_7oe3bE8HxVuHF1NRMVi9ywkX1ZkY; migrations v215_readiness_night_notices 20261130070621,
+  v215_resupply_reference 20261130070828, v215_sensor_readings 20261130070908); Versi 2.1.4 e863de7
   (dpl_9R2BCKfhV7EKjJKPc4XgLD8Xow2v; archive_documents 20261130041138); Versi 2.1.3 c19cf7b (dpl_BBy4imJoWFBRNCmknGBmbq79ec6q).
 - Owner decision (30 Nov 2026): keep policy personnel_delete_manage as is (Admin/Komandan API delete possible; UI has none).
 - Versi 2.1.4 archive rules (owner): upload by admin/commander/officer/operator; delete ONLY DEPLOG (department LOG,
@@ -17,14 +18,9 @@ type: project
   (alnav_demo_komandan_lock, 30 Nov 2026); seed functions demo_seed_1..5 refreshed from seed.sql parts 2–6 and verified
   by md5 (30 Nov 2026), so demo_reset() keeps the real Komandan. 2.1.5 demo SQL applied 30 Nov 2026 (alnav_demo_v215, version 20261130070013; md5 = repo file).
 - Versi 2.1.5 contents (released): Laporan Kesiapan with fixed divisions (OPS Senbah/Navkom, SIN MPK/MB, LOG Minlog, EKA
-  dept-level) and Tarik kembali; Perintah Malam; Pengumuman; Rencana Bekal Ulang; NMEA sensor simulation (labelled,
-  memory-only) + onboard NMEA ingest (/api/gps hardware path, public.ingest_vessel_sensor); Rakit Penolong; Pasang Surut.
+  dept-level) and Tarik kembali; Perintah Malam; Pengumuman; NMEA sensor simulation (labelled,
+  memory-only) + onboard NMEA ingest (/api/gps hardware path, public.ingest_vessel_sensor); Pasang Surut. (Rencana Bekal Ulang and Rakit Penolong were removed in 2.1.6.)
   Spec: thesis ideas only, not its claims or PHP/LAN design. Optional follow-up: admin-manage-user LINKS for new tables.
-- Versi 2.1.6 (branch versi-2-1-6, Preview navyhub-git-versi-2-1-6-644warship-2118.vercel.app): UI clean-up, Rencana Bekal
-  Ulang + Rakit Penolong removed. Demo DB applied 30 Nov 2026: alnav_demo_seed_refresh_216 + alnav_demo_v216 (Komandan lock
-  removed, plain NRPs, demo tables resupply_plans/resupply_plan_items/liferafts dropped). Production NOT yet: on "produksi"
-  deploy the app first, THEN apply supabase/migrations/20261130140000_v216_drop_resupply_liferafts.sql (guard: tables empty;
-  rolled-back test 46/46).
 - Known open items: Supabase "leaked password protection" disabled (owner action in Dashboard); repo migration
   file versions differ from remote versions (history out of sync, documented in the implementation log).
 
