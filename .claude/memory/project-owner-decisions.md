@@ -39,6 +39,11 @@ type: project
   Side menu "PHST Logbook" renamed "Logbook"; no "Cari modul" box; no date under the greeting.
 - Colour rules (owner, 30 Nov 2026): sea-state bar is a green→red scale (left calm → right dangerous); 3D ship hotspot dots
   in Kondisi Teknis use ONLY green (siap dan aman) and red (ada masalah).
+- Dashboard corrections (owner, 30 Nov 2026, 2.1.7): no telemetry panel/toolbar on the dashboard 3D model; card title
+  "Status Kesiapan Kapal" (demo shows SIAP); under it only two lines "OPERASI : <nama>" and "BINPANG", one lit, set manually by
+  Komandan/Admin (not from ship condition); current operation "Laskar Sakti-26"; "Perintah Khusus" = Komandan's standing
+  extra order (editable, not per department); Perintah Malam shows its date/time; Cuaca from BMKG with BMKG's condition text
+  (never a bare "—"); Hidrografi sea-state bar green→red. Owner gave blanket approval to finish and release 2.1.7.
 - Use the EXISTING demo Supabase project for all demo tables (owner: no new database).
 - Base44 cancelled; keep GitHub + Next.js + Supabase + Vercel.
 
