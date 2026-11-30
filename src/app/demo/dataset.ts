@@ -692,7 +692,7 @@ const READINESS_DEFS: ReadyDef[] = [
   { d: 0, dept: "EKA", status: "draft", p: "siap", m: "siap_terbatas", l: "siap", by: ACC.fajar, t: "07:00",
     summary: "Radar navigasi berkedip pada skala 12 NM; radar kedua siap. (demo)" },
   { d: 0, dept: "LOG", status: "draft", p: "siap_terbatas", m: "siap", l: "siap_terbatas", by: ACC.bagus, t: "07:15",
-    summary: "Dua awak logistik sedang cuti. Rencana bekal ulang HSD sedang disusun. (demo)" },
+    summary: "Dua awak logistik sedang cuti. Pengisian ulang HSD sedang dijadwalkan. (demo)" },
   /* laporan divisi hari ini (struktur organisasi tetap; hanya singkatan resmi, tanpa kepanjangan) */
   { d: 0, dept: "OPS", division: "Senbah", status: "diajukan", p: "siap", m: "siap_terbatas", l: "siap", by: ACC.dimas, t: "06:40", sub: [ACC.dimas, "06:55"],
     summary: "Laporan Divisi Senbah: personel lengkap; satu peralatan divisi menunggu perawatan berkala. (demo)" },
@@ -703,7 +703,7 @@ const READINESS_DEFS: ReadyDef[] = [
   { d: 0, dept: "SIN", division: "MB", status: "draft", p: "siap_terbatas", m: "siap", l: "siap", by: ACC.rizky, t: "06:55",
     summary: "Laporan Divisi MB: satu awak divisi sedang cuti; tugas jaga ditutup awak lain. (demo)" },
   { d: 0, dept: "LOG", division: "Minlog", status: "diajukan", p: "siap", m: "siap", l: "siap_terbatas", by: ACC.bagus, t: "07:00", sub: [ACC.kabuzen, "07:30"],
-    summary: "Laporan Divisi Minlog: bahan makanan cukup; beberapa barang menunggu rencana bekal ulang. (demo)" },
+    summary: "Laporan Divisi Minlog: bahan makanan cukup; beberapa barang menunggu pengadaan. (demo)" },
 ];
 export const DEMO_NIGHT_ORDER_BODY = [
   "1. Kapal sandar di dermaga; tali tambat dan ganjal diperiksa setiap 2 jam oleh Bintara Jaga.",

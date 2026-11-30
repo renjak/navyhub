@@ -34,8 +34,12 @@
 --      Tetap ada: readiness_reports, night_orders, night_order_acks, crew_notices, tide_entries, vessel_sensor_readings
 --      dan semua helper bersama (demo_guard_v215_seed, demo_v215_*, readiness_can_*, write_audit_log, demo_row_cap, …).
 --      Baris audit lama milik tabel yang dihapus dibiarkan (dipangkas otomatis oleh private.demo_prune_audit).
+--      Dua ringkasan contoh Laporan Kesiapan yang menyebut "rencana bekal ulang" diganti teksnya (di demo_ensure_v215()
+--      dan pada baris contoh is_seed yang sudah ada; trigger pengguna readiness_reports dimatikan sementara di blok yang
+--      sama seperti penulisan ulang NRP). Baris buatan pengunjung tidak disentuh.
 --   Pemeriksaan akhir (raise exception bila gagal): kunci Komandan hilang, tidak ada NRP 'DEMO-<angka>', ketiga tabel
---   dan keempat fungsi hilang, demo_ensure_v215()/demo_reset_v215() tidak merujuknya.
+--   dan keempat fungsi hilang, demo_ensure_v215()/demo_reset_v215() tidak merujuknya, tidak ada ringkasan contoh
+--   Laporan Kesiapan yang masih menyebut "rencana bekal ulang".
 -- =====================================================================================
 
 do $guard$
@@ -194,7 +198,7 @@ begin
        'Radar navigasi berkedip pada skala 12 NM; radar kedua siap. (demo)'),
       (0, 'LOG', 'draft', 'siap_terbatas', 'siap', 'siap_terbatas', '6440d3a0-0000-4000-8000-0000000000a6'::uuid, '07:15',
        null::uuid, null, null::uuid, null, null,
-       'Dua awak logistik sedang cuti. Rencana bekal ulang HSD sedang disusun. (demo)'),
+       'Dua awak logistik sedang cuti. Pengisian ulang HSD sedang dijadwalkan. (demo)'),
       (0, 'OPS|Senbah', 'diajukan', 'siap', 'siap_terbatas', 'siap', '6440d3a0-0000-4000-8000-0000000000a3'::uuid, '06:40',
        '6440d3a0-0000-4000-8000-0000000000a3'::uuid, '06:55', null::uuid, null, null,
        'Laporan Divisi Senbah: personel lengkap; satu peralatan divisi menunggu perawatan berkala. (demo)'),
@@ -209,7 +213,7 @@ begin
        'Laporan Divisi MB: satu awak divisi sedang cuti; tugas jaga ditutup awak lain. (demo)'),
       (0, 'LOG|Minlog', 'diajukan', 'siap', 'siap', 'siap_terbatas', '6440d3a0-0000-4000-8000-0000000000a6'::uuid, '07:00',
        '6440d3a0-0000-4000-8000-0000000000a1'::uuid, '07:30', null::uuid, null, null,
-       'Laporan Divisi Minlog: bahan makanan cukup; beberapa barang menunggu rencana bekal ulang. (demo)')
+       'Laporan Divisi Minlog: bahan makanan cukup; beberapa barang menunggu pengadaan. (demo)')
     ) as d0(off, slot, status, p, m, l, by_id, t, sub_id, sub_t, ack_id, ack_t, note, summary)
     cross join lateral (select split_part(d0.slot, '|', 1) as dept, nullif(split_part(d0.slot, '|', 2), '') as division) s0
   loop
@@ -359,6 +363,38 @@ begin
 end
 $drop$;
 
+-- =================================================================================== 4. teks contoh Laporan Kesiapan
+/* Baris contoh (is_seed) yang sudah ada dengan dua ringkasan lama → teks baru (sama dengan demo_ensure_v215() di atas).
+   Trigger pengguna readiness_reports dimatikan SEMENTARA di blok yang sama (tanpa audit/updated_at baru), lalu dinyalakan
+   kembali dengan nama yang sama. Idempoten: tidak melakukan apa pun bila teks lama sudah tidak ada. */
+do $ready$
+declare
+  v_old1 constant text := 'Dua awak logistik sedang cuti. Rencana bekal ulang HSD sedang disusun. (demo)';
+  v_new1 constant text := 'Dua awak logistik sedang cuti. Pengisian ulang HSD sedang dijadwalkan. (demo)';
+  v_old2 constant text := 'Laporan Divisi Minlog: bahan makanan cukup; beberapa barang menunggu rencana bekal ulang. (demo)';
+  v_new2 constant text := 'Laporan Divisi Minlog: bahan makanan cukup; beberapa barang menunggu pengadaan. (demo)';
+  v_trg text[];
+  t text;
+  v_n bigint;
+begin
+  if not exists (select 1 from public.readiness_reports where is_seed and summary in (v_old1, v_old2)) then
+    return;
+  end if;
+  select coalesce(array_agg(tg.tgname::text order by tg.tgname), '{}') into v_trg
+  from pg_trigger tg where tg.tgrelid = 'public.readiness_reports'::regclass and not tg.tgisinternal and tg.tgenabled <> 'D';
+  foreach t in array v_trg loop
+    execute format('alter table public.readiness_reports disable trigger %I', t);
+  end loop;
+  update public.readiness_reports set summary = case when summary = v_old1 then v_new1 else v_new2 end
+  where is_seed and summary in (v_old1, v_old2);
+  get diagnostics v_n = row_count;
+  foreach t in array v_trg loop
+    execute format('alter table public.readiness_reports enable trigger %I', t);
+  end loop;
+  raise notice 'Ringkasan contoh Laporan Kesiapan diperbarui: % baris.', v_n;
+end
+$ready$;
+
 -- =================================================================================== isi contoh (idempoten)
 select public.demo_ensure_v215();
 
@@ -403,6 +439,9 @@ begin
       v_bad := v_bad || format(' NRP "DEMO-" masih ada di %s.%s.%s;', c.sch, c.tbl, c.col);
     end if;
   end loop;
+  if exists (select 1 from public.readiness_reports where is_seed and summary ~* 'rencana bekal ulang') then
+    v_bad := v_bad || ' ringkasan contoh Laporan Kesiapan masih menyebut rencana bekal ulang;';
+  end if;
   if v_bad <> '' then
     raise exception 'Pemeriksaan v216.sql gagal:%', v_bad;
   end if;

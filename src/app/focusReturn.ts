@@ -66,7 +66,7 @@ export function useFocusAfterReload(version: unknown) {
     - Awal: kartu dialog difokus setelah terpasang (isian autoFocus didahulukan) sehingga pembaca layar membaca judul.
     - Selama proses (busy) tombol yang sedang difokus menjadi nonaktif dan fokus jatuh ke <body>; setelah proses selesai
       (mis. konfirmasi gagal, dialog tetap terbuka) fokus dikembalikan ke elemen terakhir di dialog, atau ke kartu.
-      Hanya dialog paling atas yang melakukannya (dialog bertumpuk, mis. konfirmasi di atas Rencana Bekal Ulang).
+      Hanya dialog paling atas yang melakukannya (dialog bertumpuk, mis. konfirmasi di atas dialog lain).
     - Saat ditutup: fokus kembali ke tombol pembuka; bila tombol itu sudah hilang atau nonaktif (kartu dirender ulang
       setelah aksi), ke `returnFocus()` (mis. kartu yang diperbarui atau catatan status). */
 export function useDialogFocus(busy: boolean, returnFocus?: FocusTarget) {
