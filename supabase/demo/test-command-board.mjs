@@ -73,6 +73,18 @@ ok(sql.includes(`'${ds.DEMO_READINESS_SIN_NOTE}'`), "v217.sql: Catatan Komandan 
 ok(!/\(0, '[A-Z|a-zA-Z]+', '[a-z]+', [^)]*'tidak_siap'/.test(sql), "v217.sql: tidak ada baris hari ini (offset 0) dengan tidak_siap");
 const ensureSrc = sql.slice(sql.indexOf("create or replace function public.demo_ensure_v215()"), sql.indexOf("create or replace function public.demo_reset_v215()"));
 ok(ensureSrc.length > 1000 && !ensureSrc.includes("tidak_siap"), "demo_ensure_v215() versi 2.1.7 tanpa tidak_siap");
+/* Perintah Malam contoh selaras dengan SIAP (butir 3 baru), teks identik TS ↔ demo_ensure_v215() ↔ blok $night$ */
+const nightLines = ds.DEMO_NIGHT_ORDER_BODY.split("\n");
+const nightBlock = sql.slice(sql.indexOf("do $night$"), sql.indexOf("end\n$night$;"));
+const vNew = nightBlock.slice(nightBlock.indexOf("v_new constant text"), nightBlock.indexOf("v_trg text[]"));
+const sqlLine = l => l === nightLines[nightLines.length - 1] ? `'${l.replace(/'/g, "''")}'` : `E'${l.replace(/'/g, "''")}\\n'`;
+ok(nightLines.length === 5 && !/Mesin utama 2 dalam perbaikan|dalam perbaikan/.test(ds.DEMO_NIGHT_ORDER_BODY) && /^3\. Mesin utama dan generator siap;/.test(nightLines[2]),
+  "Perintah Malam contoh hari ini selaras SIAP (butir 3 tidak lagi menyebut mesin dalam perbaikan)");
+ok(nightLines.every(l => ensureSrc.includes(sqlLine(l))), "v217.sql demo_ensure_v215(): Perintah Malam contoh identik dengan TS");
+ok(nightBlock.length > 500 && nightLines.every(l => vNew.includes(sqlLine(l))), "v217.sql blok $night$: teks baru identik dengan TS");
+ok(!ensureSrc.includes("Mesin utama 2 dalam perbaikan"), "demo_ensure_v215() tanpa butir 3 lama");
+const d215Night = d215.night_orders?.find(o => o.order_date === today);
+ok(d215Night?.body === ds.DEMO_NIGHT_ORDER_BODY && d215Night?.status === "terbit", "mesin offline: Perintah Malam hari ini = teks baru, terbit");
 
 const board = d217.command_board;
 ok(board.length === 1, "satu baris papan contoh");
