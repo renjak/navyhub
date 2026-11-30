@@ -72,4 +72,6 @@ type: project
 - Account name & rank (owner, 30 Nov 2026, 2.1.8): editable by the Admin in the ship app (Administration + own sidebar
   account card) and in the web demo by the active web user (KABUZEN, demo admin). DB function
   public.admin_update_account_identity (active Admin of the unit only; identity columns only; audited).
+- Weather follows the ship (owner, 2.1.8: "Data BMKG-nya sesuai lokasi GPS Admin"): /api/weather?lat&lon from the stored
+  Admin/ship fix → nearest BMKG desa (src/app/data/bmkg-desa.json from geografis, MIT) + nearest METAR.
 

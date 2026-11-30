@@ -21,3 +21,8 @@ type: reference
 
 **Why:** these took several sessions to discover.
 **How to apply:** follow the release steps verbatim; never deploy without the owner's go-ahead.
+- Cloud env "navyhub" allowlist (owner-approved 30 Nov 2026) also has mcp.figma.com, api.bmkg.go.id, cuaca.bmkg.go.id,
+  peta-maritim.bmkg.go.id, aviationweather.gov. Node's fetch ignores the proxy: run local servers with
+  NODE_USE_ENV_PROXY=1 NODE_EXTRA_CA_CERTS=/root/.ccr/ca-bundle.crt to reach real hosts. cuaca.bmkg.go.id is behind a
+  Cloudflare browser challenge (unusable server-side); api.bmkg.go.id accepts adm4 only.
+

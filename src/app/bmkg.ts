@@ -112,6 +112,9 @@ export type WeatherOk = {
   /** Asal jarak pandang (2.1.8): "forecast" = entri prakiraan terdekat, "forecast-nearby" = entri BMKG lain ≤ 3 jam,
       "metar:<ICAO>" = pengamatan METAR bandara terdekat (stasiun meteorologi BMKG), null = tidak ada. */
   vs_source: string | null;
+  /** 2.1.8: titik acuan (posisi kapal terbulatkan) atau null = pangkalan; jarak titik itu ke desa/kelurahan BMKG (km). */
+  position: GeoPoint | null;
+  near_km: number | null;
   tcc: number | null;
   tp: number | null;
   analysis_date: string | null;
@@ -442,6 +445,60 @@ export function parseBmkgMaritime(json: unknown, nowMs: number): MarineView | nu
   };
 }
 
+/* ------------------------------------------------------------------ posisi kapal → wilayah BMKG (2.1.8) */
+/* Pemilik: "Data BMKG-nya sesuai lokasi GPS Admin". API publik BMKG hanya menerima kode desa/kelurahan (adm4), jadi
+   posisi kapal (GPS Admin tersimpan) dipetakan ke adm4 terdekat memakai indeks titik desa/kelurahan
+   (src/app/data/bmkg-desa.json, dari paket geografis 1.3.2, MIT; kode Kemendagri) — kandidat berikutnya dicoba bila
+   kode terdekat tidak dikenal BMKG. Tanpa posisi: kandidat pangkalan (Tanjung Priok) seperti sebelumnya. */
+export type GeoPoint = { lat: number; lon: number };
+/** Pangkalan (Kel. Tanjung Priok, koordinat BMKG) — titik acuan bila posisi kapal tidak diketahui. */
+export const HOMEPORT: GeoPoint = { lat: -6.1088734921, lon: 106.8791491018 };
+/** Posisi dibulatkan ke 0,02° (≈ 2 km) agar cache server/CDN tetap efektif saat kapal bergerak. */
+export const POSITION_STEP = 0.02;
+/** Desa/kelurahan terdekat yang dicoba (berurutan) dan jarak terjauhnya. */
+export const NEAREST_ADM4 = 4;
+export const NEAREST_MAX_KM = 300;
+
+/** lat/lon dari query (string/angka) → titik terbulatkan di wilayah Indonesia, atau null bila tidak sah. */
+export function parsePosition(lat: unknown, lon: unknown): GeoPoint | null {
+  const a = cleanNum(lat, -12, 7), b = cleanNum(lon, 94, 142);
+  if (a === null || b === null) return null;
+  const r = (v: number) => Number((Math.round(v / POSITION_STEP) * POSITION_STEP).toFixed(2));
+  return { lat: r(a), lon: r(b) };
+}
+
+/** Jarak lingkaran besar (km). */
+export function kmBetween(a: GeoPoint, b: GeoPoint): number {
+  const rad = Math.PI / 180, dLat = (b.lat - a.lat) * rad, dLon = (b.lon - a.lon) * rad;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(dLon / 2) ** 2;
+  return 2 * 6371 * Math.asin(Math.min(1, Math.sqrt(h)));
+}
+
+/** Indeks ringkas: kode adm4 tanpa titik (dipisah koma) dan koordinat dalam 1e-5 derajat. */
+export type DesaIndex = { codes: string; lat: number[]; lon: number[] };
+const desaCodes = new WeakMap<DesaIndex, string[]>();
+const dotted = (c: string) => c.slice(0, 2) + "." + c.slice(2, 4) + "." + c.slice(4, 6) + "." + c.slice(6);
+
+/** k kode adm4 terdekat dari titik p (terurut dekat → jauh), maksimum NEAREST_MAX_KM. */
+export function nearestAdm4(index: DesaIndex | null | undefined, p: GeoPoint, k = NEAREST_ADM4): { adm4: string; km: number }[] {
+  if (!index || typeof index.codes !== "string" || !Array.isArray(index.lat) || !Array.isArray(index.lon)) return [];
+  let codes = desaCodes.get(index);
+  if (!codes) { codes = index.codes.split(","); desaCodes.set(index, codes); }
+  const n = Math.min(codes.length, index.lat.length, index.lon.length);
+  const cosLat = Math.cos((p.lat * Math.PI) / 180);
+  const best: { i: number; d: number }[] = [];
+  for (let i = 0; i < n; i++) {
+    const dy = index.lat[i] / 1e5 - p.lat, dx = (index.lon[i] / 1e5 - p.lon) * cosLat, d = dx * dx + dy * dy;
+    if (best.length < k || d < best[best.length - 1].d) {
+      best.push({ i, d }); best.sort((x, y) => x.d - y.d);
+      if (best.length > k) best.pop();
+    }
+  }
+  return best
+    .map(b => ({ adm4: dotted(codes![b.i]), km: kmBetween(p, { lat: index.lat[b.i] / 1e5, lon: index.lon[b.i] / 1e5 }) }))
+    .filter(x => ADM4_RE.test(x.adm4) && x.km <= NEAREST_MAX_KM);
+}
+
 /* ------------------------------------------------------------------ jarak pandang: cadangan (2.1.8) */
 
 /** Entri BMKG lain yang dipakai bila entri terdekat tidak memuat jarak pandang: paling jauh 3 jam darinya. */
@@ -450,6 +507,16 @@ export const VS_NEIGHBOR_MS = 3 * 3600_000;
     API data publik aviationweather.gov (tanpa kunci): Halim Perdanakusuma (WIHH), lalu Soekarno-Hatta (WIII). */
 export const METAR_STATIONS: readonly string[] = ["WIHH", "WIII"];
 export const METAR_URL = "https://aviationweather.gov/api/data/metar?ids=" + METAR_STATIONS.join(",") + "&format=json&hours=3";
+/** Koordinat stasiun bawaan (dipakai bila respons tidak memuat lat/lon). */
+const METAR_COORDS: Readonly<Record<string, GeoPoint>> = { WIHH: { lat: -6.2666, lon: 106.891 }, WIII: { lat: -6.125, lon: 106.659 } };
+/** Dengan posisi kapal: semua METAR dalam kotak ±METAR_BOX_DEG di sekitarnya; dipilih stasiun terdekat ≤ METAR_MAX_KM. */
+export const METAR_BOX_DEG = 1.5;
+export const METAR_MAX_KM = 200;
+export function metarUrl(p: GeoPoint | null | undefined): string {
+  if (!p) return METAR_URL;
+  const f = (v: number) => v.toFixed(2);
+  return `https://aviationweather.gov/api/data/metar?bbox=${f(p.lat - METAR_BOX_DEG)},${f(p.lon - METAR_BOX_DEG)},${f(p.lat + METAR_BOX_DEG)},${f(p.lon + METAR_BOX_DEG)}&format=json&hours=3`;
+}
 export const METAR_MAX_AGE_MS = 3 * 3600_000;
 export const METAR_FRESH_MS = 20 * 60_000;
 export const METAR_TIMEOUT_MS = 3000;
@@ -487,12 +554,22 @@ const metarTime = (o: Record<string, unknown>): number | null => {
   return s !== null ? s * 1000 : parseUtcStamp(o.reportTime);
 };
 
-/** Jarak pandang dari respons JSON aviationweather.gov: stasiun sesuai urutan METAR_STATIONS, pengamatan terbaru
-    ≤ METAR_MAX_AGE_MS; rawOb diutamakan, lalu "visib" (mil laut statuta; "6+"/"10+" = > 10 km). */
-export function parseMetarVisibility(json: unknown, nowMs: number): { vsM: number; vsText: string; station: string; at: number } | null {
+/** Jarak pandang dari respons JSON aviationweather.gov: stasiun terdekat dari titik acuan (posisi kapal; bawaan
+    pangkalan) lebih dulu, maksimum METAR_MAX_KM; pengamatan terbaru ≤ METAR_MAX_AGE_MS; rawOb diutamakan, lalu
+    "visib" (mil statuta; "6+"/"10+" = > 10 km). */
+export function parseMetarVisibility(json: unknown, nowMs: number, at: GeoPoint = HOMEPORT): { vsM: number; vsText: string; station: string; at: number; km: number | null } | null {
   if (!Array.isArray(json)) return null;
-  for (const st of METAR_STATIONS) {
-    const obs = json.filter(isObj).filter(o => o.icaoId === st)
+  const rows = json.filter(isObj).filter(o => typeof o.icaoId === "string" && /^[A-Z0-9]{4}$/.test(o.icaoId));
+  const where = (st: string): GeoPoint | null => {
+    const o = rows.find(r => r.icaoId === st && cleanNum(r.lat, -90, 90) !== null && cleanNum(r.lon, -180, 180) !== null);
+    return o ? { lat: Number(o.lat), lon: Number(o.lon) } : METAR_COORDS[st] ?? null;
+  };
+  const stations = [...new Set(rows.map(r => r.icaoId as string))]
+    .map(st => { const p = where(st); return { st, km: p ? kmBetween(at, p) : null }; })
+    .filter(x => x.km === null ? METAR_STATIONS.includes(x.st) : x.km <= METAR_MAX_KM)
+    .sort((a, b) => (a.km ?? 1e9) - (b.km ?? 1e9) || METAR_STATIONS.indexOf(a.st) - METAR_STATIONS.indexOf(b.st));
+  for (const { st, km } of stations) {
+    const obs = rows.filter(o => o.icaoId === st)
       .map(o => ({ o, at: metarTime(o) }))
       .filter((x): x is { o: Record<string, unknown>; at: number } => x.at !== null && nowMs - x.at >= -600_000 && nowMs - x.at <= METAR_MAX_AGE_MS)
       .sort((a, b) => b.at - a.at);
@@ -502,7 +579,7 @@ export function parseMetarVisibility(json: unknown, nowMs: number): { vsM: numbe
         if (o.visib === "6+" || o.visib === "10+") m = 10000;
         else { const sm = cleanNum(o.visib, 0, 60); if (sm !== null) m = Math.round(sm * 1609.344); }
       }
-      if (m !== null && m >= 0 && m <= 100000) return { vsM: m, vsText: visibilityText(m), station: st, at };
+      if (m !== null && m >= 0 && m <= 100000) return { vsM: m, vsText: visibilityText(m), station: st, at, km: km === null ? null : Math.round(km) };
     }
   }
   return null;
@@ -512,7 +589,7 @@ export function parseMetarVisibility(json: unknown, nowMs: number): { vsM: numbe
 
 /** Rakit respons sukses dari prakiraan; null bila tidak ada entri yang cukup dekat dengan sekarang. */
 export function buildWeatherPayload(fc: BmkgForecast, nowMs: number,
-  meta: { adm4: string; fetchedAt: number; stale: boolean; marine: MarineView | null }): WeatherOk | null {
+  meta: { adm4: string; fetchedAt: number; stale: boolean; marine: MarineView | null; position?: GeoPoint | null }): WeatherOk | null {
   const e = pickClosest(fc.entries, nowMs);
   if (!e) return null;
   /* Jarak pandang: entri terdekat; bila kosong, entri BMKG lain yang memuatnya dalam ±3 jam (tetap data BMKG). */
@@ -544,6 +621,9 @@ export function buildWeatherPayload(fc: BmkgForecast, nowMs: number,
     vs_text: vsEntry ? vsEntry.vsText ?? (vsEntry.vsM !== null ? visibilityText(vsEntry.vsM) : null) : null,
     vs_m: vsEntry ? vsEntry.vsM : null,
     vs_source: vsEntry ? (vsEntry === e ? "forecast" : "forecast-nearby") : null,
+    position: meta.position ?? null,
+    near_km: meta.position && fc.location.lat !== null && fc.location.lon !== null
+      ? Math.round(kmBetween(meta.position, { lat: fc.location.lat, lon: fc.location.lon }) * 10) / 10 : null,
     tcc: e.tcc,
     tp: e.tp,
     analysis_date: fc.analysisDate,
@@ -611,21 +691,29 @@ export function createFetchJson(fetchImpl?: typeof fetch): FetchJson {
 }
 
 export type WeatherCache = {
-  forecast: { at: number; adm4: string; fc: BmkgForecast } | null;
+  /** Prakiraan per adm4 (2.1.8: posisi kapal berpindah-pindah; paling banyak CACHE_MAX entri). */
+  forecasts: Map<string, { at: number; adm4: string; fc: BmkgForecast }>;
   marine: { at: number; area: string; json: unknown } | null;
   preferredAdm4: string | null;
-  /** Awal putaran prakiraan terakhir yang gagal (memo kegagalan, FAIL_MEMO_MS). */
+  /** Awal putaran prakiraan terakhir yang gagal (memo kegagalan, FAIL_MEMO_MS) dan daftar kandidat yang gagal. */
   forecastFailAt: number | null;
+  forecastFailKey: string | null;
   /** Awal pengambilan maritim terakhir yang gagal, per area. */
   marineFailAt: { area: string; at: number } | null;
-  /** Satu pemuatan yang sedang berjalan; permintaan serentak menunggu hasil yang sama (tanpa pengambilan ganda). */
-  inflight: Promise<WeatherResponse> | null;
-  /** METAR terakhir yang berhasil diambil (cadangan jarak pandang) dan memo kegagalannya. */
-  metar: { at: number; json: unknown } | null;
-  metarFailAt: number | null;
+  /** Pemuatan yang sedang berjalan per titik acuan; permintaan serentak untuk titik yang sama menunggu hasil yang sama. */
+  inflight: Map<string, Promise<WeatherResponse>>;
+  /** METAR per URL (kotak di sekitar posisi) dan memo kegagalannya. */
+  metars: Map<string, { at: number; json: unknown }>;
+  metarFail: Map<string, number>;
 };
+export const CACHE_MAX = 48;
 export const newWeatherCache = (): WeatherCache =>
-  ({ forecast: null, marine: null, preferredAdm4: null, forecastFailAt: null, marineFailAt: null, inflight: null, metar: null, metarFailAt: null });
+  ({ forecasts: new Map(), marine: null, preferredAdm4: null, forecastFailAt: null, forecastFailKey: null, marineFailAt: null, inflight: new Map(), metars: new Map(), metarFail: new Map() });
+/** Simpan ke Map dengan batas ukuran (entri tertua dibuang). */
+function putLimited<V>(m: Map<string, V>, k: string, v: V) {
+  m.delete(k); m.set(k, v);
+  while (m.size > CACHE_MAX) { const first = m.keys().next().value; if (first === undefined) break; m.delete(first); }
+}
 /** Memo kegagalan masih berlaku? Selisih negatif kecil (jam tidak sinkron) dianggap masih berlaku — lebih hemat ke BMKG. */
 const failMemoActive = (at: number | null | undefined, nowMs: number) =>
   at != null && Math.abs(nowMs - at) < FAIL_MEMO_MS;
@@ -639,19 +727,30 @@ type LoadOpts = {
   /** Jam dinding untuk anggaran waktu (bawaan Date.now). */
   clock?: () => number;
   budgetMs?: number;
+  /** 2.1.8: posisi kapal (terbulatkan, lihat parsePosition) dan indeks desa/kelurahan untuk adm4 terdekat. */
+  position?: GeoPoint | null;
+  desaIndex?: DesaIndex | null;
 };
 
 async function loadForecast(o: LoadOpts): Promise<{ adm4: string; fc: BmkgForecast; at: number; stale: boolean } | null> {
-  const c = o.cache.forecast;
-  if (c && o.nowMs - c.at >= 0 && o.nowMs - c.at < FORECAST_FRESH_MS && pickClosest(c.fc.entries, o.nowMs)) {
-    return { adm4: c.adm4, fc: c.fc, at: c.at, stale: false };
-  }
+  /* Kandidat: adm4 terdekat dari posisi kapal; tanpa posisi (atau tanpa indeks) → env + kandidat pangkalan. */
+  const near = o.position ? nearestAdm4(o.desaIndex, o.position, NEAREST_ADM4).map(x => x.adm4) : [];
+  const byPosition = near.length > 0;
+  const list = (byPosition ? near : adm4Candidates(o.adm4Env, o.cache.preferredAdm4)).slice(0, MAX_ADM4_ATTEMPTS);
+  const fresh = (adm4: string) => {
+    const c = o.cache.forecasts.get(adm4);
+    return c && o.nowMs - c.at >= 0 && o.nowMs - c.at < FORECAST_FRESH_MS && pickClosest(c.fc.entries, o.nowMs) ? c : null;
+  };
+  const first = list.find(a => fresh(a));
+  if (first && first === list[0]) { const c = fresh(first)!; return { adm4: c.adm4, fc: c.fc, at: c.at, stale: false }; }
   const clock = o.clock ?? Date.now;
   const start = clock();
   const budget = o.budgetMs ?? FETCH_BUDGET_MS;
-  const memo = failMemoActive(o.cache.forecastFailAt, o.nowMs);
-  const tried = memo ? [] : adm4Candidates(o.adm4Env, o.cache.preferredAdm4).slice(0, MAX_ADM4_ATTEMPTS);
-  for (const adm4 of tried) {
+  const key = list.join(",");
+  const memo = o.cache.forecastFailKey === key && failMemoActive(o.cache.forecastFailAt, o.nowMs);
+  for (const adm4 of memo ? [] : list) {
+    const c = fresh(adm4);
+    if (c) return { adm4: c.adm4, fc: c.fc, at: c.at, stale: false };
     const left = budget - (clock() - start);
     if (left < 500) break;
     let json: unknown = null;
@@ -660,14 +759,15 @@ async function loadForecast(o: LoadOpts): Promise<{ adm4: string; fc: BmkgForeca
     if (!fc) continue;
     if (fc.location.adm4 && fc.location.adm4 !== adm4) continue; // jawaban untuk wilayah lain: jangan dipakai
     if (!pickClosest(fc.entries, o.nowMs)) continue;
-    o.cache.forecast = { at: o.nowMs, adm4, fc };
-    o.cache.preferredAdm4 = adm4;
-    o.cache.forecastFailAt = null;
+    putLimited(o.cache.forecasts, adm4, { at: o.nowMs, adm4, fc });
+    if (!byPosition) o.cache.preferredAdm4 = adm4;
+    o.cache.forecastFailAt = null; o.cache.forecastFailKey = null;
     return { adm4, fc, at: o.nowMs, stale: false };
   }
-  if (!memo) o.cache.forecastFailAt = o.nowMs;
-  if (c && o.nowMs - c.at >= 0 && o.nowMs - c.at < FORECAST_STALE_MS && pickClosest(c.fc.entries, o.nowMs)) {
-    return { adm4: c.adm4, fc: c.fc, at: c.at, stale: true };
+  if (!memo) { o.cache.forecastFailAt = o.nowMs; o.cache.forecastFailKey = key; }
+  for (const adm4 of list) {
+    const c = o.cache.forecasts.get(adm4);
+    if (c && o.nowMs - c.at >= 0 && o.nowMs - c.at < FORECAST_STALE_MS && pickClosest(c.fc.entries, o.nowMs)) return { adm4: c.adm4, fc: c.fc, at: c.at, stale: true };
   }
   return null;
 }
@@ -691,17 +791,20 @@ async function loadMarine(o: LoadOpts): Promise<MarineView | null> {
   return c && c.area === area && o.nowMs - c.at < FORECAST_STALE_MS ? parseBmkgMaritime(c.json, o.nowMs) : null;
 }
 
-/** Cadangan jarak pandang dari METAR (hanya dipanggil bila prakiraan BMKG tidak memuatnya); cache 20 menit, memo gagal. */
+/** Cadangan jarak pandang dari METAR (hanya dipanggil bila prakiraan BMKG tidak memuatnya): stasiun terdekat dari
+    posisi kapal (kotak ±1,5°; tanpa posisi: WIHH/WIII); cache 20 menit per kotak, memo gagal 20 s. */
 async function loadMetar(o: LoadOpts, timeoutMs = METAR_TIMEOUT_MS): Promise<ReturnType<typeof parseMetarVisibility>> {
-  const c = o.cache.metar;
-  const cached = () => (c ? parseMetarVisibility(c.json, o.nowMs) : null);
+  const url = metarUrl(o.position);
+  const ref = o.position ?? HOMEPORT;
+  const c = o.cache.metars.get(url);
+  const cached = () => (c ? parseMetarVisibility(c.json, o.nowMs, ref) : null);
   if (c && o.nowMs - c.at >= 0 && o.nowMs - c.at < METAR_FRESH_MS) return cached();
-  if (failMemoActive(o.cache.metarFailAt, o.nowMs) || timeoutMs < 500) return cached();
+  if (failMemoActive(o.cache.metarFail.get(url), o.nowMs) || timeoutMs < 500) return cached();
   let json: unknown = null;
-  try { json = await o.fetchJson(METAR_URL, timeoutMs); } catch { json = null; }
-  if (Array.isArray(json)) { o.cache.metar = { at: o.nowMs, json }; o.cache.metarFailAt = null; }
-  else o.cache.metarFailAt = o.nowMs;
-  return parseMetarVisibility(json, o.nowMs) ?? cached();
+  try { json = await o.fetchJson(url, timeoutMs); } catch { json = null; }
+  if (Array.isArray(json)) { putLimited(o.cache.metars, url, { at: o.nowMs, json }); o.cache.metarFail.delete(url); }
+  else putLimited(o.cache.metarFail, url, o.nowMs);
+  return parseMetarVisibility(json, o.nowMs, ref) ?? cached();
 }
 
 /** Ambil cuaca terkini BMKG (prakiraan adm4 + opsional maritim). Tidak pernah melempar. Permintaan serentak pada
@@ -709,10 +812,11 @@ async function loadMetar(o: LoadOpts, timeoutMs = METAR_TIMEOUT_MS): Promise<Ret
     FAIL_MEMO_MS — sehingga permintaan berulang (mis. URL dengan query acak yang melewati cache CDN) tidak
     melipatgandakan permintaan ke BMKG atau waktu fungsi. */
 export function loadWeather(o: LoadOpts): Promise<WeatherResponse> {
-  const running = o.cache.inflight;
+  const k = o.position ? o.position.lat + "," + o.position.lon : "-";
+  const running = o.cache.inflight.get(k);
   if (running) return running;
-  const p: Promise<WeatherResponse> = loadWeatherOnce(o).finally(() => { if (o.cache.inflight === p) o.cache.inflight = null; });
-  o.cache.inflight = p;
+  const p: Promise<WeatherResponse> = loadWeatherOnce(o).finally(() => { if (o.cache.inflight.get(k) === p) o.cache.inflight.delete(k); });
+  o.cache.inflight.set(k, p);
   return p;
 }
 
@@ -727,7 +831,7 @@ async function loadWeatherOnce(o: LoadOpts): Promise<WeatherResponse> {
       loadMarine(o).catch(() => null),
     ]);
     if (!f) return failed();
-    const out = buildWeatherPayload(f.fc, o.nowMs, { adm4: f.adm4, fetchedAt: f.at, stale: f.stale, marine });
+    const out = buildWeatherPayload(f.fc, o.nowMs, { adm4: f.adm4, fetchedAt: f.at, stale: f.stale, marine, position: o.position ?? null });
     if (!out) return failed();
     if (out.vs_text === null && out.vs_m === null) {
       const left = TOTAL_BUDGET_MS - (clock() - started);

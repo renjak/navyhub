@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
-import { createFetchJson, loadWeather, newWeatherCache, type WeatherCache } from "../../bmkg";
+import { createFetchJson, loadWeather, newWeatherCache, parsePosition, type DesaIndex, type WeatherCache } from "../../bmkg";
+import desaIndexJson from "../../data/bmkg-desa.json";
 
 /* ALNAV DMS 2.1.7 — GET /api/weather: cuaca terkini dari BMKG untuk kartu "Cuaca" di Dasbor.
    Publik dan hanya-baca: tanpa login, tanpa rahasia, tanpa data unit/pengguna. Server mengambil API publik BMKG
@@ -8,7 +9,11 @@ import { createFetchJson, loadWeather, newWeatherCache, type WeatherCache } from
    dimuat"}; rincian galat tidak pernah dikirim ke klien. Lihat docs/ALNAV-DMS-WEATHER.md.
    Env (opsional, bukan rahasia): BMKG_ADM4 (kode kelurahan, boleh daftar dipisah koma), BMKG_MARITIME_AREA.
    2.1.8: jarak pandang tidak kosong — entri BMKG terdekat, entri BMKG lain ≤ 3 jam, lalu METAR WIHH/WIII (stasiun
-   meteorologi BMKG; lewat API data publik aviationweather.gov, tanpa kunci); asal dicatat di `vs_source`. */
+   meteorologi BMKG; lewat API data publik aviationweather.gov, tanpa kunci); asal dicatat di `vs_source`.
+   2.1.8 (pemilik: "Data BMKG-nya sesuai lokasi GPS Admin"): `?lat=&lon=` = posisi kapal (GPS Admin tersimpan),
+   dibulatkan ke 0,02°; prakiraan dari desa/kelurahan BMKG terdekat (src/app/data/bmkg-desa.json) dan METAR dari
+   bandara terdekat. Tanpa/tidak sah → pangkalan Tanjung Priok seperti sebelumnya. Posisi kapal sudah publik di web
+   demo (/api/demo-position), jadi tidak ada data baru yang terbuka. */
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 15;
@@ -26,8 +31,14 @@ const CACHE_OK_NO_VS = "public, max-age=60, s-maxage=60";
 const cache: WeatherCache = newWeatherCache();
 const fetchJson = createFetchJson();
 
-export async function GET() {
+const desaIndex = desaIndexJson as unknown as DesaIndex;
+
+export async function GET(req: Request) {
+  const q = new URL(req.url).searchParams;
+  const position = parsePosition(q.get("lat"), q.get("lon"));
   const body = await loadWeather({
+    position,
+    desaIndex,
     fetchJson,
     nowMs: Date.now(),
     cache,

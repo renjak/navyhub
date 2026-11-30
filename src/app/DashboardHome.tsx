@@ -405,6 +405,10 @@ export default function DashboardHome({ supabase: sb, unitId, userId, role, gree
 
   /* ---------- Cuaca: prakiraan BMKG terkini (/api/weather; tanpa rahasia, cache server ±15 menit) ---------- */
   const [wx, setWx] = useState<Wx>({ s: "loading" });
+  /* 2.1.8 (pemilik): cuaca BMKG mengikuti posisi GPS kapal (GPS Admin tersimpan), dibulatkan 0,02° (≈ 2 km) agar cache
+     tetap efektif; tanpa posisi → pangkalan. Dimuat ulang saat posisi terbulatkan berubah. */
+  const wxQuery = gps && Number.isFinite(gps.latitude) && Number.isFinite(gps.longitude)
+    ? "?lat=" + (Math.round(gps.latitude / 0.02) * 0.02).toFixed(2) + "&lon=" + (Math.round(gps.longitude / 0.02) * 0.02).toFixed(2) : "";
   const [wxTick, setWxTick] = useState(0);
   /* "Coba lagi" harus benar-benar sampai ke server: permintaan itu melewati cache browser (cache: "no-store"). */
   const wxNoStore = useRef(false);
@@ -416,7 +420,7 @@ export default function DashboardHome({ supabase: sb, unitId, userId, role, gree
     wxNoStore.current = false;
     (async () => {
       try {
-        const r = await fetch("/api/weather", { signal: ac.signal, cache: noStore ? "no-store" : "default", headers: { accept: "application/json" } });
+        const r = await fetch("/api/weather" + wxQuery, { signal: ac.signal, cache: noStore ? "no-store" : "default", headers: { accept: "application/json" } });
         const j: unknown = await r.json().catch(() => null);
         const d = parseWeather(j);
         const at = j && typeof j === "object" && typeof (j as Row).checked_at === "string" && Number.isFinite(Date.parse((j as Row).checked_at)) ? (j as Row).checked_at as string : null;
@@ -425,7 +429,7 @@ export default function DashboardHome({ supabase: sb, unitId, userId, role, gree
       finally { window.clearTimeout(to); }
     })();
     return () => { live = false; ac.abort(); window.clearTimeout(to); };
-  }, [wxTick]);
+  }, [wxTick, wxQuery]);
   useEffect(() => {
     const t = window.setInterval(() => { if (document.visibilityState !== "hidden") setWxTick(n => n + 1); }, 15 * 60_000);
     return () => window.clearInterval(t);

@@ -161,3 +161,21 @@ On 30 Nov 2026 the BMKG forecast entry closest to now had no `vs`/`vs_text`, so 
    "> 10 km", e.g. `8000` → "8 km", `0800` → "0,8 km"), else the `visib` field (statute miles; "6+" → "> 10 km").
 If none is available the card shows "—" (no value is ever invented). Tests: `node src/app/bmkg.test.mjs` (33/33).
 
+## Weather follows the ship's GPS (2.1.8, owner: "Data BMKG-nya sesuai lokasi GPS Admin")
+- The Dashboard calls `GET /api/weather?lat=<lat>&lon=<lon>` with the stored ship position (the Admin's Master GPS fix,
+  or onboard GPS), rounded to 0.02° (≈ 2 km) so server and CDN caches stay effective. Invalid/missing/outside Indonesia
+  (lat −12…7, lon 94…142) → homeport behaviour as before.
+- The public BMKG API only accepts `adm4` (verified 30 Nov 2026: `adm1/adm2/adm3` queries redirect to the
+  Cloudflare-protected cuaca.bmkg.go.id; the coordinate API there returns a browser challenge, unusable server-side).
+  So the position is mapped to the nearest desa/kelurahan with `src/app/data/bmkg-desa.json` (83,449 points; code +
+  coordinates only), built by `tools/bmkg-desa/build.mjs` from the npm package `geografis` 1.3.2 (MIT; Kemendagri codes
+  per Permendagri 72/2019 and 146.1-4717/2020). The 4 nearest codes (≤ 300 km) are tried in order; a code BMKG does not
+  know is skipped. Forecasts are cached per adm4 (max 48 entries, 15 min fresh / 6 h stale).
+- Visibility fallback METAR: `bbox` ±1.5° around the position, nearest station with a fresh observation ≤ 200 km.
+- Response adds `position` (rounded point or null) and `near_km` (distance to the BMKG desa).
+- Live check from the container (30 Nov 2026, real BMKG + aviationweather): no position → Tanjung Priok, "8 km"
+  (WIHH); −5.76/106.5 (sea near Kep. Seribu) → Pulau Tidung 5.1 km, "4,5 km" (WIII); Bandung → Kebon Pisang 0.3 km;
+  Surabaya → Ujung 1.3 km, "8 km" (WARR). Note: Node's built-in fetch ignores the container proxy — start the local
+  server with `NODE_USE_ENV_PROXY=1 NODE_EXTRA_CA_CERTS=/root/.ccr/ca-bundle.crt` to test against real hosts.
+- Not covered: BMKG maritime sea-state per area (needs the area polygons; `marine` stays null unless BMKG_MARITIME_AREA).
+
