@@ -4,6 +4,7 @@ import {
   DEMO_UNIT_ID, DEMO_USER_ID, DEMO_ARCHIVE_BUCKET, DEMO_ARCHIVE_MAX_BYTES, DEMO_ARCHIVE_TTL_MS, DEMO_ARCHIVE_UPLOADS_PER_HOUR,
   DEMO_ARCHIVE_MAX_FILES, DEMO_ARCHIVE_MAX_TOTAL_BYTES, DEMO_ARCHIVE_LINK_TTL_S, DEMO_ARCHIVE_INLINE_EXT, DEMO_ARCHIVE_MSG,
   DEMO_ARCHIVE_MAGIC_LEN, demoArchiveCheckFile, demoArchiveCheckRow, demoArchiveExt, demoArchiveMimeFor, demoArchivePathOk,
+  DEMO_KOMANDAN_LOCK_MSG, demoPersonnelFilterHitsKomandan,
 } from "../../../demo/dataset";
 
 /* Proxy demo web bersama (KABUZEN) → proyek Supabase DEMO (bukan produksi).
@@ -24,7 +25,12 @@ import {
    - Menolak berjalan bila DEMO_SUPABASE_URL menunjuk ke produksi, dan memeriksa tabel penanda
      demo_meta sebelum meneruskan. Bila tidak dapat meneruskan: 503 + header x-alnav-demo: offline
      (klien lalu beralih ke mesin lokal di browser).
-   - vessel_gps_positions TIDAK pernah lewat sini (posisi nyata tetap dari /api/demo-position). */
+   - vessel_gps_positions TIDAK pernah lewat sini (posisi nyata tetap dari /api/demo-position).
+   - Personel (Versi 2.1.4): POST/PATCH menerima semua kolom data personel (nama, pangkat, NRP, jabatan, departemen,
+     periode, TMT, tempat/tanggal lahir, pendidikan, keterangan, source_label, updated_at); id dibuang dan unit_id selalu
+     unit demo. Data personel Komandan KRI (data asli dari pemilik) dikunci: PATCH/DELETE personnel yang dapat mengenai
+     barisnya (filter id sama, atau bukan tepat satu id=eq.<uuid lain>) ditolak 403/42501 sebelum diteruskan; database
+     demo juga menolaknya (trigger demo_lock_komandan_personnel, supabase/demo/komandan-lock.sql). */
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -767,6 +773,10 @@ async function handle(req: NextRequest, path: string[] | undefined): Promise<Res
   }
   if (t.kind === "file") return serveFile(req, method, t.token);
   if (t.kind === "storage") return handleArchiveStorage(req, method, t);
+  if (t.kind === "table" && t.name === "personnel" && (method === "PATCH" || method === "DELETE")
+      && demoPersonnelFilterHitsKomandan(req.nextUrl.searchParams)) {
+    return fail(403, DEMO_KOMANDAN_LOCK_MSG, "42501");
+  }
   const allowed = t.kind === "health" ? "GH" : t.kind === "fn" ? "P" : t.spec.m;
   if (!allowed.includes(LETTER[method])) {
     return fail(405, method === "DELETE" ? "Hapus data tidak tersedia di demo." : "Metode tidak tersedia untuk sumber data ini di demo.", "ALNAV405", { allow: ALLOW });

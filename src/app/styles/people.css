@@ -1,0 +1,216 @@
+/* ALNAV DMS — Versi 2.1.4: Personel (daftar urut pangkat + dialog Tambah/Ubah). Aturan Logbook · Perintah Malam dan
+   Jaga Laut · Pasang Surut & Arus di bawah disiapkan untuk komponen versi berikutnya (belum dipasang di 2.1.4; tidak
+   berpengaruh pada halaman 2.1.4). Mengikuti tema dark-glass (dg-*); target sentuh ≥44px pada layar sentuh;
+   tanpa luapan horizontal pada 390/820/1180/1440 px (tabel menjadi kartu di wadah sempit). */
+
+/* ================= Personel ================= */
+.dg-ppl{gap:14px}
+.dg-ppl .dg-head-actions .dg-btn{min-height:44px}
+.dg-ppl-tools{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px}
+.dg-ppl-search{flex:1 1 280px;max-width:520px}
+.dg-ppl label.dg-ppl-search input:not([type=checkbox]):not([type=radio]){flex:1 1 auto;min-width:0;min-height:40px;padding:0;border:0;border-radius:0;background:transparent;box-shadow:none;outline:none}
+.dg-ppl label.dg-ppl-search:focus-within{outline:2px solid var(--dg-info);outline-offset:2px}
+.dg-ppl-search input[type=search]::-webkit-search-cancel-button{filter:invert(.8)}
+.dg-ppl-count{margin-left:auto;font-size:13px;color:var(--dg-dim);white-space:nowrap;font-variant-numeric:tabular-nums}
+
+.dg-ppl-list{container-type:inline-size;min-width:0}
+/* menimpa aturan global table{min-width:680px}, th{sticky/uppercase} dan td{max-width:300px;white-space:pre-wrap} */
+.dg-content .dg-ppl-table,.dg-ppl-table{width:100%;min-width:0;border-collapse:separate;border-spacing:0 6px;margin:-6px 0;font-size:13.5px;color:var(--dg-ink);table-layout:auto}
+.dg-content .dg-ppl-table th,.dg-ppl-table th{position:static;padding:4px 10px;background:transparent;color:var(--dg-dim);font-size:11.5px;font-weight:600;letter-spacing:.02em;text-transform:none;text-align:left;white-space:nowrap}
+.dg-content .dg-ppl-table td,.dg-ppl-table td{padding:10px;vertical-align:middle;background:var(--dg-well);border:0;color:var(--dg-ink);min-width:0;max-width:none;white-space:normal;overflow-wrap:anywhere;line-height:1.4}
+.dg-content .dg-ppl-table tbody tr:hover td{background:rgba(255,255,255,.06)}
+.dg-ppl-table td:first-child{border-radius:12px 0 0 12px}
+.dg-ppl-table td:last-child{border-radius:0 12px 12px 0}
+.dg-ppl-table td small{display:block;margin-top:2px;font-size:12px;color:var(--dg-dim)}
+.dg-ppl-table td small.is-warn{color:#F5C46B}
+.dg-content .dg-ppl-table td.dg-ppl-no,.dg-ppl-table td.dg-ppl-no{width:1%;white-space:nowrap}
+.dg-ppl-badge{display:inline-grid;place-items:center;min-width:32px;height:32px;padding:0 6px;box-sizing:border-box;border-radius:10px;background:rgba(127,178,229,.12);color:var(--dg-ink);font-weight:700;font-size:13px;font-variant-numeric:tabular-nums}
+.dg-ppl-name b{font-weight:600;font-size:14px}
+.dg-content .dg-ppl-table td.is-num,.dg-ppl-table td.is-num{font-variant-numeric:tabular-nums;white-space:nowrap}
+.dg-content .dg-ppl-table td.dg-ppl-actions,.dg-ppl-table td.dg-ppl-actions{width:1%;white-space:nowrap;text-align:right}
+.dg-ppl-actions .dg-btn{min-height:36px;padding:0 14px;font-size:13px}
+@media (pointer:coarse){.dg-ppl-actions .dg-btn{min-height:44px}}
+/* demo web: baris Komandan asli terkunci (pengganti tombol Ubah) */
+.dg-ppl-lock{display:inline-flex;align-items:center;gap:6px;max-width:15em;min-height:36px;padding:4px 10px;box-sizing:border-box;border-radius:999px;background:rgba(255,255,255,.05);box-shadow:inset 0 0 0 1px var(--dg-line);color:var(--dg-dim);font-size:12px;font-weight:600;line-height:1.3;text-align:left;white-space:normal;overflow-wrap:anywhere}
+.dg-ppl-lock svg{flex:none;width:14px;height:14px}
+
+/* kartu di wadah sempit (ponsel, iPad potret, iPad lanskap dengan sidebar) */
+@container (max-width:859px){
+  .dg-content .dg-ppl-table,.dg-ppl-table{display:block;margin:0;border-spacing:0}
+  .dg-ppl-table thead{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+  .dg-ppl-table tbody{display:flex;flex-direction:column;gap:8px}
+  .dg-ppl-table tr{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:12px;border-radius:12px;background:var(--dg-well)}
+  .dg-content .dg-ppl-table tbody tr:hover td{background:transparent}
+  .dg-content .dg-ppl-table td,.dg-ppl-table td{display:block;padding:0;background:transparent;border-radius:0}
+  .dg-content .dg-ppl-table td.dg-ppl-no,.dg-ppl-table td.dg-ppl-no{order:0;flex:none;width:auto}
+  .dg-ppl-table td.dg-ppl-name{order:1;flex:1 1 calc(100% - 150px);min-width:0}
+  .dg-content .dg-ppl-table td.dg-ppl-actions,.dg-ppl-table td.dg-ppl-actions{order:2;flex:none;width:auto}
+  .dg-ppl-table td.dg-ppl-meta{order:3;flex:1 1 140px}
+  .dg-content .dg-ppl-table td.is-num,.dg-ppl-table td.is-num{white-space:normal}
+  .dg-ppl-meta::before{content:attr(data-label);display:block;margin-bottom:1px;font-size:11.5px;color:var(--dg-dim)}
+  .dg-ppl-actions .dg-btn{min-height:44px}
+}
+
+/* ================= Dialog bersama ================= */
+.dg-modal-card.dg-editor.dg-ppl-dialog{width:min(560px,100%);gap:16px;scroll-padding-block:16px 112px}
+.dg-modal-card.dg-editor.dg-ppl-dialog.is-wide{width:min(760px,100%)}
+.dg-ppl-dialog:focus{outline:none}
+.dg-ppl-dhead{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+.dg-ppl-dhead small{display:block;font-size:12px;color:var(--dg-dim)}
+.dg-ppl-dhead h3{margin:2px 0 0;overflow-wrap:anywhere}
+.dg-ppl-dhead p{margin:4px 0 0;font-size:13.5px;line-height:1.45;color:var(--dg-muted)}
+.dg-ppl-x{flex:none;width:44px;height:44px;border-radius:12px;border:1px solid var(--dg-line);background:rgba(255,255,255,.05);color:var(--dg-ink);font-size:24px;line-height:1;cursor:pointer}
+.dg-ppl-x:hover{background:rgba(255,255,255,.1)}
+.dg-ppl-x:focus-visible,.dg-ppl-seg button:focus-visible,.dg-ppl-more>summary:focus-visible{outline:2px solid var(--dg-info);outline-offset:2px}
+.dg-ppl-dactions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:10px;position:sticky;bottom:-18px;margin:2px -18px 0;padding:12px 18px 2px;background:linear-gradient(180deg,rgba(9,18,31,0),#09121F 40%)}
+.dg-ppl-dactions .dg-btn{min-height:44px;padding:0 18px;font-size:14px}
+.dg-ppl-err{margin:0;font-size:13.5px;line-height:1.45}
+.dg-ppl-dactions .dg-ppl-err{flex:1 0 100%;padding:8px 12px;border-radius:10px;background:#09121F;box-shadow:inset 0 0 0 1px rgba(255,90,95,.4);text-align:left}
+.dg-modal-card.dg-ppl-dialog :is(input,select,textarea):focus-visible{outline:2px solid var(--dg-info);outline-offset:2px}
+
+.dg-ppl-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}
+.dg-ppl-field{display:flex;flex-direction:column;gap:6px;min-width:0}
+.dg-ppl-field.is-wide{grid-column:1/-1}
+.dg-editor .dg-ppl-label,.dg-ppl-label{display:flex;flex-direction:row;align-items:baseline;gap:8px;font-size:13.5px;font-weight:600;color:var(--dg-ink-2)}
+.dg-ppl-label em{font-style:normal;font-size:11.5px;font-weight:600;color:#FFB3B5}
+.dg-ppl-label em.is-opt{color:var(--dg-dim);font-weight:500}
+.dg-editor.dg-ppl-dialog .dg-ppl-field input,.dg-editor.dg-ppl-dialog .dg-ppl-field select,.dg-editor.dg-ppl-dialog .dg-ppl-field textarea{min-height:48px;font-size:16px}
+.dg-editor.dg-ppl-dialog .dg-ppl-field textarea{min-height:84px;resize:vertical;line-height:1.45}
+.dg-editor.dg-ppl-dialog .dg-ppl-field input[aria-invalid=true],.dg-editor.dg-ppl-dialog .dg-ppl-field textarea[aria-invalid=true]{border-color:rgba(255,90,95,.8);box-shadow:0 0 0 1px rgba(255,90,95,.45)}
+.dg-editor .dg-ppl-field small{font-size:12.5px;line-height:1.4;color:var(--dg-dim)}
+.dg-editor .dg-ppl-field small.is-err{font-weight:600;color:#FFB3B5}
+.dg-editor.dg-ppl-dialog input[type=date],.dg-editor.dg-ppl-dialog input[type=month],.dg-editor.dg-ppl-dialog input[type=time]{color-scheme:dark}
+
+.dg-ppl-more{border-radius:14px;background:rgba(255,255,255,.025);box-shadow:inset 0 0 0 1px var(--dg-line)}
+.dg-ppl-more>summary{list-style:none;cursor:pointer;display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;min-height:44px;box-sizing:border-box;padding:12px 14px;border-radius:14px;font-size:14px;font-weight:600;color:var(--dg-ink)}
+.dg-ppl-more>summary::-webkit-details-marker{display:none}
+.dg-ppl-more>summary::after{content:"▾";margin-left:auto;color:var(--dg-dim)}
+.dg-ppl-more[open]>summary::after{content:"▴"}
+.dg-ppl-more>summary span{font-size:12.5px;font-weight:500;color:var(--dg-dim)}
+.dg-ppl-more>.dg-ppl-grid{padding:0 14px 14px}
+
+.dg-ppl-seg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.dg-ppl-seg button{min-height:48px;padding:6px 10px;border-radius:12px;border:1px solid var(--dg-line);background:rgba(255,255,255,.04);color:var(--dg-ink-2);font:inherit;font-size:15px;font-weight:600;cursor:pointer}
+.dg-ppl-seg button:hover{background:rgba(255,255,255,.08)}
+.dg-ppl-seg button[aria-pressed=true]{background:rgba(127,178,229,.16);border-color:rgba(127,178,229,.55);color:#fff}
+.dg-ppl-seg button:disabled{opacity:.55;cursor:not-allowed}
+
+.dg-ppl-confirm{display:flex;flex-direction:column;gap:10px}
+.dg-ppl-confirm p{margin:0;font-size:14px;line-height:1.5;color:var(--dg-ink-2);overflow-wrap:anywhere}
+.dg-ppl-confirm b{color:var(--dg-ink)}
+.dg-ppl-note{padding:10px 12px;border-radius:12px;background:rgba(127,178,229,.08);box-shadow:inset 0 0 0 1px rgba(127,178,229,.25)}
+.dg-ppl-confirm .dg-ppl-note.is-warn{background:rgba(245,181,68,.08);box-shadow:inset 0 0 0 1px rgba(245,181,68,.4);color:var(--dg-ink)}
+.dg-ppl-danger{border:0;background:var(--dg-bad);color:#fff;box-shadow:0 8px 22px rgba(255,90,95,.3)}
+.dg-ppl-danger:hover{background:#ff6d71;color:#fff}
+.dg-ppl-danger-ghost,.dg-nite-danger{color:#FFB3B5;border-color:rgba(255,90,95,.4)}
+.dg-ppl-danger-ghost:hover,.dg-nite-danger:hover{background:rgba(255,90,95,.12);color:#FFD0D1}
+
+/* ================= Logbook · Perintah Malam ================= */
+.dg-nite{display:flex;flex-direction:column;gap:16px;min-width:0}
+.dg-nite .dg-head-actions .dg-btn{min-height:44px}
+.dg-nite-tools,.dg-tide-tools{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px}
+.dg-nite-tools .dg-field-inline input,.dg-tide-tools .dg-field-inline input{min-height:44px;color-scheme:dark}
+.dg-nite-quick,.dg-tide-quick{background:rgba(255,255,255,.04)}
+.dg-nite-quick button,.dg-tide-quick button{min-height:38px}
+.dg-nite-dayt{margin:2px 0 0;font-size:17px;line-height:1.3;color:var(--dg-ink)}
+.dg-nite-compose .dg-field textarea{width:100%;box-sizing:border-box;min-height:140px;resize:vertical;line-height:1.5;font-size:15px}
+.dg-nite-left{align-self:flex-end;font-size:12px;color:var(--dg-dim);font-variant-numeric:tabular-nums}
+.dg-nite-left.is-low{color:#F5C46B}
+.dg-nite-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:flex-end}
+.dg-nite-actions .dg-btn{min-height:44px}
+.dg-nite-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px}
+.dg-nite-order{display:flex;flex-direction:column;gap:10px;padding:14px;border-radius:14px;background:var(--dg-well);min-width:0}
+.dg-nite-order.is-terbit{box-shadow:inset 3px 0 0 var(--dg-ok)}
+.dg-nite-order.is-draf{box-shadow:inset 3px 0 0 var(--dg-warn)}
+.dg-nite-ohead{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}
+.dg-nite-ohead small{flex:1 1 220px;font-size:12.5px;color:var(--dg-dim);line-height:1.4;overflow-wrap:anywhere}
+.dg-nite-idx{font-size:12.5px;font-weight:600;color:var(--dg-ink-2)}
+.dg-nite-body{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font-size:15px;line-height:1.6;color:var(--dg-ink)}
+.dg-nite-body.is-preview{max-height:40vh;overflow:auto;padding:10px 12px;border-radius:12px;background:rgba(0,0,0,.25);font-size:14px}
+.dg-nite-read{font-size:13.5px;font-weight:600;color:#6EE7B7}
+.dg-nite-readers>summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-size:13.5px;color:var(--dg-muted);list-style:none}
+.dg-nite-readers>summary::-webkit-details-marker{display:none}
+.dg-nite-readers>summary::after{content:" ▾";margin-left:4px;color:var(--dg-dim)}
+.dg-nite-readers[open]>summary::after{content:" ▴"}
+.dg-nite-readers>summary:focus-visible{outline:2px solid var(--dg-info);outline-offset:2px;border-radius:8px}
+.dg-nite-readers ul{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:6px}
+.dg-nite-readers li{display:flex;flex-direction:column;gap:1px;padding:8px 10px;border-radius:10px;background:rgba(255,255,255,.04);min-width:0}
+.dg-nite-readers li b{font-size:13.5px;font-weight:600;overflow-wrap:anywhere}
+.dg-nite-readers li span{font-size:12px;color:var(--dg-dim)}
+.dg-nite-status{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 14px;padding:12px 14px;border-radius:14px;background:var(--dg-well);box-shadow:inset 3px 0 0 var(--dg-line-2)}
+.dg-nite-status.is-terbit{box-shadow:inset 3px 0 0 var(--dg-ok)}
+.dg-nite-status.is-draf{box-shadow:inset 3px 0 0 var(--dg-warn)}
+.dg-nite-status>div{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1 1 260px}
+.dg-nite-status b{font-size:14px;font-weight:600;line-height:1.4;overflow-wrap:anywhere}
+.dg-nite-status .dg-btn{min-height:44px}
+
+/* ================= Jaga Laut · Pasang Surut & Arus ================= */
+.dg-tide>summary{list-style:none;cursor:pointer;display:flex;flex-wrap:wrap;gap:6px 14px;align-items:baseline;justify-content:space-between;min-height:44px}
+.dg-tide>summary::-webkit-details-marker{display:none}
+.dg-tide>summary b::after{content:" ▾";color:var(--dg-dim)}
+.dg-tide[open]>summary b::after{content:" ▴"}
+.dg-tide>summary:focus-visible{outline:2px solid var(--dg-info);outline-offset:3px;border-radius:10px}
+.dg-tide-body{display:flex;flex-direction:column;gap:12px;margin-top:12px;min-width:0}
+.dg-tide-actions{margin-left:auto}
+.dg-tide-actions .dg-btn{min-height:44px}
+.dg-tide-list{container-type:inline-size;min-width:0}
+.dg-content .dg-tide-table,.dg-tide-table{width:100%;min-width:0;border-collapse:separate;border-spacing:0 6px;margin:-6px 0;font-size:13.5px;color:var(--dg-ink);table-layout:auto}
+.dg-content .dg-tide-table th,.dg-tide-table th{position:static;padding:4px 10px;background:transparent;color:var(--dg-dim);font-size:11.5px;font-weight:600;letter-spacing:.02em;text-transform:none;text-align:left;white-space:nowrap}
+.dg-content .dg-tide-table td,.dg-tide-table td{padding:10px;vertical-align:middle;background:var(--dg-well);border:0;color:var(--dg-ink);min-width:0;max-width:none;white-space:normal;overflow-wrap:anywhere;line-height:1.4}
+.dg-tide-table td:first-child{border-radius:12px 0 0 12px}
+.dg-tide-table td:last-child{border-radius:0 12px 12px 0}
+.dg-tide-table td small{display:block;margin-top:2px;font-size:12px;color:var(--dg-dim)}
+.dg-content .dg-tide-table td.is-num,.dg-tide-table td.is-num{white-space:nowrap;font-variant-numeric:tabular-nums}
+.dg-tide-time b{font-size:15px;font-variant-numeric:tabular-nums}
+.dg-tide-kind{display:inline-flex;align-items:center;min-height:22px;padding:1px 9px;border-radius:999px;font-size:12px;font-weight:600;border:1px solid var(--dg-line-2);white-space:nowrap}
+.dg-tide-kind.is-pasang{color:#A9CCF0;background:rgba(127,178,229,.12);border-color:rgba(127,178,229,.4)}
+.dg-tide-kind.is-surut{color:#F5C46B;background:rgba(245,181,68,.12);border-color:rgba(245,181,68,.4)}
+.dg-tide-kind.is-arus{color:#6EE7B7;background:rgba(52,211,153,.12);border-color:rgba(52,211,153,.4)}
+.dg-tide-src{font-size:12.5px;color:var(--dg-ink-2)}
+.dg-content .dg-tide-table td.dg-tide-row-actions,.dg-tide-table td.dg-tide-row-actions{width:1%;white-space:nowrap;text-align:right}
+.dg-tide-row-actions .dg-btn{min-height:36px;padding:0 12px;font-size:12.5px}
+@media (pointer:coarse){.dg-tide-row-actions .dg-btn{min-height:44px}}
+@container (max-width:759px){
+  .dg-content .dg-tide-table,.dg-tide-table{display:block;margin:0;border-spacing:0}
+  .dg-tide-table thead{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+  .dg-tide-table tbody{display:flex;flex-direction:column;gap:8px}
+  .dg-tide-table tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 12px;padding:12px;border-radius:12px;background:var(--dg-well)}
+  .dg-content .dg-tide-table td,.dg-tide-table td{display:block;padding:0;background:transparent;border-radius:0}
+  .dg-tide-table td::before{content:attr(data-label);display:block;margin-bottom:1px;font-size:11.5px;color:var(--dg-dim)}
+  .dg-tide-table td.dg-tide-row-actions::before{content:none}
+  .dg-content .dg-tide-table td.is-num,.dg-tide-table td.is-num{white-space:normal}
+  .dg-content .dg-tide-table td.dg-tide-row-actions,.dg-tide-table td.dg-tide-row-actions{grid-column:1/-1;width:auto;text-align:left}
+  .dg-tide-row-actions .dg-btn{min-height:44px;min-width:120px}
+}
+.dg-tide-csv{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace!important;font-size:14px!important}
+.dg-tide-preview{display:flex;flex-direction:column;gap:8px;min-width:0}
+.dg-tide-plist{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px;max-height:40vh;overflow:auto;overscroll-behavior:contain}
+.dg-tide-plist li{display:flex;flex-direction:column;gap:2px;padding:8px 10px;border-radius:10px;background:var(--dg-well);font-size:13px;line-height:1.4;overflow-wrap:anywhere;min-width:0}
+.dg-tide-plist li.is-ok{box-shadow:inset 3px 0 0 var(--dg-ok)}
+.dg-tide-plist li.is-dup{box-shadow:inset 3px 0 0 var(--dg-line-2);opacity:.8}
+.dg-tide-plist li.is-bad{box-shadow:inset 3px 0 0 var(--dg-bad)}
+.dg-tide-plist li.is-bad small{color:#FFB3B5}
+.dg-tide-pline{font-size:11.5px;color:var(--dg-dim)}
+.dg-tide-plist code{font-size:12.5px;color:var(--dg-ink-2);white-space:pre-wrap}
+
+/* Logbook: empat tab (Jaga Darat · Jaga Laut · Perintah Malam · Arsip Logbook) menjadi 2×2 di ponsel agar label tidak terpotong */
+@media (max-width:520px){
+  .dg-logbook .dg-log-mode:has(>button:nth-child(4)){display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+  .dg-logbook .dg-log-mode:has(>button:nth-child(4)) button{padding:0 8px;line-height:1.25}
+}
+/* layar sentuh: target ≥44px untuk tombol pilih tanggal */
+@media (pointer:coarse){.dg-nite-quick button,.dg-tide-quick button{min-height:44px}}
+@media (max-width:640px){
+  .dg-ppl-count{margin-left:0;flex:1 0 100%}
+  .dg-ppl .dg-head-actions,.dg-nite .dg-head-actions{width:100%}
+  .dg-ppl .dg-head-actions .dg-btn{flex:1 1 auto}
+  .dg-tide-actions{margin-left:0;width:100%}
+  .dg-tide-actions .dg-btn{flex:1 1 auto}
+  .dg-nite-actions .dg-btn{flex:1 1 140px}
+  .dg-ppl-dactions .dg-btn{flex:1 1 140px}
+  .dg-nite-tools .dg-field-inline,.dg-tide-tools .dg-field-inline{flex:1 1 100%}
+  .dg-nite-tools .dg-field-inline input,.dg-tide-tools .dg-field-inline input{flex:1 1 auto;min-width:0}
+}
+@media (prefers-reduced-motion:reduce){
+  .dg-ppl-x,.dg-ppl-seg button{transition:none}
+}

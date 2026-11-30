@@ -11,12 +11,16 @@
    Mode "offline": bila proxy menjawab "x-alnav-demo: offline" atau jaringan gagal, tab ini
    beralih ke mesin lokal di memori (dibangun dari buildDemoDataset) sampai halaman dimuat ulang.
    Penulisan yang gagal karena jaringan/timeout TIDAK diulang secara lokal (504), karena mungkin
-   sudah tersimpan di server. "?demo=local" memaksa mode offline (untuk pengujian). */
+   sudah tersimpan di server. "?demo=local" memaksa mode offline (untuk pengujian).
+   Versi 2.1.4: personel dapat ditambah/diubah dengan semua kolom (NRP, Periode, TMT, data pribadi, pendidikan,
+   keterangan); data personel Komandan KRI (data asli) dikunci: PATCH/DELETE personnel yang dapat mengenai barisnya
+   ditolak (42501), sama dengan proxy dan database demo (supabase/demo/komandan-lock.sql). */
 import {
   buildDemoDataset, demoTemplates, DEMO_UNIT_ID, DEMO_USER_ID, type DemoRow,
   DEMO_ARCHIVE_BUCKET, DEMO_ARCHIVE_SEED, DEMO_ARCHIVE_TTL_MS, DEMO_ARCHIVE_UPLOADS_PER_HOUR, DEMO_ARCHIVE_MAX_FILES,
   DEMO_ARCHIVE_MAX_TOTAL_BYTES, DEMO_ARCHIVE_MAX_BYTES, DEMO_ARCHIVE_LINK_TTL_S, DEMO_ARCHIVE_MSG, DEMO_ARCHIVE_MAGIC_LEN,
   DEMO_ARCHIVE_STATIC_RE, demoArchiveCheckFile, demoArchiveCheckRow, demoArchiveMimeFor, demoArchivePathOk,
+  DEMO_KOMANDAN_LOCK_MSG, demoPersonnelFilterHitsKomandan,
 } from "./dataset";
 
 export { DEMO_UNIT_ID, DEMO_USER_ID };
@@ -544,7 +548,10 @@ function defaults(table: string): Row {
     case "phst_checklist_items": return { ...base, sequence_no: 0, scheduled_time: null, result: "pending", checked_by: null, checked_at: null, execution_notes: "" };
     case "phst_commander_reviews": return { ...base, commander_note: null };
     case "daily_watch_reports": return { ...base, report_data: {}, additional_notes: "", status: "draft", approval_text: null, approved_by: null, approved_at: null, assignment_id: null, department_code: null };
-    case "personnel": return { ...base, roster_period: d.slice(0, 8) + "01", sequence_no: null, rank_title: null, nrp: null, position: null, department_code: null };
+    /* kolom sama dengan produksi; source_label bawaan produksi = 'Daftar Nominatif KRI Alamang' (UI mengirim 'Input manual ALNAV DMS') */
+    case "personnel": return { ...base, roster_period: d.slice(0, 8) + "01", sequence_no: null, full_name: null, birth_place: null, birth_date: null, rank_title: null, nrp: null,
+      tmt_entry: null, tmt_last_promotion: null, position: null, education_general: null, education_military: null, education_professional: null, remarks: null,
+      source_label: "Daftar Nominatif KRI Alamang", department_code: null };
     case "archive_documents": return { ...base, doc_number: null, doc_date: null, department_code: null, classification: "biasa", description: null, mime_type: null, uploaded_by_name: null, is_seed: false, expires_at: null };
     default: return base;
   }
@@ -891,6 +898,10 @@ async function handleLocal(url: URL, method: string, headers: Headers, bodyText:
     const m = p.match(/^\/rest\/v1\/(rpc\/)?([a-z_][a-z0-9_]*)\/?$/);
     if (!m) return errRes(new PgErr("PGRST205", "Sumber data tidak tersedia di demo."));
     const [, rpc, name] = m;
+    /* Data Komandan KRI (data asli) dikunci di demo: sama dengan proxy dan trigger database demo. */
+    if (!rpc && name === "personnel" && (method === "PATCH" || method === "DELETE") && demoPersonnelFilterHitsKomandan(sp)) {
+      return errRes(new PgErr("42501", DEMO_KOMANDAN_LOCK_MSG));
+    }
     if (method === "DELETE" && (rpc || name !== "archive_documents")) return errRes(new PgErr("ALNAV405", "Hapus data tidak tersedia di demo."));
 
     if (rpc) {
