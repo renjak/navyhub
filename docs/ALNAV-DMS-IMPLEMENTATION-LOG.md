@@ -203,3 +203,20 @@ Owner request (30 Nov 2026): NRP dan Periode personel dapat diubah/diinput, urut
   (version 20261130070013, stored md5 = repo file). `demo_ensure_v215()` seeded today's 4 department-level + 5 division
   readiness rows; all 9 tables RLS on, service_role only, vessel_sensor_readings empty; Komandan lock trigger unchanged.
   Preview READY: commit f7376f7, dpl_2LXBEHHJKhBEjCK9xM1oFxezsVrb. Production migrations still NOT applied.
+
+### 2026-11-30 — Versi 2.1.5 released to production (owner: "Siap" → confirmed "Ya, rilis produksi")
+- Owner decision at release: keep the existing personnel delete policy (personnel_delete_manage) unchanged.
+- Production DB: three additive migrations applied in order via MCP, each stored text md5 = repo file:
+  v215_readiness_night_notices (20261130070621), v215_resupply_reference (20261130070828),
+  v215_sensor_readings (20261130070908). Post-check: 9 new tables with RLS on, no anon grants, all empty;
+  public.ingest_vessel_sensor SECURITY DEFINER, EXECUTE for service_role only (same as ingest_vessel_gps). Existing
+  row counts unchanged (personnel 39, profiles 3, inventory_items 17, maintenance_assets 1, vessel_gps_positions 1,
+  archive_documents 0, audit_logs 352). No existing function was replaced.
+- Deploy: feat/navyhub-operational-modules fast-forwarded e863de7 → 5ac43f8; production deployment
+  dpl_7oe3bE8HxVuHF1NRMVi9ywkX1ZkY created from Preview dpl_GhakMNH5YJ5rix7xcXLGRmPfF4QG (target production).
+- Note: the archive_documents migration recorded in production (20261130041138) was sent without the long header
+  comments of the repo file (10,518 vs 19,227 bytes); the SQL statements are identical (post-apply S-09: function
+  bodies = repo file).
+- Follow-up (not done, optional): extend supabase/functions/admin-manage-user LINKS with the new actor columns. Not
+  required for history safety: every new table writes audit_logs (actor_id is already in LINKS), and FKs to profiles
+  make a hard delete fail safely instead of losing history.
