@@ -202,7 +202,7 @@ export default function AdminAccess({ sb, meId, unitId, refreshKey = 0, onIdenti
         <div className="adm-editor-head"><div className="adm-who"><i aria-hidden="true">{initials(edit.full_name)}</i><div><b>{edit.full_name}</b><small>{edit.rank_title || "—"}</small></div></div></div>
         <div className="adm-inputs">
           <label><span className="adm-label">Nama akun</span><input value={draft.full_name} maxLength={NAME_MAX} autoComplete="off" autoFocus={only} onChange={e => setDraft(d => d && ({ ...d, full_name: e.target.value }))} /></label>
-          <label><span className="adm-label">Pangkat</span><input value={draft.rank_title} maxLength={RANK_MAX} autoComplete="off" placeholder="mis. Letda" onChange={e => setDraft(d => d && ({ ...d, rank_title: e.target.value }))} /></label>
+          <label><span className="adm-label">Pangkat</span><input value={draft.rank_title} maxLength={RANK_MAX} autoComplete="off" aria-describedby="adm-rank-hint" onChange={e => setDraft(d => d && ({ ...d, rank_title: e.target.value }))} /><small id="adm-rank-hint" className="adm-hint">Opsional, mis. Letda · kosongkan bila tidak ada</small></label>
         </div>
         {only ? <p className="adm-hint">{self ? "Ini akun Anda sendiri. " : ""}Peran dan hak akses akun Admin tidak diubah di sini; hanya nama dan pangkat.</p> : <>
           <Seg label="Peran" value={draft.role} onChange={v => setDraft(d => d && ({ ...d, role: v }))} options={[["viewer", ROLE_LABEL.viewer], ["operator", ROLE_LABEL.operator], ["officer", ROLE_LABEL.officer], ["commander", ROLE_LABEL.commander]]} />
