@@ -1,6 +1,6 @@
 "use client";
-import { useCallback, useEffect, useState } from "react";
-import { useNav, useHaluan } from "./NavRuntime";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useNav, haluanView } from "./NavRuntime";
 import { SensorReadout } from "./SensorReadout";
 import NavMapButton from "./NavMap";
 import TideTable from "./TideTable";
@@ -28,8 +28,10 @@ type Code = "PH-MH" | "PT-DH" | "SH-LM";
 type Rot = { watch_code: Code; division: string; set_by: string; updated_at: string };
 
 export default function JagaLaut({ replay, supabase, unitId, userId, role, viewer }: { replay?: React.ReactNode; supabase: any; unitId: string; userId: string; role: string; viewer: boolean }) {
-  const { gps } = useNav();
-  const haluan = useHaluan();
+  const { gps, sensors } = useNav();
+  /* 2.1.5: kartu ini memakai posisi nyata (bukan simulasi), jadi haluan hanya dari gyro kapal ≤ 120 s; tanpa itu "—" seperti sebelumnya.
+     Haluan simulasi (DEMO) tidak dicampur ke kartu posisi nyata. */
+  const haluan = useMemo(() => haluanView(null, sensors), [sensors]);
   const [day, setDay] = useState(todayWib());
   const [rot, setRot] = useState<Record<string, Rot>>({}), [setter, setSetter] = useState("");
   const [draft, setDraft] = useState<Record<Code, string>>({ "PH-MH": "", "PT-DH": "", "SH-LM": "" });
