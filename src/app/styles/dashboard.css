@@ -2,7 +2,8 @@
    sumur (dg-well), pil, huruf dan token tetap dari theme-dark-glass.css (tidak ada warna baru; warna status = warna
    tingkat kesiapan yang sudah ada di styles/ops.css). Lebar diukur pada area Dasbor (container query "dash"), sehingga
    iPad dengan menu samping mendapat tata letak yang sesuai lebar sebenarnya.
-   ≥ 860 px area: baris 1 60/40, baris 2 tiga kolom, Informasi Umum empat kolom (dua kolom di bawah 1000 px).
+   ≥ 1000 px area (layar ≥ ~1300 px dengan menu samping): baris 1 60/40, baris 2 tiga kolom, Informasi Umum empat kolom.
+   860–999 px (iPad 1180 px mendatar): baris 1 60/40, baris 2 dua kolom + Hidrografi selebar kartu, Informasi Umum 2×2.
    560–859 px (iPad tegak): model 3D di atas, Status + Operasi berdampingan, baris 2 dua kolom + Hidrografi selebar
    kartu, Informasi Umum dua kolom. < 560 px (ponsel): satu kolom. */
 .dg-dash{container:dash/inline-size}
@@ -46,7 +47,9 @@
   .dg-dash-env{grid-template-columns:repeat(2,minmax(0,1fr))}
   .dg-dash-hydro{grid-column:1/-1}
 }
-@container dash (min-width:860px){
+/* Tiga kolom hanya bila setiap kartu ≥ ~320 px (area ≥ 1000 px, mis. layar 1366/1440 px); di bawahnya (iPad 1180 px
+   dengan menu samping) dua kolom + Hidrografi selebar kartu, agar nilai dan label tidak terjepit. */
+@container dash (min-width:1000px){
   .dg-dash-env{grid-template-columns:repeat(3,minmax(0,1fr))}
   .dg-dash-hydro{grid-column:auto}
 }
