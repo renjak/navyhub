@@ -378,7 +378,7 @@ return withLoader(<NavRuntimeProvider supabase={sb} unitId={profile.unit_id} isA
 <header className="dg-glass dg-header">
 <div className="dg-crumb">KRI ALAMANG-644 <span aria-hidden="true">›</span> <b>{selected?.nameId||"Dasbor"}</b></div>
 <div className="dg-header-tools">
-<NavRunningChips/>
+<NavRunningChips hideSim={module==="Dashboard"}/>
 <div className="dg-clock"><b>{clockWib} WIB · {clockUtc} UTC</b><small>{clockDate}</small></div>
 {canRandu&&randuCount>0&&<button type="button" className="dg-btn dg-btn-accent dg-randu-chip" onClick={openKomandan} aria-label={"Komandan Randu: "+randuCount+" logbook menunggu pemeriksaan Komandan"}>Komandan Randu · {randuCount}</button>}
 </div>

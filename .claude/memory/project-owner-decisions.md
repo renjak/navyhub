@@ -48,10 +48,11 @@ type: project
   motion with a heading (navigation simulation → simulated $HEHDT; real data only GPS ≥ 0.5 kn + fresh gyro; never COG):
   ship turned to heading, moving water + wake, compass ring + "U (utara)" marker — still NO toolbar/telemetry panel/banner/
   status dots. Without motion: still side view.
-- Dashboard text (owner, 30 Nov 2026, 2.1.8): NO captions/explanations/source notes/simulation labels on the main
-  Dashboard ("anggap data real time"). Kept on purpose (told the owner): web demo shows only a "DEMO" tag; in the ship
-  app (login) one Info Navigasi pill when data is not live ship GPS (Simulasi/Proksi/Data lama) + header chip
-  "Simulasi berjalan · Hentikan"; one-word "BMKG" attribution. Demo dataset texts still contain "(demo)".
+- Dashboard text (owner, 30 Nov 2026, 2.1.8): the main Dashboard must look like real-time data — NO captions,
+  explanations, source notes, simulation labels or source pills, and no "Simulasi berjalan" chip while the Dashboard is
+  open (owner clarified: drop the NMEA/navigation-data labels, NOT security such as RLS). Kept: web demo "DEMO" tag,
+  one-word "BMKG" attribution, the Info Navigasi control row (Master GPS / Simulasi navigasi + button), the header sim chip
+  on OTHER modules. Ship-app simulation is user-started, per-device, memory-only. Demo dataset texts still contain "(demo)".
 - Use the EXISTING demo Supabase project for all demo tables (owner: no new database).
 - Base44 cancelled; keep GitHub + Next.js + Supabase + Vercel.
 

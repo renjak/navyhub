@@ -20,10 +20,9 @@ const VesselModel3D = dynamic(() => import("./VesselModel3D"), { ssr: false, loa
    Baris 2: Info Navigasi | Cuaca (prakiraan BMKG lewat /api/weather) | Hidrografi (pasang surut, arus, keadaan laut).
    Baris 3: Informasi Umum (Berita, PHST, Perintah Malam, Perintah Khusus Komandan). Baris 4: notifikasi.
    Setiap nilai dibaca dari Supabase sesuai RLS akun yang masuk; yang tidak ada tampil "—". Tidak ada nilai yang dikarang,
-   tidak ada status LIVE palsu. 2.1.8 (pemilik): tanpa keterangan/penjelasan data dan tanpa label simulasi per nilai.
-   Web demo (seluruhnya fiktif): hanya tanda "DEMO" di atas. Aplikasi kapal (login): data yang BUKAN GPS kapal terkini
-   tetap ditandai satu pil di Info Navigasi (Simulasi / Proksi / Data lama) dan chip "Simulasi berjalan" di header,
-   agar simulasi atau data lama tidak terbaca sebagai data kapal waktu nyata. Simulasi tidak pernah disimpan.
+   tidak ada status LIVE palsu. 2.1.8 (pemilik): Dasbor tanpa keterangan/penjelasan data dan tanpa penanda simulasi atau
+   sumber — tampil seperti data waktu nyata. Web demo (seluruhnya fiktif): hanya tanda "DEMO" di atas. Simulasi tidak
+   pernah disimpan dan hanya ada di perangkat yang menjalankannya; chip "Simulasi berjalan" tetap ada di modul lain.
    Haluan hanya dari gyro (≤ 120 s) atau $HEHDT simulasi; COG tidak pernah dipakai sebagai haluan. Cuaca hanya
    dari BMKG (bukan sensor kapal atau simulasi), dengan atribusi "BMKG". Papan Komando (public.command_board): semua akun
    unit membaca; hanya Komandan/Admin mengubah (RLS + trigger mengisi nama & waktu); tabel belum ada → "—" tanpa tombol.
@@ -385,13 +384,9 @@ export default function DashboardHome({ supabase: sb, unitId, userId, role, gree
   const shownItems = items.slice(0, 4);
 
   /* ---------- Info Navigasi ---------- */
-  /* 2.1.8 (pemilik: tanpa keterangan/peringatan di Dasbor): web demo tanpa penanda sumber; aplikasi kapal (login) hanya
-     menandai data yang BUKAN GPS kapal terkini — simulasi, proksi perangkat Admin, data lama, gagal dimuat — agar data
-     simulasi/lama tidak terbaca sebagai data kapal waktu nyata. GPS kapal terkini/tanpa data: tanpa penanda. */
-  const gs: { key: string; label: string } | null = IS_WEB_DEMO ? null : sim ? { key: "demo", label: "Simulasi" } : navRt.gpsError ? { key: "stale", label: "Tidak dapat dimuat" } : (() => {
-    const k = fixState(navRt.gps);
-    return k === "proxy" ? { key: k, label: "Proksi" } : k === "stale" ? { key: k, label: "Data lama" } : null;
-  })();
+  /* 2.1.8 (pemilik): Dasbor tanpa penanda sumber/simulasi — tampil seperti data waktu nyata. Simulasi di aplikasi kapal
+     hanya berjalan setelah "Jalankan" ditekan, hanya di perangkat itu, hilang saat dimuat ulang dan tidak pernah
+     disimpan; perangkat awak lain tetap melihat data asli. */
   const depth = view.depth;
 
   /* ---------- Cuaca: prakiraan BMKG terkini (/api/weather; tanpa rahasia, cache server ±15 menit) ---------- */
@@ -484,7 +479,6 @@ export default function DashboardHome({ supabase: sb, unitId, userId, role, gree
         <article id="dg-dash-nav" className="dg-glass dg-card dg-dash-nav" aria-labelledby="dg-dash-nav-h">
           <div className="dg-card-head">
             <h2 id="dg-dash-nav-h" className="dg-h dg-card-title">Info Navigasi</h2>
-            {gs && <span className={"dg-pill dg-pill-" + gs.key}><i />{gs.label}</span>}
           </div>
           <div className="dg-dash-wells">
             <div className="dg-well">

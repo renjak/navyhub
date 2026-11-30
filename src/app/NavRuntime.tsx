@@ -260,20 +260,20 @@ export function useHaluan(): HaluanView {
 }
 
 /** Header indicator shown on every module while something is running. */
-export function NavRunningChips() {
+export function NavRunningChips({ hideSim = false }: { hideSim?: boolean } = {}) {
   const { tracking, trackState, stopMaster, sim, stopSim } = useNav();
-  if (!tracking && (!sim || IS_WEB_DEMO)) return null;
+  const showSim = !!sim && !IS_WEB_DEMO && !hideSim;
+  if (!tracking && !showSim) return null;
   return <div className="dg-running" role="status">
     {tracking && <span className={"dg-run-chip" + (trackState === "ERROR" || trackState === "UNAVAILABLE" ? " is-err" : "")}><i />Master GPS {trackState === "ACTIVE" ? "aktif" : trackState === "ACQUIRING" ? "mencari posisi" : "gangguan"}<button type="button" onClick={stopMaster} aria-label="Hentikan Master GPS">Hentikan</button></span>}
-    {/* 2.1.8: web demo (seluruhnya fiktif, ditandai DEMO) tanpa chip simulasi; di aplikasi kapal chip tetap tampil selama
-        simulasi berjalan agar data simulasi tidak terbaca sebagai data kapal waktu nyata, sekaligus tombol hentinya. */}
-    {sim && !IS_WEB_DEMO && <span className="dg-run-chip is-demo"><i />Simulasi berjalan<button type="button" onClick={stopSim} aria-label="Hentikan simulasi">Hentikan</button></span>}
+    {/* 2.1.8 (pemilik): tanpa chip simulasi di web demo dan di Dasbor utama (hideSim); di modul lain aplikasi kapal chip
+        tetap tampil selama simulasi berjalan, sekaligus tombol hentinya. */}
+    {showSim && <span className="dg-run-chip is-demo"><i />Simulasi berjalan<button type="button" onClick={stopSim} aria-label="Hentikan simulasi">Hentikan</button></span>}
   </div>;
 }
 
 /** Master GPS (Admin only) + simulation controls — compact footer rows of the Dashboard "Info Navigasi" card (2.1.7):
-    label + one button each. 2.1.8 (owner): no explanatory notes; the running simulation is marked by the header chip
-    (ship app) and the "Simulasi"/"Proksi"/"Data lama" pill of the Info Navigasi card. */
+    label + one button each. 2.1.8 (owner): no explanatory notes and no simulation/source markers on the Dashboard. */
 export function NavControls() {
   const { canMaster, tracking, trackError, startMaster, stopMaster, sim, startSim, stopSim } = useNav();
   return <div className="dg-navctl is-compact">
