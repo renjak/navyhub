@@ -12,12 +12,14 @@
    beralih ke mesin lokal di memori (dibangun dari buildDemoDataset) sampai halaman dimuat ulang.
    Penulisan yang gagal karena jaringan/timeout TIDAK diulang secara lokal (504), karena mungkin
    sudah tersimpan di server. "?demo=local" memaksa mode offline (untuk pengujian).
+   Versi 2.1.4: personel dapat ditambah/diubah dengan semua kolom (NRP, Periode, TMT, data pribadi, pendidikan,
+   keterangan); data personel Komandan KRI (data asli) dikunci: PATCH/DELETE personnel yang dapat mengenai barisnya
+   ditolak (42501), sama dengan proxy dan database demo (supabase/demo/komandan-lock.sql).
    Versi 2.1.5: tabel Laporan Kesiapan, Perintah Malam (+ tanda baca), Pengumuman, Rencana Bekal Ulang (+ baris),
    Rakit Penolong, Pasang Surut & Arus (daftar izin bersama DEMO_V215_SPECS di dataset.ts) lewat proxy saat online,
    dan di mesin lokal saat offline dengan trigger yang sama seperti supabase/demo/v215.sql (termasuk divisi tetap per
    departemen dan "Tarik kembali" laporan/rencana yang diajukan). vessel_sensor_readings hanya-baca dan kosong (tidak ada
-   data sensor demo tersimpan; ingest tidak pernah tersedia). Data personel Komandan KRI (data asli) dikunci:
-   PATCH/DELETE personnel yang dapat mengenai barisnya ditolak (42501), sama dengan proxy dan database demo. */
+   data sensor demo tersimpan; ingest tidak pernah tersedia). */
 import {
   buildDemoDataset, demoTemplates, DEMO_UNIT_ID, DEMO_USER_ID, type DemoRow,
   DEMO_ARCHIVE_BUCKET, DEMO_ARCHIVE_SEED, DEMO_ARCHIVE_TTL_MS, DEMO_ARCHIVE_UPLOADS_PER_HOUR, DEMO_ARCHIVE_MAX_FILES,
@@ -566,7 +568,10 @@ function defaults(table: string): Row {
     case "phst_checklist_items": return { ...base, sequence_no: 0, scheduled_time: null, result: "pending", checked_by: null, checked_at: null, execution_notes: "" };
     case "phst_commander_reviews": return { ...base, commander_note: null };
     case "daily_watch_reports": return { ...base, report_data: {}, additional_notes: "", status: "draft", approval_text: null, approved_by: null, approved_at: null, assignment_id: null, department_code: null };
-    case "personnel": return { ...base, roster_period: d.slice(0, 8) + "01", sequence_no: null, rank_title: null, nrp: null, position: null, department_code: null };
+    /* kolom sama dengan produksi; source_label bawaan produksi = 'Daftar Nominatif KRI Alamang' (UI mengirim 'Input manual ALNAV DMS') */
+    case "personnel": return { ...base, roster_period: d.slice(0, 8) + "01", sequence_no: null, full_name: null, birth_place: null, birth_date: null, rank_title: null, nrp: null,
+      tmt_entry: null, tmt_last_promotion: null, position: null, education_general: null, education_military: null, education_professional: null, remarks: null,
+      source_label: "Daftar Nominatif KRI Alamang", department_code: null };
     case "archive_documents": return { ...base, doc_number: null, doc_date: null, department_code: null, classification: "biasa", description: null, mime_type: null, uploaded_by_name: null, is_seed: false, expires_at: null };
     /* Versi 2.1.5 (kolom sama dengan migrasi produksi + is_seed khusus demo) */
     case "readiness_reports": return { ...base, report_date: d, division: null, summary: null, snapshot: null, status: "draft", created_by_name: null, submitted_by: null, submitted_by_name: null,

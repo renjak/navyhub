@@ -45,6 +45,21 @@ const ALL_CLASSES = ["I", "III", "IV", "V", "VIII", "IX"];
     jadi dibiarkan kosong ("—"), tidak diisi data karangan. */
 export const KOMANDAN_NAME = "Rudi Sulistiyanto, S.T., M.M.D.S.";
 export const KOMANDAN_RANK = "Letkol Laut (P)";
+/** Baris personel Komandan (data asli; uid(T.personnel, 1)). Dikunci di demo bersama (Versi 2.1.4): proxy (route.ts),
+    mesin offline (demo/data.ts) dan trigger demo_lock_komandan_personnel (supabase/demo/komandan-lock.sql) menolak
+    PATCH/DELETE yang dapat mengenai baris ini. UI (PersonnelEditor.tsx) menampilkan "Data asli · terkunci di demo". */
+export const DEMO_KOMANDAN_PERSONNEL_ID = uid(T.personnel, 1);
+export const DEMO_KOMANDAN_LOCK_MSG = "Data Komandan (asli) dikunci di demo dan tidak dapat diubah.";
+/** true bila filter PATCH/DELETE personnel dapat mengenai baris Komandan: filter id sama dengan baris itu, atau bukan
+    tepat satu filter id=eq.<uuid baris lain> (tanpa filter id, beberapa filter id, in.(), neq, not., or=, filter nama
+    tanpa id, dsb.). Filter tambahan di samping satu id=eq.<uuid lain> hanya mempersempit (AND), jadi aman. */
+export function demoPersonnelFilterHitsKomandan(sp: URLSearchParams): boolean {
+  for (const k of sp.keys()) if (k === "or" || k === "and" || k === "not.or" || k === "not.and") return true;
+  const ids = sp.getAll("id");
+  if (ids.length !== 1) return true;
+  const m = /^eq\.([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i.exec(ids[0]);
+  return !m || m[1].toLowerCase() === DEMO_KOMANDAN_PERSONNEL_ID;
+}
 type Account = { n: number; full_name: string; rank_title: string; role: "admin" | "commander" | "officer" | "operator" | "viewer"; department_code: string | null; is_department_head: boolean; stock_classes: string[] };
 const ACCOUNTS: Account[] = [
   { n: 0xa1, full_name: "KABUZEN", rank_title: "", role: "admin", department_code: null, is_department_head: false, stock_classes: ALL_CLASSES },
@@ -632,20 +647,6 @@ export const DEMO_V215_SPECS: Readonly<Record<DemoV215Table, DemoV215Spec>> = {
 };
 /** Pesan bersama (mesin offline dan trigger database demo). */
 export const DEMO_V215_MSG = { seed: "Data contoh tidak dapat dihapus di demo." } as const;
-
-/** Personel Komandan KRI (data asli dari pemilik; baris personel uid(T.personnel, 1)). Dikunci di demo bersama:
-    proxy (route.ts), mesin offline (demo/data.ts) dan trigger demo_lock_komandan_personnel (v215.sql) menolak
-    PATCH/DELETE yang dapat mengenai baris ini. */
-export const DEMO_KOMANDAN_PERSONNEL_ID = uid(T.personnel, 1);
-export const DEMO_KOMANDAN_LOCK_MSG = "Data Komandan (asli) dikunci di demo dan tidak dapat diubah.";
-/** true bila filter PATCH/DELETE personnel dapat mengenai baris Komandan: filter id sama dengan baris itu, atau
-    bukan tepat satu filter id=eq.<uuid lain> (tanpa filter id, beberapa filter id, operator selain eq, dsb.). */
-export function demoPersonnelFilterHitsKomandan(sp: URLSearchParams): boolean {
-  const ids = sp.getAll("id");
-  if (ids.length !== 1) return true;
-  const m = /^eq\.([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i.exec(ids[0]);
-  return !m || m[1].toLowerCase() === DEMO_KOMANDAN_PERSONNEL_ID;
-}
 
 const T215 = { readiness: 0x15, night: 0x16, ack: 0x17, notice: 0x18, plan: 0x19, planItem: 0x1a, liferaft: 0x1b, tide: 0x1c };
 const nameOf = (rows: DemoRow[] | undefined, id: string | null | undefined): string | null => {

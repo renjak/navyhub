@@ -1,4 +1,4 @@
-/* Uji unit urutan personel (Versi 2.1.5). Tanpa jaringan, tanpa Supabase, tanpa rahasia.
+/* Uji unit urutan personel (Versi 2.1.4). Tanpa jaringan, tanpa Supabase, tanpa rahasia.
    Jalankan dari root repo:  node src/app/rankOrder.test.mjs
    (Node ≥ 22.18 memuat .ts langsung; Node lebih lama: node --experimental-strip-types src/app/rankOrder.test.mjs)
    Keluar dengan kode 1 bila ada yang gagal. */

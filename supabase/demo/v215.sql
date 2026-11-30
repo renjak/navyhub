@@ -2,7 +2,8 @@
 -- ALNAV DMS 2.1.5 — LAPORAN KESIAPAN, PERINTAH MALAM, PENGUMUMAN, RENCANA BEKAL ULANG, RAKIT PENOLONG,
 -- PASANG SURUT & ARUS (+ tabel sensor onboard yang selalu kosong) UNTUK DATABASE DEMO (web demo KABUZEN)
 -- Target: HANYA proyek Supabase demo "ALNAV DMS" (rjuldxmnfljslehxzsom). JANGAN di produksi.
--- Jalankan setelah schema.sql, functions.sql dan seed.sql (archive.sql tidak diperlukan). Dapat dijalankan
+-- Jalankan setelah schema.sql, functions.sql dan seed.sql; urutan di README.md: … → archive.sql → komandan-lock.sql →
+-- v215.sql (file ini tidak bergantung pada archive.sql maupun komandan-lock.sql). Dapat dijalankan
 -- ulang (idempoten): create table/index if not exists, create or replace function/trigger, isi contoh hanya
 -- bila belum ada. Tidak ada perintah destruktif di tingkat atas (public.demo_reset_v215() hanya dari SQL editor).
 --
@@ -29,10 +30,9 @@
 --     null = tingkat departemen, selain itu harus pasangan yang sah (CHECK readiness_reports_division_check); trigger
 --     menyamakan huruf lebih dulu ('navkom' → 'Navkom'), nilai lain → 23514 'Divisi tidak sesuai struktur organisasi
 --     departemen.' (Tidak terkait divisi jaga A/B/C.)
---   * Data personel Komandan KRI (data asli, id 6440d3a0-0001-4000-8000-000000000001) dikunci: trigger
---     demo_lock_komandan_personnel menolak UPDATE/DELETE (42501 'Data Komandan (asli) dikunci di demo dan tidak dapat
---     diubah.') kecuali set_config('alnav.demo_seed', 'on', true) di transaksi pemilik. demo_reset() tetap jalan.
---     Baris contoh (is_seed) tidak dapat dihapus lewat API ("Data contoh tidak dapat dihapus di demo.").
+--   * Kunci data personel Komandan KRI TIDAK ada di file ini: satu-satunya kunci di database demo adalah
+--     supabase/demo/komandan-lock.sql (Versi 2.1.4, trigger demo_lock_komandan_personnel; dijalankan sebelum file ini).
+--   * Baris contoh (is_seed) tidak dapat dihapus lewat API ("Data contoh tidak dapat dihapus di demo.").
 --     Baris dari API selalu is_seed = false. Batas 2000 baris per tabel (private.demo_row_cap dari functions.sql).
 --     Jejak audit: private.write_audit_log (functions.sql) pada semua tabel kecuali sensor.
 --   * public.demo_ensure_v215() (service_role; dipanggil proxy paling sering sekali per 10 menit per instance dan di
@@ -1200,27 +1200,6 @@ create or replace trigger guard_tide_entry before insert or update on public.tid
 create or replace trigger audit_tide_entries after insert or update or delete on public.tide_entries
   for each row execute function private.write_audit_log();
 
--- =================================================================================== kunci data Komandan (khusus demo)
-/* Data personel Komandan KRI di demo adalah data ASLI dari pemilik (id 6440d3a0-0001-4000-8000-000000000001, sama dengan
-   KOMANDAN_NAME/KOMANDAN_RANK di src/app/demo/dataset.ts). Pengunjung demo bersama tidak boleh mengubah atau menghapusnya:
-   BEFORE UPDATE OR DELETE menolak dengan 42501, kecuali pengisian/perbaikan oleh pemilik yang menyalakan
-   set_config('alnav.demo_seed', 'on', true) di transaksinya. Proxy dan mesin offline menolak lebih dulu dengan pesan yang
-   sama. public.demo_reset() tetap jalan: TRUNCATE tidak memicu trigger baris, dan private.demo_seed*() / demo_ensure_today()
-   / demo_ensure_v215() hanya menyisipkan (tidak mengubah/menghapus) baris personel, jadi tidak perlu menyalakan flag. */
-create or replace function private.demo_lock_komandan_personnel() returns trigger
-language plpgsql security definer set search_path = '' as $$
-begin
-  if coalesce(current_setting('alnav.demo_seed', true), '') = 'on' then
-    if tg_op = 'DELETE' then return old; end if;
-    return new;
-  end if;
-  raise exception 'Data Komandan (asli) dikunci di demo dan tidak dapat diubah.' using errcode = '42501';
-end;
-$$;
-create or replace trigger demo_lock_komandan_personnel before update or delete on public.personnel
-  for each row when (old.id = '6440d3a0-0001-4000-8000-000000000001'::uuid)
-  execute function private.demo_lock_komandan_personnel();
-
 -- =================================================================================== batas baris (khusus demo)
 do $caps$
 declare t text;
@@ -1527,7 +1506,6 @@ revoke all on function private.guard_resupply_plan() from public, anon, authenti
 revoke all on function private.guard_resupply_plan_item() from public, anon, authenticated, service_role;
 revoke all on function private.prepare_liferaft() from public, anon, authenticated, service_role;
 revoke all on function private.guard_tide_entry() from public, anon, authenticated, service_role;
-revoke all on function private.demo_lock_komandan_personnel() from public, anon, authenticated, service_role;
 revoke all on function public.demo_ensure_v215() from public, anon, authenticated;
 revoke all on function public.demo_reset_v215() from public, anon, authenticated, service_role;
 grant execute on function public.demo_ensure_v215() to service_role;

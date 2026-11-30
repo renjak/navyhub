@@ -64,6 +64,8 @@ function NavIcon({id}:{id:string}){return <svg viewBox="0 0 24 24" fill="none" s
 const roleNames:Record<string,string>={admin:"Master GPS · full access",commander:"Commander",officer:"Officer",operator:"Operator",viewer:"Viewer · read only"};
 type Profile={id:string;full_name:string;rank_title:string|null;unit_id:string|null;role:string;is_active:boolean;department_code:string|null;is_department_head:boolean;can_access_class_v:boolean;stock_classes?:string[]|null};
 type RowData=Record<string,any>;
+/* stable empty list: Personel receives rows only once they were loaded from the personnel table */
+const NO_ROWS:RowData[]=[];
 type ImportedPlan={activity_date:string;activity_time:string|null;title:string;description:string;category:string};
 const phstSectionOrder=["A. SITUASI","B. TUGAS POKOK","C. UMUM","D. KHUSUS","F. LAIN-LAIN"];
 const departmentOrder=["OPS","SIN","EKA","LOG"] as const;
@@ -175,7 +177,7 @@ function parsePhstLines(lines:string[]):ImportedPlan[]{
 const round2=(n:number)=>Math.round(n*100)/100;
 function LogShip3D({sb,unitId,userId,role,canAccessClassV,modes}:{sb:any;unitId:string;userId:string;role:string;canAccessClassV:boolean;modes:Array<"jaga"|"putar-ulang"|"latihan">}){const nav=useNav();return <VesselModel3D supabase={sb} unitId={unitId} userId={userId} role={role} canAccessClassV={canAccessClassV} modes={modes} nav={{gps:nav.gps,sim:null}} className="dg-3d"/>}
 export default function Home(){
- const [user,setUser]=useState<User|null>(null),[profile,setProfile]=useState<Profile|null>(null),[loading,setLoading]=useState(true),[email,setEmail]=useState(""),[password,setPassword]=useState(""),[error,setError]=useState(""),[busy,setBusy]=useState(false),[module,setModule]=useState("Dashboard"),[rows,setRows]=useState<RowData[]>([]),[movements,setMovements]=useState<RowData[]>([]),[search,setSearch]=useState(""),[notice,setNotice]=useState("");
+ const [user,setUser]=useState<User|null>(null),[profile,setProfile]=useState<Profile|null>(null),[loading,setLoading]=useState(true),[email,setEmail]=useState(""),[password,setPassword]=useState(""),[error,setError]=useState(""),[busy,setBusy]=useState(false),[module,setModule]=useState("Dashboard"),[rows,setRows]=useState<RowData[]>([]),[rowsTable,setRowsTable]=useState(""),[movements,setMovements]=useState<RowData[]>([]),[search,setSearch]=useState(""),[notice,setNotice]=useState("");
  const [supplyRows,setSupplyRows]=useState<RowData[]>([]),[supplyTick,setSupplyTick]=useState(0);
  const [supplyDraft,setSupplyDraft]=useState<RowData|null>(null),[supplySaving,setSupplySaving]=useState(false);
  const [skiffFuelDraft,setSkiffFuelDraft]=useState<RowData|null>(null),[skiffFuelSaving,setSkiffFuelSaving]=useState(false);
@@ -189,7 +191,7 @@ export default function Home(){
  const [docName,setDocName]=useState("");
  const [docBusy,setDocBusy]=useState(false);
  const refreshProfile=useCallback(async(u:User)=>{const {data,error}=await sb.from("profiles").select("id,full_name,rank_title,unit_id,role,is_active,department_code,is_department_head,can_access_class_v,stock_classes").eq("id",u.id).maybeSingle();if(error)throw error;setProfile(data as Profile|null)},[]);
- useEffect(()=>{let alive=true;const t0=performance.now();sb.auth.getSession().then(async({data})=>{const u=data.session?.user??null;if(!alive)return;setUser(u);if(u){try{await refreshProfile(u)}catch(e){setError("Gagal memuat profil akun.")}}/* keep the 3D loading mark on screen long enough for one full turn */const wait=Math.max(0,1500-(performance.now()-t0));window.setTimeout(()=>{if(alive)setLoading(false)},wait)});const {data:listener}=sb.auth.onAuthStateChange((_event,session)=>{const u=session?.user??null;setUser(u);if(!u){setProfile(null);setRows([]);setMovements([])}else{setTimeout(()=>refreshProfile(u).catch(()=>setError("Gagal memuat profil.")),0)}});return()=>{alive=false;listener.subscription.unsubscribe()}},[refreshProfile]);
+ useEffect(()=>{let alive=true;const t0=performance.now();sb.auth.getSession().then(async({data})=>{const u=data.session?.user??null;if(!alive)return;setUser(u);if(u){try{await refreshProfile(u)}catch(e){setError("Gagal memuat profil akun.")}}/* keep the 3D loading mark on screen long enough for one full turn */const wait=Math.max(0,1500-(performance.now()-t0));window.setTimeout(()=>{if(alive)setLoading(false)},wait)});const {data:listener}=sb.auth.onAuthStateChange((_event,session)=>{const u=session?.user??null;setUser(u);if(!u){setProfile(null);setRows([]);setRowsTable("");setMovements([])}else{setTimeout(()=>refreshProfile(u).catch(()=>setError("Gagal memuat profil.")),0)}});return()=>{alive=false;listener.subscription.unsubscribe()}},[refreshProfile]);
  const isViewer=profile?.role==="viewer";
  const isAdmin=profile?.role==="admin";
  const canManage=profile?.role==="admin"||profile?.role==="commander";
@@ -239,17 +241,20 @@ export default function Home(){
   }
   setBusy(false);
  }
- /* msg: result text of the action that triggered the reload (kept visible; load errors are appended). */
- const loadModule=useCallback(async(msg?:string)=>{if(!selected?.table||!profile?.unit_id)return;setBusy(true);setNotice(msg||"");const notes:string[]=msg?[msg]:[];
+ /* msg: result text of the action that triggered the reload (kept visible; load errors are appended).
+    rowsTable records which table `rows` came from, so a module never draws rows left over from the previous one
+    while its own request is in flight; loadSeq drops the result of an older request that finishes after a newer one. */
+ const loadSeq=useRef(0);
+ const loadModule=useCallback(async(msg?:string)=>{if(!selected?.table||!profile?.unit_id)return;const seq=++loadSeq.current;setBusy(true);setNotice(msg||"");const notes:string[]=msg?[msg]:[];
   /* personnel: managers also read TMT (seniority order, PersonnelEditor/rankOrder); the directory RPC has no private columns. */
   let q:any=selected.table==="personnel"?(canManage?sb.from("personnel").select("id,unit_id,roster_period,sequence_no,full_name,rank_title,nrp,position,department_code,tmt_entry,tmt_last_promotion,created_at,updated_at").eq("unit_id",profile.unit_id)
    :sb.rpc("personnel_directory").select("id,unit_id,roster_period,sequence_no,full_name,rank_title,nrp,position,department_code,created_at,updated_at")).limit(500):sb.from(selected.table).select("*").eq("unit_id",profile.unit_id).limit(500);
   /* Class V rows are hidden by RLS ("restrict inventory reads by stock class"); no client filter, it also dropped rows without supply_class. */
   if(selected.table==="personnel")q=q.order("sequence_no",{ascending:true});else if(selected.table==="inventory_items")q=q.order("item_name",{ascending:true});else q=q.order("created_at",{ascending:false});
-  const {data,error}=await q;if(error){notes.push("Data tidak dapat dimuat: "+friendlyError(error));setRows([])}else setRows((data||[]) as RowData[]);
-  if(module==="NAVYSTOCK"){const {data:m,error:me}=await sb.from("stock_movements").select("*").eq("unit_id",profile.unit_id).order("movement_date",{ascending:false}).order("created_at",{ascending:false}).limit(100);setMovements((m||[]) as RowData[]);
+  const {data,error}=await q;if(seq!==loadSeq.current)return;if(error){notes.push("Data tidak dapat dimuat: "+friendlyError(error));setRows([])}else setRows((data||[]) as RowData[]);setRowsTable(selected.table);
+  if(module==="NAVYSTOCK"){const {data:m,error:me}=await sb.from("stock_movements").select("*").eq("unit_id",profile.unit_id).order("movement_date",{ascending:false}).order("created_at",{ascending:false}).limit(100);if(seq!==loadSeq.current)return;setMovements((m||[]) as RowData[]);
    if(me)notes.push("Riwayat transaksi tidak dapat dimuat: "+friendlyError(me))}else setMovements([]);
-  if(module==="NAVYMAINT"){const {data:m,error:me}=await sb.from("maintenance_records").select("*").eq("unit_id",profile.unit_id).order("report_date",{ascending:false}).limit(200);setMaintenanceRows((m||[]) as RowData[]);
+  if(module==="NAVYMAINT"){const {data:m,error:me}=await sb.from("maintenance_records").select("*").eq("unit_id",profile.unit_id).order("report_date",{ascending:false}).limit(200);if(seq!==loadSeq.current)return;setMaintenanceRows((m||[]) as RowData[]);
    if(me)notes.push("Riwayat kerusakan belum dapat dimuat: "+friendlyError(me))}else setMaintenanceRows([]);
   setNotice(notes.join(" "));setBusy(false)},[selected,profile?.unit_id,module,canManage]);
  useEffect(()=>{if(user&&profile?.unit_id&&profile.is_active)loadModule()},[user,profile,loadModule]);
@@ -465,8 +470,8 @@ ship3d={<section id="maint-3d" className="dg-glass dg-card dg-3d-section"><div c
 key={"maint3d-"+(focusPart||"")} initialPart={focusPart} onDataChange={loadModule} onRoomPick={canManage?pickAssetRoom:undefined} roomPickLabel="Gunakan sebagai lokasi aset" className="dg-3d"/></section>}
 editors={<MaintenanceEditors supabase={sb} unitId={unitId} userId={user.id} role={profile.role} assets={rows} section={maintSection} faultDraft={maintenanceDraft} setFaultDraft={setMaintenanceDraft}
 assetDraft={assetDraft} setAssetDraft={setAssetDraft} onSaved={msg=>loadModule(msg)}/>}/>}/>}
-{/* Personel (2.1.5): urut pangkat otomatis + dialog Tambah/Ubah (NRP, Periode) untuk Admin/Komandan; akun lain membaca direktori. */}
-{module==="NAVYCREW"&&<PersonnelPanel supabase={sb} unitId={unitId} rows={rows} busy={busy} canManage={canManage&&!isViewer} search={search} setSearch={setSearch} notice={notice}
+{/* Personel (2.1.4): urut pangkat otomatis + dialog Tambah/Ubah semua kolom (NRP, Periode, TMT, data pribadi) untuk Admin/Komandan; akun lain membaca direktori. */}
+{module==="NAVYCREW"&&<PersonnelPanel supabase={sb} unitId={unitId} rows={rowsTable==="personnel"?rows:NO_ROWS} loaded={rowsTable==="personnel"} busy={busy} canManage={canManage&&!isViewer} search={search} setSearch={setSearch} notice={notice}
 sourceNote={IS_WEB_DEMO?(demoStatus==="offline"?"Demo web · data fiktif, hanya tersimpan sementara di browser ini":"Demo web · data fiktif, tersimpan bersama untuk semua pengunjung"):"Data langsung dari Supabase · dilindungi RLS"}
 onReload={msg=>loadModule(msg)}/>}
 

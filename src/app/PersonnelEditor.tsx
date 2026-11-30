@@ -6,7 +6,7 @@ import { parseRank, parseTmt, sortPersonnel, tmtLabel } from "./rankOrder";
 import { IS_WEB_DEMO } from "./demo/mode";
 import "./styles/people.css";
 
-/* Modul Personel (Versi 2.1.5).
+/* Modul Personel (Versi 2.1.4).
    - Daftar personel selalu diurutkan otomatis dari pangkat tertinggi (src/app/rankOrder.ts); "No." = posisi pada
      urutan itu. Nomor urut tersimpan (sequence_no) tidak diubah.
    - Admin/Komandan (RLS personnel_*_manage) menambah dan mengubah personel lewat dialog, termasuk NRP dan Periode.
@@ -249,8 +249,11 @@ export default function PersonnelEditor({ supabase, unitId, id, rows, onClose, o
 }
 
 /* ---------------- Daftar personel (modul NAVYCREW) ---------------- */
-export function PersonnelPanel({ supabase, unitId, rows, busy, canManage, search, setSearch, notice, sourceNote, onReload }: {
-  supabase: any; unitId: string; rows: Row[]; busy: boolean; canManage: boolean; search: string; setSearch: (v: string) => void;
+/* loaded: rows were read from the personnel table (page.tsx keeps one shared `rows` list for every module). Until then the
+   list shows "Memuat data personel…", and Tambah/Ubah stay unavailable so nothing (sequence_no included) is computed
+   from another module's rows. Tambah also waits for a running reload, so the next number includes the latest row. */
+export function PersonnelPanel({ supabase, unitId, rows, loaded, busy, canManage, search, setSearch, notice, sourceNote, onReload }: {
+  supabase: any; unitId: string; rows: Row[]; loaded: boolean; busy: boolean; canManage: boolean; search: string; setSearch: (v: string) => void;
   notice: string; sourceNote: string; onReload: (message?: string) => void | Promise<void>;
 }) {
   const [edit, setEdit] = useState<{ id: string | null } | null>(null);
@@ -269,20 +272,20 @@ export function PersonnelPanel({ supabase, unitId, rows, busy, canManage, search
         <h2 id={searchId + "-t"} className="dg-h dg-card-title">Daftar Personel</h2>
         <div className="dg-sub">{sourceNote}</div></div>
       <div className="dg-head-actions">
-        {canManage && <button type="button" className="dg-btn dg-btn-accent" onClick={() => setEdit({ id: null })}>+ Tambah personel</button>}
+        {canManage && <button type="button" className="dg-btn dg-btn-accent" onClick={() => setEdit({ id: null })} disabled={!loaded || busy}>+ Tambah personel</button>}
         <button type="button" className="dg-btn" onClick={() => void onReload()} disabled={busy}>{busy ? "Memuat…" : "↻ Muat ulang"}</button>
       </div>
     </div>
     <div className="dg-ppl-tools">
       <label className="dg-search dg-ppl-search" htmlFor={searchId}><span aria-hidden="true">⌕</span>
         <input id={searchId} type="search" value={search} onChange={e => setSearch(e.target.value)} placeholder="Cari nama, pangkat, NRP, jabatan…" aria-label="Cari personel" /></label>
-      <span className="dg-ppl-count" aria-live="polite">{shown.length} / {rows.length} personel</span>
+      <span className="dg-ppl-count" aria-live="polite">{loaded ? `${shown.length} / ${rows.length} personel` : "— personel"}</span>
     </div>
     <p className="dg-note">{canManage
       ? "Pangkat yang sama diurutkan menurut TMT pangkat terlama, lalu TMT masuk terlama, lalu nama. Kolom No. mengikuti urutan ini."
       : "Pangkat yang sama diurutkan menurut nama. Kolom No. mengikuti urutan ini."}</p>
     {notice && <p className="dg-note dg-notice" role="status">{notice}</p>}
-    {busy && !rows.length ? <div className="dg-empty" role="status">Memuat data personel…</div>
+    {!loaded || (busy && !rows.length) ? <div className="dg-empty" role="status">Memuat data personel…</div>
       : !rows.length ? <div className="dg-empty">Tidak ada data personel, atau akun ini tidak memiliki akses baca.</div>
         : !shown.length ? <div className="dg-empty">Tidak ada personel yang cocok dengan pencarian.<span>Ubah kata kunci atau kosongkan kotak pencarian.</span></div>
           : <div className="dg-ppl-list"><table className="dg-ppl-table">
@@ -298,15 +301,15 @@ export function PersonnelPanel({ supabase, unitId, rows, busy, canManage, search
                 <td className="dg-ppl-meta is-num" data-label="NRP">{show(r.nrp)}</td>
                 <td className="dg-ppl-meta" data-label="Jabatan">{show(r.position)}</td>
                 <td className="dg-ppl-meta" data-label="Departemen">{depLabel(r.department_code) || "—"}</td>
-                <td className="dg-ppl-meta" data-label="Periode">{periodLabel(r.roster_period)}</td>
+                <td className="dg-ppl-meta dg-ppl-period" data-label="Periode">{periodLabel(r.roster_period)}</td>
                 {canManage && <td className="dg-ppl-actions">{isDemoLockedPersonnel(r.id)
                   ? <span className="dg-ppl-lock" title={DEMO_LOCK_TEXT}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2" /><path d="M8 11V8a4 4 0 018 0v3" /></svg>
-                      <span><span className="dg-sr">{show(r.full_name)}: </span>Data asli · terkunci di demo</span></span>
+                      <span><span className="dg-sr">{show(r.full_name)}: </span><span className="dg-ppl-lock-part">Data asli ·</span> <span className="dg-ppl-lock-part">terkunci di demo</span></span></span>
                   : <button type="button" className="dg-btn" onClick={() => setEdit({ id: r.id })} aria-label={"Ubah data " + show(r.full_name)}>Ubah</button>}</td>}
               </tr>;
             })}</tbody>
           </table></div>}
-    {edit && canManage && !isDemoLockedPersonnel(edit.id) && <PersonnelEditor supabase={supabase} unitId={unitId} id={edit.id} rows={rows} onClose={() => setEdit(null)}
+    {edit && canManage && loaded && !isDemoLockedPersonnel(edit.id) && <PersonnelEditor supabase={supabase} unitId={unitId} id={edit.id} rows={rows} onClose={() => setEdit(null)}
       onSaved={msg => { setEdit(null); void onReload(msg); }} />}
   </section>;
 }

@@ -26,6 +26,11 @@ import {
      demo_meta sebelum meneruskan. Bila tidak dapat meneruskan: 503 + header x-alnav-demo: offline
      (klien lalu beralih ke mesin lokal di browser).
    - vessel_gps_positions TIDAK pernah lewat sini (posisi nyata tetap dari /api/demo-position).
+   - Personel (Versi 2.1.4): POST/PATCH menerima semua kolom data personel (nama, pangkat, NRP, jabatan, departemen,
+     periode, TMT, tempat/tanggal lahir, pendidikan, keterangan, source_label, updated_at); id dibuang dan unit_id selalu
+     unit demo. Data personel Komandan KRI (data asli dari pemilik) dikunci: PATCH/DELETE personnel yang dapat mengenai
+     barisnya (filter id sama, atau bukan tepat satu id=eq.<uuid lain>) ditolak 403/42501 sebelum diteruskan; database
+     demo juga menolaknya (trigger demo_lock_komandan_personnel, supabase/demo/komandan-lock.sql).
    - Versi 2.1.5 (daftar izin bersama DEMO_V215_SPECS di demo/dataset.ts): readiness_reports, night_orders, resupply_plans
      (GET/HEAD/POST/PATCH/DELETE), resupply_plan_items (+ DELETE), liferafts (+ DELETE), night_order_acks (GET/HEAD/POST),
      crew_notices dan tide_entries (GET/HEAD/POST/DELETE). Kolom pelaku dipaksa KABUZEN, kolom yang diisi trigger dibuang;
@@ -33,10 +38,7 @@ import {
      vessel_sensor_readings hanya GET/HEAD (selalu kosong di demo); fungsi ingest sensor/GPS tidak pernah dibuka.
      Sebelum baca tabel 2.1.5, proxy memanggil demo_ensure_v215() paling sering sekali per 10 menit per instance.
      "Tarik kembali" (PATCH {status:'draft'|'draf'} dengan id + status=eq.diajukan) lewat jalur PATCH biasa; trigger demo
-     memutuskan.
-   - Data personel Komandan KRI (data asli dari pemilik) dikunci: PATCH/DELETE personnel yang dapat mengenai barisnya
-     (filter id sama, atau bukan tepat satu id=eq.<uuid lain>) ditolak 403/42501 sebelum diteruskan; database demo juga
-     menolaknya (trigger demo_lock_komandan_personnel di v215.sql). */
+     memutuskan. */
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

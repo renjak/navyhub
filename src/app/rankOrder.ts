@@ -1,4 +1,4 @@
-/* Urutan personel otomatis (Versi 2.1.5): pangkat tertinggi di atas.
+/* Urutan personel otomatis (Versi 2.1.4): pangkat tertinggi di atas.
    Modul murni tanpa React/DOM agar dapat diuji langsung dengan Node (src/app/rankOrder.test.mjs).
    - Urutan: pangkat (Laksamana … Kld) → TMT pangkat terlama → TMT masuk terlama → nama.
    - Pangkat yang tidak dikenali berada di bawah dan urutan relatifnya dipertahankan (sort stabil).
