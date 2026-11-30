@@ -30,9 +30,15 @@ BEGIN;
 -- self-contained BEGIN..ROLLBACK parts because one MCP call cannot carry the whole script:
 --   30 Nov 2026 (before the delta): A = migration 1 + R/N (149/149), B = all migrations + S/C (46/46),
 --     C = migrations 2-3 + P/L/T/V (180/180).
---   30 Nov 2026 (after the delta, only the changed objects): D1 = readiness section of migration 1 +
---     fixtures + R + S-08/S-09 (159/159), D2 = resupply section of migration 2 + fixtures + P (131/131).
---     Night orders, crew notices, liferafts, tide entries and sensor ingest are unchanged by the delta.
+--   30 Nov 2026 (after the delta, on the schema after the 2.1.4 production release): D1 = readiness
+--     section of migration 1 + fixtures + R + S-08/S-09 (159/159), D2 = resupply section of migration 2 +
+--     fixtures + P (131/131), S = all three migrations + S structure/grant/additive-only checks + INFO
+--     (11/11; parts are sent without whole-line comments, so the function hashes are those of the compact
+--     text: INFO-01 093db65bf55cb830591f639ebeb7ef83, INFO-02 b295afe8e341054115dbd2f8366a2d1c, identical to
+--     the local run of the same part).
+--     Night orders, crew notices, liferafts, tide entries and sensor ingest are unchanged by the delta
+--     (their behaviour cases N/C/L/T/V last ran on production before the delta: 100 % pass).
+--   Local throwaway PostgreSQL 16 mock: the whole file, 487/487.
 -- Every per-function source hash matched the local run of the same statements, and a follow-up query
 -- confirmed nothing persisted. Aggregate hashes sort with COLLATE "C" so they do not depend on the
 -- database collation.

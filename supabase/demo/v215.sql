@@ -32,6 +32,9 @@
 --     departemen.' (Tidak terkait divisi jaga A/B/C.)
 --   * Kunci data personel Komandan KRI TIDAK ada di file ini: satu-satunya kunci di database demo adalah
 --     supabase/demo/komandan-lock.sql (Versi 2.1.4, trigger demo_lock_komandan_personnel; dijalankan sebelum file ini).
+--     Di akhir file hanya diperiksa (WARNING bila belum terpasang). Tidak ada fungsi di file ini yang meng-UPDATE/DELETE
+--     public.personnel (demo_reset_v215 hanya men-TRUNCATE tabel 2.1.5), jadi kunci itu tidak menghalangi
+--     demo_ensure_v215()/demo_reset_v215(), dan demo_reset() (TRUNCATE) juga tetap jalan.
 --   * Baris contoh (is_seed) tidak dapat dihapus lewat API ("Data contoh tidak dapat dihapus di demo.").
 --     Baris dari API selalu is_seed = false. Batas 2000 baris per tabel (private.demo_row_cap dari functions.sql).
 --     Jejak audit: private.write_audit_log (functions.sql) pada semua tabel kecuali sensor.
@@ -1512,6 +1515,19 @@ grant execute on function public.demo_ensure_v215() to service_role;
 
 -- =================================================================================== isi contoh awal
 select public.demo_ensure_v215();
+
+-- Kunci data Komandan (Versi 2.1.4) TIDAK dibuat ulang di sini; hanya diperiksa. Fungsi di file ini tidak pernah
+-- meng-UPDATE/DELETE public.personnel, jadi tidak perlu menyalakan alnav.demo_seed.
+do $komandan_lock$
+begin
+  if not exists (
+    select 1 from pg_trigger
+    where tgname = 'demo_lock_komandan_personnel' and tgrelid = 'public.personnel'::regclass and not tgisinternal
+  ) then
+    raise warning 'Kunci data Komandan belum terpasang: jalankan supabase/demo/komandan-lock.sql (Versi 2.1.4) di proyek demo.';
+  end if;
+end
+$komandan_lock$;
 
 notify pgrst, 'reload schema';
 

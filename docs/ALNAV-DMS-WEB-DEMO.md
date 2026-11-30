@@ -190,34 +190,62 @@ akun demo yang sudah ada (Komandan = data asli dari pemilik, tidak diubah).
 - **Alur (trigger database demo = mesin offline; kode galat dan pesan sama dengan migrasi produksi):**
   - Laporan Kesiapan: draf → "Ajukan ke Komandan" (snapshot kerusakan terbuka + stok di bawah minimum, kelas V
     tidak disalin) → "Diketahui Komandan" (+ catatan) → final. Laporan baru wajib draf; satu laporan per tanggal,
-    departemen dan divisi (tanpa beda huruf); yang sudah diajukan tidak dapat diubah, dikembalikan atau dihapus.
+    departemen dan divisi (tanpa beda huruf). Laporan yang diajukan tidak dapat diubah atau dihapus, tetapi dapat
+    **"Tarik kembali"** ke draf selama belum Diketahui Komandan (keputusan pemilik 30 Nov 2026): PATCH
+    `{status:'draft'}` dengan `id`, `unit_id` dan `status=eq.diajukan`; submitted_* dan snapshot dikosongkan (snapshot
+    dihitung ulang saat diajukan lagi); isi laporan tidak boleh berubah dalam PATCH yang sama (42501 "Saat menarik
+    kembali laporan, isi laporan tidak dapat diubah sekaligus."); setelah Diketahui tetap final (filter status → 0 baris).
+    Di produksi hanya Admin atau Kepala Departemen laporan itu; di demo pelaku lewat API selalu KABUZEN (admin), jadi
+    pengunjung dapat mencobanya, termasuk pada laporan contoh. Aturan peran yang sama ada di trigger demo dan mesin
+    offline (diuji dengan peran tiruan, lihat Pemeriksaan).
+  - **Struktur organisasi (keputusan pemilik 30 Nov 2026, `src/app/orgDivisions.ts`):** tetap 4 departemen; divisi
+    OPS → Senbah, Navkom · SIN → MPK, MB · LOG → Minlog · EKA → tanpa divisi (hanya tingkat departemen). `division`
+    null = tingkat departemen; selain itu harus pasangan yang sah (CHECK `readiness_reports_division_check` di
+    `v215.sql`, sama dengan migrasi produksi). Ejaan huruf disamakan dulu (`'navkom'` → `Navkom`); nilai lain ditolak
+    23514 "Divisi tidak sesuai struktur organisasi departemen." (trigger demo = mesin offline). Hanya singkatan resmi,
+    tanpa kepanjangan karangan. Tidak terkait divisi jaga A/B/C.
   - Perintah Malam: draf → terbit (final); draf dapat dihapus; "Sudah dibaca" sekali per akun, hanya untuk yang terbit.
   - Pengumuman: buat (batas tayang harus di masa depan) dan hapus; tidak ada ubah.
   - Rencana Bekal Ulang: draf (baris dapat ditambah/diubah/dihapus) → diajukan (wajib ≥ 1 baris) → "Disetujui
     Komandan" → rencana dan baris terkunci; menghapus draf ikut menghapus barisnya. Kelas bekal baris yang terhubung
-    ke persediaan diambil dari persediaan.
+    ke persediaan diambil dari persediaan. **"Tarik kembali"** rencana yang diajukan ke draf selama belum disetujui:
+    PATCH `{status:'draf'}` dengan `id`, `unit_id` dan `status=eq.diajukan`; hanya akun yang boleh mengajukan rencana
+    itu (Admin, Kepala Departemen rencana itu, atau akun DEPLOG non-viewer); submitted_* dikosongkan, isi tidak boleh
+    berubah bersamaan (42501 "Saat menarik kembali rencana, isi rencana tidak dapat diubah sekaligus."), baris dapat
+    diubah lagi karena rencana kembali draf; setelah disetujui tetap final.
   - Rakit Penolong: tambah/ubah/hapus (kode unik tanpa beda huruf). Pasang Surut & Arus: tambah/hapus, tidak ada ubah.
   - **Data contoh tidak dapat dihapus** ("Data contoh tidak dapat dihapus di demo.") untuk laporan, Perintah Malam,
     pengumuman, rencana, rakit dan pasang surut; tetapi alurnya tetap bisa dicoba (mis. menandai laporan contoh
     Diketahui Komandan, mengubah rakit contoh, mengubah baris rencana contoh).
-- **Isi contoh (`public.demo_ensure_v215()` = `buildDemoV215Dataset()` offline):** laporan kesiapan OPS/SIN/EKA/LOG
-  kemarin dan hari ini (campuran draf, diajukan, diketahui; 2 menunggu Komandan), satu Perintah Malam terbit hari ini +
+- **Isi contoh (`public.demo_ensure_v215()` = `buildDemoV215Dataset()` offline, teks identik):** laporan kesiapan
+  tingkat departemen OPS/SIN/EKA/LOG kemarin dan hari ini (campuran draf, diajukan, diketahui), ditambah laporan
+  divisi FIKTIF hari ini agar rantai divisi → departemen → Komandan terlihat: OPS Senbah (diajukan) + Navkom (draf),
+  SIN MPK (diajukan) + MB (draf), LOG Minlog (diajukan), masing-masing bertanda "(demo)" — 5 laporan menunggu
+  Komandan, sehingga tombol "Tarik kembali" langsung terlihat; satu Perintah Malam terbit hari ini +
   tanda baca 3 awak, 3 pengumuman (1 penting), 1 draf Rencana Bekal Ulang DEPLOG yang barisnya **dihitung** dari stok
   dan tangki saat dibuat (stok < minimum → minimum − stok; tangki BBM/Air Tawar < 70% → kapasitas − stok; tidak ada
   angka karangan), 4 rakit (1 servis lewat, 1 servis ≤ 30 hari), pasang surut & arus hari ini dan besok (5 baris per
   hari, `source_ref` "Tabel contoh (demo) — bukan data pasang surut resmi"). Laporan, Perintah Malam dan pasang surut
   dibuat ulang tiap hari bila belum ada; baris contoh harian > 30 hari dipangkas.
 - **Sensor onboard:** `vessel_sensor_readings` ada di database demo tetapi **selalu kosong** dan hanya bisa dibaca;
-  fungsi ingest tidak dibuat di demo. Haluan, Kedalaman dan Cuaca tampil "—" (simulasi tetap berlabel DEMO dan tidak
-  pernah disimpan). Bila `v215.sql` belum dipasang, tabel tidak ada (404) dan tampilan tetap "—".
+  fungsi ingest tidak dibuat di demo dan proxy menolak POST/PATCH/DELETE (405). Haluan gyro, Kedalaman dan Cuaca di
+  demo berasal dari **simulasi kalimat NMEA di memori** (`src/app/nmeaSim.ts`, `$HEHDT`/`$SDDPT`/`$SDDBT`/`$WIMDA`/
+  `$WIMWV`, diurai oleh parser ingest yang sama), berlabel "SIMULASI NMEA", berjalan karena simulasi navigasi demo
+  otomatis aktif, dan **tidak pernah disimpan** (tidak ke `/api/gps`, tidak ke tabel sensor demo maupun produksi).
+  Lihat `docs/ALNAV-DMS-SENSOR-INGEST.md`. Bila `v215.sql` belum dipasang, tabel sensor tidak ada (404); data sensor
+  nyata tetap "—".
 - **Database demo:** `supabase/demo/v215.sql` (setelah `schema.sql`, `functions.sql`, `seed.sql`; idempoten, dengan
   blok penjaga produksi; menolak berjalan bila ada `ingest_vessel_gps`/`ingest_vessel_sensor`/`vessel_gps_ingest_config`).
   Tabel dengan kolom/CHECK/indeks unik produksi + `is_seed`, **tanpa foreign key ke units/profiles/inventory_items**
   (agar `demo_reset()` tetap jalan), RLS aktif tanpa policy, hak hanya `service_role` sesuai alur (sensor: select
   saja), trigger alur + audit (`write_audit_log`), batas 2000 baris per tabel. `demo_ensure_v215()` hanya untuk
   `service_role`; `demo_reset_v215()` hanya dari SQL editor.
-- **Offline:** mesin lokal mendukung semua tabel di atas (filter, urutan, HEAD count, trigger alur, cascade baris
-  rencana, perlindungan data contoh); perubahan hilang saat halaman dimuat ulang.
+- **Offline:** mesin lokal mendukung semua tabel di atas (filter, urutan, HEAD count, trigger alur termasuk divisi dan
+  "Tarik kembali", cascade baris rencana, perlindungan data contoh); perubahan hilang saat halaman dimuat ulang.
+- **Kunci Komandan tetap berlaku di 2.1.5:** `v215.sql` tidak membuat ulang kunci (satu-satunya kunci =
+  `komandan-lock.sql`, Versi 2.1.4) dan hanya memeriksanya di akhir (WARNING "Kunci data Komandan belum terpasang …"
+  bila trigger belum ada). Fungsi 2.1.5 (`demo_ensure_v215`, `demo_reset_v215`) tidak meng-UPDATE/DELETE personel, jadi
+  tidak perlu flag `alnav.demo_seed`.
 
 ## Mode offline (mesin lokal)
 - Pemicu: jawaban proxy dengan header `x-alnav-demo: offline` (server tidak meneruskan, jadi aman
@@ -261,7 +289,8 @@ Master GPS "Aktifkan" (tanpa sesi asli), auto-logout idle, bucket Storage selain
   potongan sebelumnya tetap tersimpan (galat ditampilkan, tidak diulang lokal).
 - Data bersama dapat diubah pengunjung lain; batas 5000 baris per tabel di database demo (2000 untuk tabel 2.1.5);
   reset hanya oleh pemilik.
-- 2.1.5: langkah final pada data contoh (Diketahui/Disetujui Komandan, terbitkan) berlaku untuk semua pengunjung;
+- 2.1.5: langkah pada data contoh (Diketahui/Disetujui Komandan, terbitkan, Tarik kembali) berlaku untuk semua
+  pengunjung (data bersama);
   laporan kesiapan dan Perintah Malam contoh baru muncul lagi keesokan harinya, sedangkan draf rencana contoh tidak
   dibuat ulang (pengunjung tetap dapat membuat rencana baru). Tanggal servis rakit contoh relatif terhadap hari
   `v215.sql` pertama kali dijalankan (tidak bergeser).
@@ -291,11 +320,20 @@ Master GPS "Aktifkan" (tanpa sesi asli), auto-logout idle, bucket Storage selain
   rantai supabase-js → `demoFetch` → proxy → Supabase tiruan lokal, dan mesin offline; tanpa jaringan
   luar). `archive.sql` diuji dua kali pada Postgres 16 lokal dengan tiruan skema Supabase (idempoten,
   trigger, hak, batas 300, `demo_archive_expired`).
-- Versi 2.1.5: `v215.sql` diuji dua kali pada Postgres 16 lokal di atas `schema.sql` + `functions.sql` + `seed.sql`
-  dengan tiruan peran Supabase (idempoten; 87 uji izin/tolak sebagai `service_role` + `request.jwt.claims`, `anon`,
-  `authenticated`: alur, kunci final, data contoh, hak tabel/fungsi; pemangkasan > 30 hari; `demo_reset()` tetap
-  jalan; `demo_reset_v215()`), serta uji lokal mesin offline + proxy (106 uji: bentuk panggilan supabase-js UI,
-  pemaksaan kolom, filter DELETE, metode, ensure) tanpa jaringan luar.
+- Versi 2.1.5: `v215.sql` diuji pada Postgres 16 lokal sekali pakai (urutan README: `schema.sql` + `functions.sql` +
+  `seed.sql` + `archive.sql` + `komandan-lock.sql` + `v215.sql`, kunci dan `v215.sql` diterapkan dua kali) dengan tiruan
+  peran Supabase: 203/203 uji izin/tolak sebagai `service_role` + `request.jwt.claims`, `anon`, `authenticated` — alur,
+  kunci final, data contoh, hak tabel/fungsi; divisi (pasangan sah, ejaan disamakan, pasangan departemen salah, EKA
+  dengan divisi, teks bebas, CHECK tetap berlaku walau trigger dilewati); "Tarik kembali" laporan dan rencana per peran
+  (`sub` tiruan: Kadep departemen itu/Admin/Komandan-yang-juga-Kadep/akun DEPLOG untuk rencana diizinkan; Komandan,
+  operator bukan Kadep, Kadep lain, viewer, nonaktif, unit lain ditolak; ubah isi bersamaan ditolak; setelah
+  Diketahui/Disetujui final; diajukan lagi menghitung ulang snapshot; jejak audit); kunci Komandan (API ditolak, baris
+  lain boleh, flag pemilik hanya di transaksinya); `demo_ensure_v215()` idempoten; `demo_reset()` tetap jalan dengan
+  kunci aktif dan data Komandan asli; `demo_reset_v215()` (13 laporan contoh, 5 menunggu Komandan). Isi contoh SQL
+  dibandingkan dengan `buildDemoV215Dataset()` (teks, divisi, status, pelaku, jam, snapshot, rakit, pasang surut,
+  pengumuman, Perintah Malam, baris rencana): identik. Uji lokal mesin offline + proxy + rantai supabase-js (203 uji:
+  bentuk panggilan UI termasuk tarik kembali, aturan peran offline dengan peran tiruan, divisi, kunci Komandan,
+  pemaksaan kolom, filter DELETE, metode, ensure, penolakan database diteruskan apa adanya) tanpa jaringan luar.
 - Setelah database demo terisi dan variabel Vercel dipasang: centang ceklis lalu buka di browser lain
   (tersimpan bersama), Randu hari yang lengkap, laporkan kerusakan (kondisi aset naik), catat mutasi
   (saldo berubah), undang/hapus/pulihkan akun, impor PHST.
