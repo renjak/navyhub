@@ -166,6 +166,17 @@ Owner request after reviewing the 2.1.4 Preview (30 Nov 2026): "all the data in 
 - Open owner question (not changed): the existing policy personnel_delete_manage still lets Admin/Komandan delete
   personnel rows through the API although the UI has no delete button.
 
+### 2026-11-30 — Versi 2.1.4 release follow-up (verification completed)
+- Production archive RLS after the apply: `supabase/tests/20261130_archive_rls_tests_postapply.sql` (post-apply variant
+  of the 209-case script: inline migration and before/after snapshot removed, S-05 checks the live navyhub-files bucket
+  and its 4 policies, S-09 live function bodies = repo migration, S-10 migration recorded as version 20261130041138
+  `archive_documents`) — **211/211 pass**, one BEGIN…ROLLBACK batch. Before/after: archive_documents 0/0, arsip-kapal
+  objects 0/0, auth.users 3/3, profiles 3/3, audit_logs max(id) 606/606; 0 fixture rows left (only the audit_logs id
+  sequence advanced, which ROLLBACK cannot undo).
+- Demo DB: stored seed functions demo_seed_1..5 refreshed from seed.sql parts 2–6 (migrations
+  alnav_demo_seed_refresh_part_2..6); md5(prosrc) of demo_seed_1..6 now equals the bodies in supabase/demo/seed.sql, so
+  demo_reset() keeps the real Komandan data. No seed/reset was triggered; live demo rows unchanged.
+
 ## 2026-11-30 — Versi 2.1.5 (branch `versi-2-1-5`): Personel urut pangkat, rantai Laporan Kesiapan, Perintah Malam, Pengumuman, Rencana Bekal Ulang, sensor onboard, daftar referensi
 Owner request (30 Nov 2026): NRP dan Periode personel dapat diubah/diinput, urut otomatis dari pangkat tertinggi; dari analisis tesis, terapkan yang berguna tanpa merusak aplikasi (hasil/klaim tesis dan desain PHP/LAN-nya tidak dipakai). Aturan: hanya penambahan; layar, tabel, policy dan bentuk API lama tidak diubah.
 - **Personel:** daftar selalu urut pangkat (Laksamana → Kld), lalu TMT pangkat, TMT masuk, nama; "No." = posisi urutan (sequence_no tersimpan tidak diubah). Admin/Komandan: dialog "Tambah personel"/"Ubah" (Nama, Pangkat, NRP, Jabatan, Departemen, Periode bulan → `roster_period` tanggal 1, TMT, kolom pribadi opsional). Akun lain tetap membaca `personnel_directory` (tanpa akses baru; dalam satu pangkat diurut nama karena direktori tidak memuat TMT). Tanpa perubahan skema. `src/app/rankOrder.ts` + `rankOrder.test.mjs`.
