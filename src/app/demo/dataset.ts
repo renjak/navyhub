@@ -87,7 +87,7 @@ const LAST = ["Pratama", "Wibowo", "Setiawan", "Siregar", "Lubis", "Nugraha", "H
 const personName = (i: number) => FIXED_NAMES[i] ?? `${FIRST[i % FIRST.length]} ${LAST[(i * 7 + 3) % LAST.length]}`;
 /** NRP fiktif: angka biasa tanpa awalan "DEMO-" (Versi 2.1.6), mis. indeks 1 → "10413". Komandan (indeks 0) tanpa NRP. */
 const nrpOf = (i: number) => String(10400 + i * 13);
-const eduMilitary = (rank: string) => /Laut \(/.test(rank) ? "AAL / Sepa PK (demo)" : /^(Pel|Ser)/.test(rank) ? "Dikmaba (demo)" : "Dikmata (demo)";
+const eduMilitary = (rank: string) => /Laut \(/.test(rank) ? "AAL / Sepa PK" : /^(Pel|Ser)/.test(rank) ? "Dikmaba" : "Dikmata";
 
 /* ---------- PHST: templat harian (dipakai juga oleh demo_ensure_today) ---------- */
 /** Bagian C (Umum) = ceklis Perwira Jaga, 12 butir. [jam, kegiatan] */
@@ -97,8 +97,8 @@ export const DEMO_SECTION_C: ReadonlyArray<readonly [string, string]> = [
   ["16:00", "Perawatan dan kebersihan kapal"], ["18:00", "Upacara penurunan bendera"], ["19:00", "Apel divisi jaga"], ["22:00", "Pembatasan lampu penerangan"],
 ];
 const ORDER_META = {
-  situation: "Kapal sandar di dermaga pangkalan (demo)", readiness_level: "Tingkat III (demo)", main_task: "Binpang / Tapkonis (demo)",
-  source_file: "PHST-DEMO.docx",
+  situation: "Kapal sandar di dermaga pangkalan", readiness_level: "Tingkat III", main_task: "Binpang / Tapkonis",
+  source_file: "PHST-HARIAN.docx",
 };
 /** Personel indeks → Perwira Jaga bergilir (semuanya punya akun demo). */
 const ROSTER_OFFICERS: Array<{ personnel: number; account: string }> = [
@@ -141,12 +141,12 @@ const ITEMS: ItemDef[] = [
   { code: "BK-05", name: "Air mineral kemasan", group: "bahan_kering", dept: "LOG", uom: "Dus", ready: 96, min: 30 },
   { code: "BK-06", name: "Lauk kaleng", group: "bahan_kering", dept: "LOG", uom: "Kaleng", ready: 210, min: 60 },
   { code: "BK-07", name: "Kopi bubuk", group: "bahan_kering", dept: "LOG", uom: "Kg", ready: 12, min: 4 },
-  { code: "AMU-01", name: "Munisi 30 MM latihan (demo)", group: "amunisi", dept: "OPS", uom: "Butir", ready: 660, unready: 20, min: 200,
-    extra: { caliber: "30", caliber_unit: "mm", ammo_type: "Latihan (demo)", lot_no: "DEMO-LOT-3001", manufacture_year: 2022 } },
-  { code: "AMU-02", name: "Munisi 12,7 mm latihan (demo)", group: "amunisi", dept: "OPS", uom: "Butir", ready: 2600, min: 800,
-    extra: { caliber: "12,7", caliber_unit: "mm", ammo_type: "Latihan (demo)", lot_no: "DEMO-LOT-1271", manufacture_year: 2021 } },
-  { code: "AMU-03", name: "Suar isyarat (demo)", group: "amunisi", dept: "OPS", uom: "Buah", ready: 24, min: 12,
-    extra: { ammo_type: "Isyarat (demo)", lot_no: "DEMO-LOT-SR01", manufacture_year: 2023 } },
+  { code: "AMU-01", name: "Munisi 30 MM latihan", group: "amunisi", dept: "OPS", uom: "Butir", ready: 660, unready: 20, min: 200,
+    extra: { caliber: "30", caliber_unit: "mm", ammo_type: "Latihan", lot_no: "LOT-3001", manufacture_year: 2022 } },
+  { code: "AMU-02", name: "Munisi 12,7 mm latihan", group: "amunisi", dept: "OPS", uom: "Butir", ready: 2600, min: 800,
+    extra: { caliber: "12,7", caliber_unit: "mm", ammo_type: "Latihan", lot_no: "LOT-1271", manufacture_year: 2021 } },
+  { code: "AMU-03", name: "Suar isyarat", group: "amunisi", dept: "OPS", uom: "Buah", ready: 24, min: 12,
+    extra: { ammo_type: "Isyarat", lot_no: "LOT-SR01", manufacture_year: 2023 } },
   { code: "MED-01", name: "Kotak P3K", group: "medis", dept: "LOG", uom: "Unit", ready: 4, min: 2 },
   { code: "MED-02", name: "Obat luka & perban", group: "medis", dept: "LOG", uom: "Paket", ready: 34, min: 10 },
   { code: "MED-03", name: "Tandu lipat", group: "medis", dept: "LOG", uom: "Unit", ready: 2, min: 1 },
@@ -162,29 +162,29 @@ const ITEMS: ItemDef[] = [
 type MovDef = { d: number; t: string; item: string; type: "inbound" | "outbound"; qty: number; cond?: "ready" | "unready"; purpose: string | null; by: string; ref: string; notes: string };
 /* ±2 pekan mutasi oleh beberapa operator (kronologis). Tangki utama: kondisi not_applicable. */
 const MOVES: MovDef[] = [
-  { d: -13, t: "08:30", item: "BBM-01", type: "inbound", qty: 6000, purpose: "PENERIMAAN", by: ACC.bagus, ref: "DEMO/BBM/001", notes: "Pengisian HSD dari mobil tangki di dermaga (demo)" },
-  { d: -13, t: "10:00", item: "AT-01", type: "inbound", qty: 3000, purpose: "PENERIMAAN", by: ACC.bagus, ref: "DEMO/AT/001", notes: "Pengisian air tawar dari darat (demo)" },
-  { d: -12, t: "09:00", item: "BK-01", type: "inbound", qty: 300, purpose: "PENERIMAAN", by: ACC.bagus, ref: "DEMO/LOG/014", notes: "Penerimaan beras dari gudang pangkalan (demo)" },
-  { d: -11, t: "07:45", item: "BBM-01", type: "outbound", qty: 1800, purpose: "OPS", by: ACC.bagus, ref: "DEMO/BBM/002", notes: "Pemakaian mesin utama saat patroli (demo)" },
-  { d: -10, t: "10:30", item: "AMU-01", type: "outbound", qty: 60, purpose: "LAT", by: ACC.dimas, ref: "DEMO/AMU/007", notes: "Latihan penembakan Meriam 30 MM (demo)" },
-  { d: -10, t: "18:00", item: "AT-01", type: "outbound", qty: 1200, purpose: null, by: ACC.bagus, ref: "DEMO/AT/002", notes: "Pemakaian harian kapal (demo)" },
-  { d: -9, t: "09:15", item: "SC-01", type: "inbound", qty: 6, purpose: "PENERIMAAN", by: ACC.rizky, ref: "DEMO/SC/003", notes: "Penerimaan filter oli dari gudang pangkalan (demo)" },
-  { d: -8, t: "08:00", item: "BB-01", type: "inbound", qty: 40, purpose: "PENERIMAAN", by: ACC.bagus, ref: "DEMO/LOG/015", notes: "Penerimaan bahan basah mingguan (demo)" },
-  { d: -8, t: "14:20", item: "SC-03", type: "outbound", qty: 2, purpose: null, by: ACC.yoga, ref: "DEMO/SC/004", notes: "Penggantian lampu navigasi di tiang utama (demo)" },
-  { d: -7, t: "13:00", item: "BBM-03", type: "outbound", qty: 40, purpose: "OPS", by: ACC.rizky, ref: "DEMO/BBM/003", notes: "Penggantian oli mesin utama 2 (demo)" },
-  { d: -6, t: "08:10", item: "BB-05", type: "inbound", qty: 300, purpose: "PENERIMAAN", by: ACC.bagus, ref: "DEMO/LOG/016", notes: "Penerimaan telur ayam (demo)" },
-  { d: -6, t: "11:00", item: "MED-02", type: "outbound", qty: 4, purpose: null, by: ACC.bagus, ref: "DEMO/MED/002", notes: "Pemakaian di ruang kesehatan (demo)" },
-  { d: -5, t: "07:30", item: "BBM-01", type: "outbound", qty: 2200, purpose: "OPS", by: ACC.bagus, ref: "DEMO/BBM/004", notes: "Pemakaian mesin utama dan generator (demo)" },
-  { d: -4, t: "09:40", item: "BBM-SKOCI", type: "inbound", qty: 100, purpose: "PENERIMAAN", by: ACC.bagus, ref: "DEMO/BBM/005", notes: "Pengisian bahan bakar skoci (demo)" },
-  { d: -4, t: "15:10", item: "SC-04", type: "outbound", qty: 6, purpose: null, by: ACC.fajar, ref: "DEMO/SC/005", notes: "Penggantian sekering panel listrik (demo)" },
-  { d: -3, t: "10:00", item: "AMU-02", type: "outbound", qty: 200, purpose: "LAT", by: ACC.dimas, ref: "DEMO/AMU/008", notes: "Latihan penembakan senapan mesin (demo)" },
-  { d: -3, t: "16:00", item: "AT-01", type: "inbound", qty: 2500, purpose: "PENERIMAAN", by: ACC.bagus, ref: "DEMO/AT/003", notes: "Pengisian air tawar dari darat (demo)" },
-  { d: -2, t: "11:30", item: "BK-01", type: "outbound", qty: 60, purpose: null, by: ACC.bagus, ref: "DEMO/LOG/017", notes: "Pemakaian dapur (demo)" },
-  { d: -2, t: "14:00", item: "BBM-SKOCI", type: "outbound", qty: 40, purpose: "LAT", by: ACC.bagus, ref: "DEMO/BBM/006", notes: "Latihan peran sekoci (demo)" },
-  { d: -1, t: "08:30", item: "BB-04", type: "inbound", qty: 40, purpose: "PENERIMAAN", by: ACC.bagus, ref: "DEMO/LOG/018", notes: "Penerimaan sayur mayur (demo)" },
-  { d: -1, t: "09:00", item: "BBM-01", type: "inbound", qty: 1050, purpose: "PENYESUAIAN", by: ACC.kabuzen, ref: "DEMO/BBM/007", notes: "Penyesuaian saldo hasil sounding tangki (demo)" },
-  { d: 0, t: "07:15", item: "AT-01", type: "outbound", qty: 900, purpose: null, by: ACC.bagus, ref: "DEMO/AT/004", notes: "Pemakaian harian kapal (demo)" },
-  { d: 0, t: "07:40", item: "BB-01", type: "outbound", qty: 8, purpose: null, by: ACC.bagus, ref: "DEMO/LOG/019", notes: "Pemakaian dapur (demo)" },
+  { d: -13, t: "08:30", item: "BBM-01", type: "inbound", qty: 6000, purpose: "PENERIMAAN", by: ACC.bagus, ref: "BBM/001", notes: "Pengisian HSD dari mobil tangki di dermaga" },
+  { d: -13, t: "10:00", item: "AT-01", type: "inbound", qty: 3000, purpose: "PENERIMAAN", by: ACC.bagus, ref: "AT/001", notes: "Pengisian air tawar dari darat" },
+  { d: -12, t: "09:00", item: "BK-01", type: "inbound", qty: 300, purpose: "PENERIMAAN", by: ACC.bagus, ref: "LOG/014", notes: "Penerimaan beras dari gudang pangkalan" },
+  { d: -11, t: "07:45", item: "BBM-01", type: "outbound", qty: 1800, purpose: "OPS", by: ACC.bagus, ref: "BBM/002", notes: "Pemakaian mesin utama saat patroli" },
+  { d: -10, t: "10:30", item: "AMU-01", type: "outbound", qty: 60, purpose: "LAT", by: ACC.dimas, ref: "AMU/007", notes: "Latihan penembakan Meriam 30 MM" },
+  { d: -10, t: "18:00", item: "AT-01", type: "outbound", qty: 1200, purpose: null, by: ACC.bagus, ref: "AT/002", notes: "Pemakaian harian kapal" },
+  { d: -9, t: "09:15", item: "SC-01", type: "inbound", qty: 6, purpose: "PENERIMAAN", by: ACC.rizky, ref: "SC/003", notes: "Penerimaan filter oli dari gudang pangkalan" },
+  { d: -8, t: "08:00", item: "BB-01", type: "inbound", qty: 40, purpose: "PENERIMAAN", by: ACC.bagus, ref: "LOG/015", notes: "Penerimaan bahan basah mingguan" },
+  { d: -8, t: "14:20", item: "SC-03", type: "outbound", qty: 2, purpose: null, by: ACC.yoga, ref: "SC/004", notes: "Penggantian lampu navigasi di tiang utama" },
+  { d: -7, t: "13:00", item: "BBM-03", type: "outbound", qty: 40, purpose: "OPS", by: ACC.rizky, ref: "BBM/003", notes: "Penggantian oli mesin utama 2" },
+  { d: -6, t: "08:10", item: "BB-05", type: "inbound", qty: 300, purpose: "PENERIMAAN", by: ACC.bagus, ref: "LOG/016", notes: "Penerimaan telur ayam" },
+  { d: -6, t: "11:00", item: "MED-02", type: "outbound", qty: 4, purpose: null, by: ACC.bagus, ref: "MED/002", notes: "Pemakaian di ruang kesehatan" },
+  { d: -5, t: "07:30", item: "BBM-01", type: "outbound", qty: 2200, purpose: "OPS", by: ACC.bagus, ref: "BBM/004", notes: "Pemakaian mesin utama dan generator" },
+  { d: -4, t: "09:40", item: "BBM-SKOCI", type: "inbound", qty: 100, purpose: "PENERIMAAN", by: ACC.bagus, ref: "BBM/005", notes: "Pengisian bahan bakar skoci" },
+  { d: -4, t: "15:10", item: "SC-04", type: "outbound", qty: 6, purpose: null, by: ACC.fajar, ref: "SC/005", notes: "Penggantian sekering panel listrik" },
+  { d: -3, t: "10:00", item: "AMU-02", type: "outbound", qty: 200, purpose: "LAT", by: ACC.dimas, ref: "AMU/008", notes: "Latihan penembakan senapan mesin" },
+  { d: -3, t: "16:00", item: "AT-01", type: "inbound", qty: 2500, purpose: "PENERIMAAN", by: ACC.bagus, ref: "AT/003", notes: "Pengisian air tawar dari darat" },
+  { d: -2, t: "11:30", item: "BK-01", type: "outbound", qty: 60, purpose: null, by: ACC.bagus, ref: "LOG/017", notes: "Pemakaian dapur" },
+  { d: -2, t: "14:00", item: "BBM-SKOCI", type: "outbound", qty: 40, purpose: "LAT", by: ACC.bagus, ref: "BBM/006", notes: "Latihan peran sekoci" },
+  { d: -1, t: "08:30", item: "BB-04", type: "inbound", qty: 40, purpose: "PENERIMAAN", by: ACC.bagus, ref: "LOG/018", notes: "Penerimaan sayur mayur" },
+  { d: -1, t: "09:00", item: "BBM-01", type: "inbound", qty: 1050, purpose: "PENYESUAIAN", by: ACC.kabuzen, ref: "BBM/007", notes: "Penyesuaian saldo hasil sounding tangki" },
+  { d: 0, t: "07:15", item: "AT-01", type: "outbound", qty: 900, purpose: null, by: ACC.bagus, ref: "AT/004", notes: "Pemakaian harian kapal" },
+  { d: 0, t: "07:40", item: "BB-01", type: "outbound", qty: 8, purpose: null, by: ACC.bagus, ref: "LOG/019", notes: "Pemakaian dapur" },
 ];
 
 /* ---------- aset Kondisi Teknis: bagian model 3D (kode 3D-<ID BAGIAN>) + aset lain ---------- */
@@ -224,29 +224,29 @@ const CONDITION: Record<string, string> = { "3D-RADAR": "Rusak Ringan", "3D-M2":
 type FaultDef = { code: string; d: number; t: string; prio: "rendah" | "sedang" | "tinggi"; text: string; status: "reported" | "in_progress" | "completed" | "deferred"; by: string; action?: string; doneD?: number; assigned?: string };
 const PRIO_TXT = { rendah: "Prioritas rendah", sedang: "Prioritas sedang", tinggi: "Prioritas tinggi" };
 const FAULTS: FaultDef[] = [
-  { code: "3D-RADAR", d: 0, t: "06:40", prio: "sedang", text: "Tampilan berkedip pada skala 12 NM (demo)", status: "reported", by: ACC.yoga },
-  { code: "3D-M2", d: -1, t: "15:20", prio: "tinggi", text: "Getaran tidak normal pada putaran tinggi (demo)", status: "in_progress", by: ACC.rizky, assigned: ACC.rizky, action: "Pemeriksaan dudukan mesin dan kopling (demo)" },
-  { code: "3D-GUN", d: -2, t: "10:05", prio: "rendah", text: "Karat ringan pada dudukan meriam (demo)", status: "reported", by: ACC.dimas },
-  { code: "3D-SATCOM", d: -5, t: "13:45", prio: "rendah", text: "Sinyal melemah saat cuaca buruk (demo)", status: "deferred", by: ACC.yoga, action: "Menunggu suku cadang dari pangkalan (demo)" },
-  { code: "GEN-2", d: -4, t: "09:30", prio: "rendah", text: "Kebocoran kecil pada sambungan pendingin (demo)", status: "completed", by: ACC.rizky, action: "Klem selang pendingin diganti; kondisi dinyatakan Baik (demo)", doneD: -3 },
-  { code: "AC-ANJ", d: -6, t: "11:10", prio: "rendah", text: "Hembusan pendingin lemah (demo)", status: "completed", by: ACC.fajar, action: "Filter dibersihkan (demo)", doneD: -5 },
-  { code: "3D-LAMP", d: -9, t: "20:15", prio: "sedang", text: "Lampu sorot tidak menyala (demo)", status: "completed", by: ACC.yoga, action: "Bohlam diganti (demo)", doneD: -8 },
+  { code: "3D-RADAR", d: 0, t: "06:40", prio: "sedang", text: "Tampilan berkedip pada skala 12 NM", status: "reported", by: ACC.yoga },
+  { code: "3D-M2", d: -1, t: "15:20", prio: "tinggi", text: "Getaran tidak normal pada putaran tinggi", status: "in_progress", by: ACC.rizky, assigned: ACC.rizky, action: "Pemeriksaan dudukan mesin dan kopling" },
+  { code: "3D-GUN", d: -2, t: "10:05", prio: "rendah", text: "Karat ringan pada dudukan meriam", status: "reported", by: ACC.dimas },
+  { code: "3D-SATCOM", d: -5, t: "13:45", prio: "rendah", text: "Sinyal melemah saat cuaca buruk", status: "deferred", by: ACC.yoga, action: "Menunggu suku cadang dari pangkalan" },
+  { code: "GEN-2", d: -4, t: "09:30", prio: "rendah", text: "Kebocoran kecil pada sambungan pendingin", status: "completed", by: ACC.rizky, action: "Klem selang pendingin diganti; kondisi dinyatakan Baik", doneD: -3 },
+  { code: "AC-ANJ", d: -6, t: "11:10", prio: "rendah", text: "Hembusan pendingin lemah", status: "completed", by: ACC.fajar, action: "Filter dibersihkan", doneD: -5 },
+  { code: "3D-LAMP", d: -9, t: "20:15", prio: "sedang", text: "Lampu sorot tidak menyala", status: "completed", by: ACC.yoga, action: "Bohlam diganti", doneD: -8 },
 ];
 
 /* ---------- PHST: hasil ceklis per hari ---------- */
 /** Butir yang Tidak Terlaksana (hari relatif → [nomor urut, catatan]). Hari −6 memuat satu baris lama "issue". */
 const NOT_DONE: Record<number, Array<[number, string, string]>> = {
-  [-6]: [[9, "issue", "Data lama (Temuan): tali tiang bendera aus, sudah diganti (demo)"]],
-  [-5]: [[11, "not_done", "Apel divisi jaga digabung dengan apel malam (demo)"]],
-  [-3]: [[4, "not_done", "Ditunda karena hujan deras; dilaksanakan pukul 09.30 (demo)"]],
-  [-1]: [[10, "not_done", "Hujan deras; diganti apel singkat di geladak (demo)"]],
+  [-6]: [[9, "issue", "Data lama (Temuan): tali tiang bendera aus, sudah diganti"]],
+  [-5]: [[11, "not_done", "Apel divisi jaga digabung dengan apel malam"]],
+  [-3]: [[4, "not_done", "Ditunda karena hujan deras; dilaksanakan pukul 09.30"]],
+  [-1]: [[10, "not_done", "Hujan deras; diganti apel singkat di geladak"]],
 };
 /** Randu Komandan untuk hari −6…−2 (hari −1 sengaja belum, agar notifikasi tampil). */
 const REVIEWS: Array<{ d: number; by: string; note: string | null }> = [
   { d: -6, by: ACC.komandan, note: null },
-  { d: -5, by: ACC.komandan, note: "Apel divisi jaga tetap dilaksanakan terpisah dari apel malam. (demo)" },
+  { d: -5, by: ACC.komandan, note: "Apel divisi jaga tetap dilaksanakan terpisah dari apel malam." },
   { d: -4, by: ACC.kabuzen, note: null },
-  { d: -3, by: ACC.komandan, note: "Pemeriksaan alat teknis wajib dijadwal ulang bila cuaca buruk, catat jam pelaksanaannya. (demo)" },
+  { d: -3, by: ACC.komandan, note: "Pemeriksaan alat teknis wajib dijadwal ulang bila cuaca buruk, catat jam pelaksanaannya." },
   { d: -2, by: ACC.komandan, note: null },
 ];
 
@@ -288,8 +288,8 @@ export function buildDemoDataset(nowMs: number): Record<string, DemoRow[]> {
   const rosterFor = (key: string) => tpl.roster[((dayNumber(key) % tpl.roster.length) + tpl.roster.length) % tpl.roster.length];
 
   /* unit, departemen, akun */
-  const units: DemoRow[] = [{ id: DEMO_UNIT_ID, code: "DEMO-644", name: "KRI ALAMANG-644 (demo)", unit_type: "ship", is_active: true, created_at: at(-120, "08:00") }];
-  const departments: DemoRow[] = [["OPS", "Operasi", "Departemen Operasi (demo)"], ["SIN", "Mesin", "Departemen Mesin (demo)"], ["EKA", "Elektronika", "Departemen Elektronika (demo)"], ["LOG", "Logistik", "Departemen Logistik (demo)"]]
+  const units: DemoRow[] = [{ id: DEMO_UNIT_ID, code: "DEMO-644", name: "KRI ALAMANG-644", unit_type: "ship", is_active: true, created_at: at(-120, "08:00") }];
+  const departments: DemoRow[] = [["OPS", "Operasi", "Departemen Operasi"], ["SIN", "Mesin", "Departemen Mesin"], ["EKA", "Elektronika", "Departemen Elektronika"], ["LOG", "Logistik", "Departemen Logistik"]]
     .map(([code, name, description]) => ({ unit_id: DEMO_UNIT_ID, code, name, description, is_active: true, created_at: at(-120, "08:00") }));
   const profiles: DemoRow[] = ACCOUNTS.map((a, i) => ({
     id: uid(0, a.n), full_name: a.full_name, rank_title: a.rank_title, unit_id: DEMO_UNIT_ID, role: a.role, is_active: true,
@@ -302,8 +302,8 @@ export function buildDemoDataset(nowMs: number): Record<string, DemoRow[]> {
   const personnel: DemoRow[] = ROLES.map(([rank, pos, dep], i) => ({
     id: uid(T.personnel, i + 1), unit_id: DEMO_UNIT_ID, roster_period: monthStart, sequence_no: i + 1, full_name: personName(i),
     birth_place: null, birth_date: null, rank_title: rank, nrp: nrpOf(i), tmt_entry: String(2005 + (i * 3) % 17), tmt_last_promotion: String(2021 + i % 5),
-    position: pos, education_general: i < 6 ? "S1 (demo)" : "SMA/SMK (demo)", education_military: eduMilitary(rank), education_professional: null,
-    remarks: null, source_label: "Daftar Nominatif (demo)", created_at: at(-120, "08:00", i), updated_at: at(-3, "10:00", i), department_code: dep,
+    position: pos, education_general: i < 6 ? "S1" : "SMA/SMK", education_military: eduMilitary(rank), education_professional: null,
+    remarks: null, source_label: "Daftar Nominatif", created_at: at(-120, "08:00", i), updated_at: at(-3, "10:00", i), department_code: dep,
     /* Komandan (indeks 0) = data asli: hanya pangkat, nama dan jabatan yang diberikan pemilik; sisanya kosong ("—"). */
     ...(i === 0 ? { nrp: null, tmt_entry: null, tmt_last_promotion: null, education_general: null, education_military: null, source_label: "Data Komandan (asli)" } : {}),
   }));
@@ -393,7 +393,7 @@ export function buildDemoDataset(nowMs: number): Record<string, DemoRow[]> {
       id: uid(T.assignment, d + 7), unit_id: DEMO_UNIT_ID, duty_date: key, duty_role: "Perwira Jaga", selected_by: r.officer_profile_id, created_at: at(d, "07:05"),
       watch_type: "Jaga Darat", old_watch_personnel_id: oldP.id, new_watch_personnel_id: newP.id, old_watch_name: oldP.full_name, old_watch_rank: oldP.rank_title,
       old_watch_nrp: oldP.nrp, new_watch_name: newP.full_name, new_watch_rank: newP.rank_title, new_watch_nrp: newP.nrp,
-      handover_notes: "Serah terima jaga berjalan lancar; inventaris pos jaga lengkap (demo)",
+      handover_notes: "Serah terima jaga berjalan lancar; inventaris pos jaga lengkap",
     };
     daily_watch_assignments.push(asg);
     if (d < 0) {
@@ -406,7 +406,7 @@ export function buildDemoDataset(nowMs: number): Record<string, DemoRow[]> {
           activity_logs: activity_logs.filter(l => l.activity_date === key && l.category !== "C. UMUM").map(l => ({ activity_time: l.activity_time, title: l.title, description: l.description, category: l.category })),
           checklists: [],
         },
-        additional_notes: approved ? "" : "Mohon pemeriksaan Komandan (demo)", created_by: r.officer_profile_id, status: approved ? "approved" : "submitted",
+        additional_notes: approved ? "" : "Mohon pemeriksaan Komandan", created_by: r.officer_profile_id, status: approved ? "approved" : "submitted",
         approval_text: approved ? "APPROVED" : null, approved_by: approved ? ACC.komandan : null, approved_at: approved ? at(d + 1, "09:00") : null,
         created_at: at(d + 1, "08:00"), updated_at: at(d + 1, approved ? "09:00" : "08:00"), department_code: null,
       });
@@ -432,7 +432,7 @@ export function buildDemoDataset(nowMs: number): Record<string, DemoRow[]> {
 }
 
 /* =====================================================================================
-   Pusat Arsip (demo): aturan bersama untuk proxy /api/demo (server), mesin offline demo/data.ts
+   Pusat Arsip: aturan bersama untuk proxy /api/demo (server), mesin offline demo/data.ts
    (browser) dan uji supabase/demo/test-archive.ts. Murni TypeScript (tanpa DOM/Node API).
    Demo saja: unggahan pengunjung maks. 4 MB, hanya PDF/Word/Excel/JPG/PNG (MIME + ekstensi + magic
    bytes), path '<DEMO_UNIT_ID>/<uuid>/<nama aman>', terhapus otomatis setelah 24 jam. Dokumen contoh
@@ -577,20 +577,20 @@ export function demoArchiveCheckRow(row: Record<string, unknown>): string | null
 
 /* >>> ARSIP SEED: dibuat otomatis oleh supabase/demo/gen-demo-docs.mjs; jangan diedit manual. */
 export const DEMO_ARCHIVE_SEED: ReadonlyArray<Readonly<DemoRow>> = [
-  { id: "6440d3a0-0014-4000-8000-000000000001", unit_id: DEMO_UNIT_ID, title: "Surat Masuk: Pemberitahuan Jadwal Docking Tahunan (demo)", category: "surat_masuk", doc_number: "SM/031/XI/2026-DEMO", doc_date: "2026-11-03", department_code: null, classification: "biasa", description: "Contoh surat masuk dari fasilitas pemeliharaan (fiktif).", storage_path: "static:/demo-docs/surat-masuk-jadwal-docking-demo.pdf", file_name: "surat-masuk-jadwal-docking-demo.pdf", mime_type: "application/pdf", size_bytes: 3438, uploaded_by: DEMO_USER_ID, uploaded_by_name: "KABUZEN", created_at: "2026-11-03T02:12:00.000Z", is_seed: true, expires_at: null },
-  { id: "6440d3a0-0014-4000-8000-000000000002", unit_id: DEMO_UNIT_ID, title: "Surat Keluar: Permintaan Dukungan Air Tawar (demo)", category: "surat_keluar", doc_number: "SK/112/XI/2026-DEMO", doc_date: "2026-11-07", department_code: "LOG", classification: "biasa", description: "Contoh surat keluar Departemen Logistik (fiktif).", storage_path: "static:/demo-docs/surat-keluar-dukungan-air-tawar-demo.pdf", file_name: "surat-keluar-dukungan-air-tawar-demo.pdf", mime_type: "application/pdf", size_bytes: 3276, uploaded_by: DEMO_USER_ID, uploaded_by_name: "KABUZEN", created_at: "2026-11-07T03:05:00.000Z", is_seed: true, expires_at: null },
-  { id: "6440d3a0-0014-4000-8000-000000000003", unit_id: DEMO_UNIT_ID, title: "Nota Dinas: Pelaksanaan Latihan Peran Kebakaran (demo)", category: "nota_dinas", doc_number: "ND/045/XI/2026-DEMO", doc_date: "2026-11-10", department_code: "OPS", classification: "biasa", description: "Contoh nota dinas Departemen Operasi (fiktif).", storage_path: "static:/demo-docs/nota-dinas-latihan-peran-kebakaran-demo.pdf", file_name: "nota-dinas-latihan-peran-kebakaran-demo.pdf", mime_type: "application/pdf", size_bytes: 3359, uploaded_by: DEMO_USER_ID, uploaded_by_name: "KABUZEN", created_at: "2026-11-10T01:40:00.000Z", is_seed: true, expires_at: null },
-  { id: "6440d3a0-0014-4000-8000-000000000004", unit_id: DEMO_UNIT_ID, title: "Laporan Kerusakan: Pompa Pendingin Mesin Induk Kanan (demo)", category: "laporan_kerusakan", doc_number: "LK/019/XI/2026-DEMO", doc_date: "2026-11-14", department_code: "SIN", classification: "biasa", description: "Contoh laporan kerusakan Departemen Mesin (fiktif).", storage_path: "static:/demo-docs/laporan-kerusakan-pompa-pendingin-demo.pdf", file_name: "laporan-kerusakan-pompa-pendingin-demo.pdf", mime_type: "application/pdf", size_bytes: 3409, uploaded_by: DEMO_USER_ID, uploaded_by_name: "KABUZEN", created_at: "2026-11-14T07:25:00.000Z", is_seed: true, expires_at: null },
-  { id: "6440d3a0-0014-4000-8000-000000000005", unit_id: DEMO_UNIT_ID, title: "Surat Pengajuan: Suku Cadang Radio VHF (demo)", category: "surat_pengajuan", doc_number: "SP/027/XI/2026-DEMO", doc_date: "2026-11-18", department_code: "EKA", classification: "biasa", description: "Contoh surat pengajuan Departemen Elektronika (fiktif).", storage_path: "static:/demo-docs/surat-pengajuan-suku-cadang-radio-demo.pdf", file_name: "surat-pengajuan-suku-cadang-radio-demo.pdf", mime_type: "application/pdf", size_bytes: 3287, uploaded_by: DEMO_USER_ID, uploaded_by_name: "KABUZEN", created_at: "2026-11-18T04:10:00.000Z", is_seed: true, expires_at: null },
-  { id: "6440d3a0-0014-4000-8000-000000000006", unit_id: DEMO_UNIT_ID, title: "Telegram: Perubahan Jadwal Patroli (demo)", category: "telegram", doc_number: "TG/0088/XI/2026-DEMO", doc_date: "2026-11-21", department_code: "OPS", classification: "terbatas", description: "Contoh telegram dengan sifat Terbatas (fiktif).", storage_path: "static:/demo-docs/telegram-perubahan-jadwal-patroli-demo.pdf", file_name: "telegram-perubahan-jadwal-patroli-demo.pdf", mime_type: "application/pdf", size_bytes: 3112, uploaded_by: DEMO_USER_ID, uploaded_by_name: "KABUZEN", created_at: "2026-11-21T09:45:00.000Z", is_seed: true, expires_at: null },
-  { id: "6440d3a0-0014-4000-8000-000000000007", unit_id: DEMO_UNIT_ID, title: "Laporan Bulanan Logistik Oktober 2026 (demo)", category: "laporan", doc_number: "LAP/010/XI/2026-DEMO", doc_date: "2026-11-02", department_code: "LOG", classification: "biasa", description: "Contoh laporan bulanan Departemen Logistik (fiktif).", storage_path: "static:/demo-docs/laporan-bulanan-logistik-demo.pdf", file_name: "laporan-bulanan-logistik-demo.pdf", mime_type: "application/pdf", size_bytes: 3346, uploaded_by: DEMO_USER_ID, uploaded_by_name: "KABUZEN", created_at: "2026-11-02T06:30:00.000Z", is_seed: true, expires_at: null },
+  { id: "6440d3a0-0014-4000-8000-000000000001", unit_id: DEMO_UNIT_ID, title: "Surat Masuk: Pemberitahuan Jadwal Docking Tahunan", category: "surat_masuk", doc_number: "SM/031/XI/2026", doc_date: "2026-11-03", department_code: null, classification: "biasa", description: "Contoh surat masuk dari fasilitas pemeliharaan.", storage_path: "static:/demo-docs/surat-masuk-jadwal-docking-demo.pdf", file_name: "surat-masuk-jadwal-docking-demo.pdf", mime_type: "application/pdf", size_bytes: 3438, uploaded_by: DEMO_USER_ID, uploaded_by_name: "KABUZEN", created_at: "2026-11-03T02:12:00.000Z", is_seed: true, expires_at: null },
+  { id: "6440d3a0-0014-4000-8000-000000000002", unit_id: DEMO_UNIT_ID, title: "Surat Keluar: Permintaan Dukungan Air Tawar", category: "surat_keluar", doc_number: "SK/112/XI/2026", doc_date: "2026-11-07", department_code: "LOG", classification: "biasa", description: "Contoh surat keluar Departemen Logistik.", storage_path: "static:/demo-docs/surat-keluar-dukungan-air-tawar-demo.pdf", file_name: "surat-keluar-dukungan-air-tawar-demo.pdf", mime_type: "application/pdf", size_bytes: 3276, uploaded_by: DEMO_USER_ID, uploaded_by_name: "KABUZEN", created_at: "2026-11-07T03:05:00.000Z", is_seed: true, expires_at: null },
+  { id: "6440d3a0-0014-4000-8000-000000000003", unit_id: DEMO_UNIT_ID, title: "Nota Dinas: Pelaksanaan Latihan Peran Kebakaran", category: "nota_dinas", doc_number: "ND/045/XI/2026", doc_date: "2026-11-10", department_code: "OPS", classification: "biasa", description: "Contoh nota dinas Departemen Operasi.", storage_path: "static:/demo-docs/nota-dinas-latihan-peran-kebakaran-demo.pdf", file_name: "nota-dinas-latihan-peran-kebakaran-demo.pdf", mime_type: "application/pdf", size_bytes: 3359, uploaded_by: DEMO_USER_ID, uploaded_by_name: "KABUZEN", created_at: "2026-11-10T01:40:00.000Z", is_seed: true, expires_at: null },
+  { id: "6440d3a0-0014-4000-8000-000000000004", unit_id: DEMO_UNIT_ID, title: "Laporan Kerusakan: Pompa Pendingin Mesin Induk Kanan", category: "laporan_kerusakan", doc_number: "LK/019/XI/2026", doc_date: "2026-11-14", department_code: "SIN", classification: "biasa", description: "Contoh laporan kerusakan Departemen Mesin.", storage_path: "static:/demo-docs/laporan-kerusakan-pompa-pendingin-demo.pdf", file_name: "laporan-kerusakan-pompa-pendingin-demo.pdf", mime_type: "application/pdf", size_bytes: 3409, uploaded_by: DEMO_USER_ID, uploaded_by_name: "KABUZEN", created_at: "2026-11-14T07:25:00.000Z", is_seed: true, expires_at: null },
+  { id: "6440d3a0-0014-4000-8000-000000000005", unit_id: DEMO_UNIT_ID, title: "Surat Pengajuan: Suku Cadang Radio VHF", category: "surat_pengajuan", doc_number: "SP/027/XI/2026", doc_date: "2026-11-18", department_code: "EKA", classification: "biasa", description: "Contoh surat pengajuan Departemen Elektronika.", storage_path: "static:/demo-docs/surat-pengajuan-suku-cadang-radio-demo.pdf", file_name: "surat-pengajuan-suku-cadang-radio-demo.pdf", mime_type: "application/pdf", size_bytes: 3287, uploaded_by: DEMO_USER_ID, uploaded_by_name: "KABUZEN", created_at: "2026-11-18T04:10:00.000Z", is_seed: true, expires_at: null },
+  { id: "6440d3a0-0014-4000-8000-000000000006", unit_id: DEMO_UNIT_ID, title: "Telegram: Perubahan Jadwal Patroli", category: "telegram", doc_number: "TG/0088/XI/2026", doc_date: "2026-11-21", department_code: "OPS", classification: "terbatas", description: "Contoh telegram dengan sifat Terbatas.", storage_path: "static:/demo-docs/telegram-perubahan-jadwal-patroli-demo.pdf", file_name: "telegram-perubahan-jadwal-patroli-demo.pdf", mime_type: "application/pdf", size_bytes: 3112, uploaded_by: DEMO_USER_ID, uploaded_by_name: "KABUZEN", created_at: "2026-11-21T09:45:00.000Z", is_seed: true, expires_at: null },
+  { id: "6440d3a0-0014-4000-8000-000000000007", unit_id: DEMO_UNIT_ID, title: "Laporan Bulanan Logistik Oktober 2026", category: "laporan", doc_number: "LAP/010/XI/2026", doc_date: "2026-11-02", department_code: "LOG", classification: "biasa", description: "Contoh laporan bulanan Departemen Logistik.", storage_path: "static:/demo-docs/laporan-bulanan-logistik-demo.pdf", file_name: "laporan-bulanan-logistik-demo.pdf", mime_type: "application/pdf", size_bytes: 3346, uploaded_by: DEMO_USER_ID, uploaded_by_name: "KABUZEN", created_at: "2026-11-02T06:30:00.000Z", is_seed: true, expires_at: null },
 ];
 /* <<< ARSIP SEED */
 
 /* =====================================================================================
-   Versi 2.1.5 (demo): Laporan Kesiapan, Perintah Malam, Pengumuman, Pasang Surut & Arus. (Rencana Bekal Ulang dan
+   Versi 2.1.5: Laporan Kesiapan, Perintah Malam, Pengumuman, Pasang Surut & Arus. (Rencana Bekal Ulang dan
    Rakit Penolong dihapus di Versi 2.1.6 — keputusan pemilik: fitur dan tabelnya tidak dipakai lagi; database demo:
-   supabase/demo/v216.sql.) Seluruh isi FIKTIF dan bertanda "(demo)". Tidak ada data sensor onboard yang tersimpan:
+   supabase/demo/v216.sql.) Seluruh isi FIKTIF dan bertanda "". Tidak ada data sensor onboard yang tersimpan:
    vessel_sensor_readings selalu kosong di demo. Haluan gyro, kedalaman dan cuaca di layar demo berasal dari
    simulasi kalimat NMEA di memori (src/app/nmeaSim.ts, berlabel "SIMULASI NMEA"), tidak pernah disimpan.
    Isi dan aturan sama dengan supabase/demo/v215.sql (public.demo_ensure_v215, versi akhir di v217.sql — Versi 2.1.7:
@@ -601,7 +601,7 @@ export const DEMO_ARCHIVE_SEED: ReadonlyArray<Readonly<DemoRow>> = [
        snapshot dihitung dari kerusakan terbuka dan stok di bawah minimum (sama dengan trigger snapshot);
      - satu Perintah Malam terbit untuk hari ini + tanda baca tiga awak;
      - tiga pengumuman;
-     - pasang surut & arus hari ini dan besok, sumber "Tabel contoh (demo)".
+     - pasang surut & arus hari ini dan besok, sumber "Tabel contoh".
    Akun pelaku memakai akun demo yang sudah ada (Komandan = data asli dari pemilik; tidak diubah).
    ===================================================================================== */
 export const DEMO_V215_TABLES = ["readiness_reports", "night_orders", "night_order_acks", "crew_notices", "tide_entries",
@@ -687,39 +687,39 @@ type ReadyDef = {
     terlihat), tidak ada yang "tidak_siap". Teks SIN hari ini (ringkasan + Catatan Komandan) diganti karena teks lama
     menyatakan Mesin utama 2 tidak dapat dioperasikan. Sama persis dengan supabase/demo/v217.sql. */
 export const DEMO_READINESS_SIN_SUMMARY =
-  "Mesin utama 1–3 dan generator siap dioperasikan. Pemeriksaan dudukan dan kopling Mesin utama 2 berlanjut sesuai jadwal perawatan. (demo)";
-export const DEMO_READINESS_SIN_NOTE = "Laporkan hasil pemeriksaan dudukan dan kopling Mesin utama 2 kepada Komandan. (demo)";
+  "Mesin utama 1–3 dan generator siap dioperasikan. Pemeriksaan dudukan dan kopling Mesin utama 2 berlanjut sesuai jadwal perawatan.";
+export const DEMO_READINESS_SIN_NOTE = "Laporkan hasil pemeriksaan dudukan dan kopling Mesin utama 2 kepada Komandan.";
 /** Sama dengan daftar VALUES pada public.demo_ensure_v215 (versi akhir di supabase/demo/v217.sql). */
 const READINESS_DEFS: ReadyDef[] = [
   { d: -1, dept: "OPS", status: "diketahui", p: "siap", m: "siap", l: "siap", by: ACC.dimas, t: "07:05", sub: [ACC.dimas, "07:20"], ack: [ACC.komandan, "08:10", null],
-    summary: "Personel lengkap. Senjata dan sekoci siap; karat ringan pada dudukan Meriam 30 MM dijadwalkan perawatan. (demo)" },
+    summary: "Personel lengkap. Senjata dan sekoci siap; karat ringan pada dudukan Meriam 30 MM dijadwalkan perawatan." },
   { d: -1, dept: "SIN", status: "diketahui", p: "siap", m: "siap", l: "siap", by: ACC.rizky, t: "07:10", sub: [ACC.rizky, "07:25"],
-    ack: [ACC.komandan, "08:12", "Lanjutkan perawatan berkala generator sesuai jadwal. (demo)"],
-    summary: "Mesin utama 1–3 dan generator siap. Kebocoran kecil Generator 2 sudah diperbaiki. (demo)" },
+    ack: [ACC.komandan, "08:12", "Lanjutkan perawatan berkala generator sesuai jadwal."],
+    summary: "Mesin utama 1–3 dan generator siap. Kebocoran kecil Generator 2 sudah diperbaiki." },
   { d: -1, dept: "EKA", status: "diketahui", p: "siap", m: "siap", l: "siap", by: ACC.fajar, t: "07:00", sub: [ACC.yoga, "07:30"], ack: [ACC.komandan, "08:14", null],
-    summary: "Peralatan navigasi dan komunikasi siap. SATCOM melemah saat cuaca buruk (ditunda, menunggu suku cadang). (demo)" },
+    summary: "Peralatan navigasi dan komunikasi siap. SATCOM melemah saat cuaca buruk (ditunda, menunggu suku cadang)." },
   { d: -1, dept: "LOG", status: "diajukan", p: "siap_terbatas", m: "siap", l: "siap_terbatas", by: ACC.bagus, t: "07:15", sub: [ACC.kabuzen, "09:05"],
-    summary: "Dua awak logistik sedang cuti. Tangki HSD perlu diisi ulang; bahan makanan cukup. (demo)" },
+    summary: "Dua awak logistik sedang cuti. Tangki HSD perlu diisi ulang; bahan makanan cukup." },
   { d: 0, dept: "OPS", status: "diajukan", p: "siap", m: "siap", l: "siap", by: ACC.dimas, t: "07:05", sub: [ACC.dimas, "07:20"],
-    summary: "Personel lengkap. Meriam 30 MM menunggu perawatan dudukan; senapan mesin dan peluncur roket siap. (demo)" },
+    summary: "Personel lengkap. Meriam 30 MM menunggu perawatan dudukan; senapan mesin dan peluncur roket siap." },
   { d: 0, dept: "SIN", status: "diketahui", p: "siap", m: "siap", l: "siap", by: ACC.rizky, t: "07:10", sub: [ACC.rizky, "07:25"],
     ack: [ACC.komandan, "08:15", DEMO_READINESS_SIN_NOTE],
     summary: DEMO_READINESS_SIN_SUMMARY },
   { d: 0, dept: "EKA", status: "draft", p: "siap", m: "siap_terbatas", l: "siap", by: ACC.fajar, t: "07:00",
-    summary: "Radar navigasi berkedip pada skala 12 NM; radar kedua siap. (demo)" },
+    summary: "Radar navigasi berkedip pada skala 12 NM; radar kedua siap." },
   { d: 0, dept: "LOG", status: "draft", p: "siap_terbatas", m: "siap", l: "siap_terbatas", by: ACC.bagus, t: "07:15",
-    summary: "Dua awak logistik sedang cuti. Pengisian ulang HSD sedang dijadwalkan. (demo)" },
+    summary: "Dua awak logistik sedang cuti. Pengisian ulang HSD sedang dijadwalkan." },
   /* laporan divisi hari ini (struktur organisasi tetap; hanya singkatan resmi, tanpa kepanjangan) */
   { d: 0, dept: "OPS", division: "Senbah", status: "diajukan", p: "siap", m: "siap", l: "siap", by: ACC.dimas, t: "06:40", sub: [ACC.dimas, "06:55"],
-    summary: "Laporan Divisi Senbah: personel lengkap; satu peralatan divisi menunggu perawatan berkala. (demo)" },
+    summary: "Laporan Divisi Senbah: personel lengkap; satu peralatan divisi menunggu perawatan berkala." },
   { d: 0, dept: "OPS", division: "Navkom", status: "draft", p: "siap", m: "siap", l: "siap", by: ACC.dimas, t: "06:45",
-    summary: "Laporan Divisi Navkom: personel dan peralatan divisi siap. (demo)" },
+    summary: "Laporan Divisi Navkom: personel dan peralatan divisi siap." },
   { d: 0, dept: "SIN", division: "MPK", status: "diajukan", p: "siap", m: "siap", l: "siap", by: ACC.rizky, t: "06:50", sub: [ACC.rizky, "07:00"],
-    summary: "Laporan Divisi MPK: satu peralatan divisi dalam perbaikan; peralatan cadangan siap dipakai. (demo)" },
+    summary: "Laporan Divisi MPK: satu peralatan divisi dalam perbaikan; peralatan cadangan siap dipakai." },
   { d: 0, dept: "SIN", division: "MB", status: "draft", p: "siap_terbatas", m: "siap", l: "siap", by: ACC.rizky, t: "06:55",
-    summary: "Laporan Divisi MB: satu awak divisi sedang cuti; tugas jaga ditutup awak lain. (demo)" },
+    summary: "Laporan Divisi MB: satu awak divisi sedang cuti; tugas jaga ditutup awak lain." },
   { d: 0, dept: "LOG", division: "Minlog", status: "diajukan", p: "siap", m: "siap", l: "siap", by: ACC.bagus, t: "07:00", sub: [ACC.kabuzen, "07:30"],
-    summary: "Laporan Divisi Minlog: bahan makanan cukup; beberapa barang menunggu pengadaan. (demo)" },
+    summary: "Laporan Divisi Minlog: bahan makanan cukup; beberapa barang menunggu pengadaan." },
 ];
 /* Versi 2.1.7: butir 3 selaras dengan Status Kesiapan Kapal demo SIAP (sebelumnya "Mesin utama 2 dalam perbaikan …").
    Sama persis dengan demo_ensure_v215() dan blok $night$ di supabase/demo/v217.sql. */
@@ -728,19 +728,18 @@ export const DEMO_NIGHT_ORDER_BODY = [
   "2. Perwira Jaga memantau cuaca; bila angin di atas 20 knot, tambah tali tambat dan laporkan kepada Komandan.",
   "3. Mesin utama dan generator siap; menghidupkan atau menguji mesin hanya dengan izin Kadep Mesin dan dilaporkan kepada Perwira Jaga.",
   "4. Bangunkan Komandan bila ada tamu dinas, perintah baru dari pangkalan, atau keadaan darurat.",
-  "(Perintah Malam contoh — demo)",
 ].join("\n");
 const NIGHT_ACKS: Array<[string, string]> = [[ACC.dimas, "18:20"], [ACC.rizky, "18:35"], [ACC.bagus, "19:05"]];
 const NOTICES: Array<{ n: number; d: number; t: string; by: string; priority: "biasa" | "penting"; title: string; body: string }> = [
-  { n: 1, d: -1, t: "16:00", by: ACC.komandan, priority: "penting", title: "Latihan peran kebakaran (demo)",
-    body: "Latihan peran kebakaran dilaksanakan pukul 09.00 WIB di geladak utama. Seluruh awak hadir sesuai kartu peran masing-masing. (demo)" },
-  { n: 2, d: -2, t: "10:30", by: ACC.rizky, priority: "biasa", title: "Pemeriksaan kesehatan berkala (demo)",
-    body: "Pemeriksaan kesehatan berkala di ruang kesehatan pukul 10.00–12.00 WIB, bergiliran per departemen. (demo)" },
-  { n: 3, d: 0, t: "08:00", by: ACC.kabuzen, priority: "biasa", title: "Pengisian air tawar (demo)",
-    body: "Pengisian air tawar dari darat direncanakan sore ini. Bintara Jaga menyiapkan selang dan mencatat angka sounding sebelum dan sesudah pengisian. (demo)" },
+  { n: 1, d: -1, t: "16:00", by: ACC.komandan, priority: "penting", title: "Latihan peran kebakaran",
+    body: "Latihan peran kebakaran dilaksanakan pukul 09.00 WIB di geladak utama. Seluruh awak hadir sesuai kartu peran masing-masing." },
+  { n: 2, d: -2, t: "10:30", by: ACC.rizky, priority: "biasa", title: "Pemeriksaan kesehatan berkala",
+    body: "Pemeriksaan kesehatan berkala di ruang kesehatan pukul 10.00–12.00 WIB, bergiliran per departemen." },
+  { n: 3, d: 0, t: "08:00", by: ACC.rizky, priority: "biasa", title: "Pengisian air tawar",
+    body: "Pengisian air tawar dari darat direncanakan sore ini. Bintara Jaga menyiapkan selang dan mencatat angka sounding sebelum dan sesudah pengisian." },
 ];
-export const DEMO_TIDE_STATION = "Dermaga contoh (demo)";
-export const DEMO_TIDE_SOURCE = "Tabel contoh (demo) — bukan data pasang surut resmi";
+export const DEMO_TIDE_STATION = "Dermaga contoh";
+export const DEMO_TIDE_SOURCE = "Tabel contoh — bukan data pasang surut resmi";
 /** Pola pasang surut contoh per tanggal: waktu bergeser 50 menit per hari (siklus 15 hari). Sama dengan v215.sql. */
 const TIDE_BASE: Array<{ t: string; kind: "pasang" | "surut" | "arus"; h: number | null; spd: number | null; dir: number | null }> = [
   { t: "03:10", kind: "pasang", h: 1.6, spd: null, dir: null },
@@ -808,12 +807,12 @@ export function buildDemoV215Dataset(nowMs: number, base: Record<string, DemoRow
 }
 
 /* =====================================================================================
-   Versi 2.1.7 (demo): Papan Komando — public.command_board, satu baris per unit (keputusan pemilik 30 Nov 2026).
+   Versi 2.1.7: Papan Komando — public.command_board, satu baris per unit (keputusan pemilik 30 Nov 2026).
    - Status OPERASI/BINPANG di bawah "Status Kesiapan Kapal": dua baris tetap "OPERASI : <nama operasi>" dan
      "BINPANG", tepat satu yang menyala. Pengaturan komando manual oleh Komandan/Admin, TIDAK diturunkan dari kondisi
      kapal. Nama operasi saat ini dari pemilik: "Laskar Sakti-26".
    - Perintah Khusus: perintah tambahan Komandan (bukan per departemen) yang berlaku terus sampai diubah. Isi contoh
-     FIKTIF bertanda "(demo)".
+     FIKTIF bertanda "".
    Kolom, CHECK dan perilaku trigger sama dengan migrasi produksi supabase/migrations/20261130150000_v217_command_board.sql
    (database demo: supabase/demo/v217.sql; isi contoh identik dengan public.demo_ensure_v215() di file itu).
    Proxy /api/demo dan mesin offline: GET/HEAD dan PATCH saja (tanpa POST/DELETE); PATCH hanya kolom operation_mode,
@@ -848,7 +847,7 @@ export const DEMO_OPERATION_NAME = "Laskar Sakti-26";
 /** Perintah Khusus contoh (FIKTIF). Sama persis dengan supabase/demo/v217.sql. */
 export const DEMO_SPECIAL_ORDER =
   "Tingkatkan pengamatan di alur pelayaran dan laporkan setiap kontak kapal yang tidak dikenal kepada Perwira Jaga dan Komandan. "
-  + "Disiplin komunikasi radio tetap berlaku sampai perintah ini diubah. (demo)";
+  + "Disiplin komunikasi radio tetap berlaku sampai perintah ini diubah.";
 /** Id tetap baris papan unit demo (0x15–0x1c dipakai tabel 2.1.5; 0x19–0x1b tidak dipakai ulang). */
 export const DEMO_COMMAND_BOARD_ID = uid(0x1d, 1);
 
@@ -874,7 +873,7 @@ export function buildDemoV217Dataset(nowMs: number, base: Record<string, DemoRow
 }
 
 /* =====================================================================================
-   Versi 2.1.8 (demo): ubah nama akun dan pangkat — RPC public.admin_update_account_identity(p_profile_id, p_full_name,
+   Versi 2.1.8: ubah nama akun dan pangkat — RPC public.admin_update_account_identity(p_profile_id, p_full_name,
    p_rank_title). Pemilik (30 Nov 2026): "Di web maupun di aplikasi, nama akun dan pangkat dapat di edit oleh admin, kalau
    di web oleh user yang aktif pakai web nya". Di web demo pengguna aktif = KABUZEN (admin di data demo), jadi RPC yang
    sama berlaku lewat proxy /api/demo (database demo: supabase/demo/v218.sql) dan mesin offline (?demo=local); data demo

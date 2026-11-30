@@ -21,7 +21,7 @@ const TS_FILE = join(repo, "src/app/demo/dataset.ts");
 const DEMO_UNIT_ID = "6440d3a0-0000-4000-8000-000000000644";
 const DEMO_USER_ID = "6440d3a0-0000-4000-8000-0000000000a1";
 const MARK = "DOKUMEN DEMO — FIKTIF";
-const UNIT = "KRI ALAMANG-644 (demo)";
+const UNIT = "KRI ALAMANG-644";
 const BULAN = ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"];
 const tanggal = d => { const [y, m, day] = d.split("-").map(Number); return `${day} ${BULAN[m - 1]} ${y}`; };
 const SIFAT = { biasa: "Biasa", terbatas: "Terbatas", rahasia: "Rahasia" };
@@ -30,10 +30,10 @@ const SIFAT = { biasa: "Biasa", terbatas: "Terbatas", rahasia: "Rahasia" };
 const DOCS = [
   {
     file: "surat-masuk-jadwal-docking-demo.pdf", category: "surat_masuk", heading: "SURAT MASUK",
-    title: "Surat Masuk: Pemberitahuan Jadwal Docking Tahunan (demo)", perihal: "Pemberitahuan jadwal docking tahunan",
-    number: "SM/031/XI/2026-DEMO", date: "2026-11-03", dept: null, sifat: "biasa", at: "2026-11-03T09:12:00+07:00",
-    desc: "Contoh surat masuk dari fasilitas pemeliharaan (fiktif).",
-    from: "Fasilitas Pemeliharaan Kapal (demo)", to: `Komandan ${UNIT}`,
+    title: "Surat Masuk: Pemberitahuan Jadwal Docking Tahunan", perihal: "Pemberitahuan jadwal docking tahunan",
+    number: "SM/031/XI/2026", date: "2026-11-03", dept: null, sifat: "biasa", at: "2026-11-03T09:12:00+07:00",
+    desc: "Contoh surat masuk dari fasilitas pemeliharaan.",
+    from: "Fasilitas Pemeliharaan Kapal", to: `Komandan ${UNIT}`,
     body: [
       "Dengan hormat, bersama ini diberitahukan bahwa docking tahunan direncanakan pada pekan kedua bulan depan selama 14 hari kalender.",
       "Mohon menyiapkan daftar pekerjaan, data jam putar mesin induk dan mesin bantu, serta rencana pengosongan tangki sesuai prosedur keselamatan.",
@@ -42,10 +42,10 @@ const DOCS = [
   },
   {
     file: "surat-keluar-dukungan-air-tawar-demo.pdf", category: "surat_keluar", heading: "SURAT KELUAR",
-    title: "Surat Keluar: Permintaan Dukungan Air Tawar (demo)", perihal: "Permintaan dukungan air tawar",
-    number: "SK/112/XI/2026-DEMO", date: "2026-11-07", dept: "LOG", sifat: "biasa", at: "2026-11-07T10:05:00+07:00",
-    desc: "Contoh surat keluar Departemen Logistik (fiktif).",
-    from: `Komandan ${UNIT}`, to: "Kepala Dermaga Pangkalan (demo)",
+    title: "Surat Keluar: Permintaan Dukungan Air Tawar", perihal: "Permintaan dukungan air tawar",
+    number: "SK/112/XI/2026", date: "2026-11-07", dept: "LOG", sifat: "biasa", at: "2026-11-07T10:05:00+07:00",
+    desc: "Contoh surat keluar Departemen Logistik.",
+    from: `Komandan ${UNIT}`, to: "Kepala Dermaga Pangkalan",
     body: [
       "Dengan hormat, untuk mendukung kesiapan pelayaran, kapal memerlukan pengisian air tawar sebanyak 20 ton di dermaga.",
       "Pengisian diharapkan dapat dilaksanakan pada pagi hari setelah apel, dengan petugas Departemen Logistik sebagai penanggung jawab di kapal.",
@@ -54,10 +54,10 @@ const DOCS = [
   },
   {
     file: "nota-dinas-latihan-peran-kebakaran-demo.pdf", category: "nota_dinas", heading: "NOTA DINAS",
-    title: "Nota Dinas: Pelaksanaan Latihan Peran Kebakaran (demo)", perihal: "Pelaksanaan latihan peran kebakaran",
-    number: "ND/045/XI/2026-DEMO", date: "2026-11-10", dept: "OPS", sifat: "biasa", at: "2026-11-10T08:40:00+07:00",
-    desc: "Contoh nota dinas Departemen Operasi (fiktif).",
-    from: "Kepala Departemen Operasi (demo)", to: `Komandan ${UNIT}`,
+    title: "Nota Dinas: Pelaksanaan Latihan Peran Kebakaran", perihal: "Pelaksanaan latihan peran kebakaran",
+    number: "ND/045/XI/2026", date: "2026-11-10", dept: "OPS", sifat: "biasa", at: "2026-11-10T08:40:00+07:00",
+    desc: "Contoh nota dinas Departemen Operasi.",
+    from: "Kepala Departemen Operasi", to: `Komandan ${UNIT}`,
     body: [
       "Dilaporkan bahwa latihan peran kebakaran direncanakan pada hari Kamis pukul 09.00 dengan skenario kebakaran di kompartemen mesin bantu.",
       "Seluruh regu pemadam melaksanakan pemeriksaan alat pernapasan, selang dan pompa portabel sehari sebelumnya, lalu melaporkan hasilnya kepada Perwira Jaga.",
@@ -66,10 +66,10 @@ const DOCS = [
   },
   {
     file: "laporan-kerusakan-pompa-pendingin-demo.pdf", category: "laporan_kerusakan", heading: "LAPORAN KERUSAKAN",
-    title: "Laporan Kerusakan: Pompa Pendingin Mesin Induk Kanan (demo)", perihal: "Kerusakan pompa pendingin mesin induk kanan",
-    number: "LK/019/XI/2026-DEMO", date: "2026-11-14", dept: "SIN", sifat: "biasa", at: "2026-11-14T14:25:00+07:00",
-    desc: "Contoh laporan kerusakan Departemen Mesin (fiktif).",
-    from: "Kepala Departemen Mesin (demo)", to: `Komandan ${UNIT}`,
+    title: "Laporan Kerusakan: Pompa Pendingin Mesin Induk Kanan", perihal: "Kerusakan pompa pendingin mesin induk kanan",
+    number: "LK/019/XI/2026", date: "2026-11-14", dept: "SIN", sifat: "biasa", at: "2026-11-14T14:25:00+07:00",
+    desc: "Contoh laporan kerusakan Departemen Mesin.",
+    from: "Kepala Departemen Mesin", to: `Komandan ${UNIT}`,
     body: [
       "Gejala: tekanan air pendingin mesin induk kanan turun dan terdengar bunyi tidak normal pada pompa saat putaran tinggi.",
       "Tindakan sementara: putaran mesin dibatasi, pompa cadangan disiapkan, dan suhu dipantau setiap jam oleh juru motor jaga.",
@@ -78,10 +78,10 @@ const DOCS = [
   },
   {
     file: "surat-pengajuan-suku-cadang-radio-demo.pdf", category: "surat_pengajuan", heading: "SURAT PENGAJUAN",
-    title: "Surat Pengajuan: Suku Cadang Radio VHF (demo)", perihal: "Pengajuan suku cadang radio VHF",
-    number: "SP/027/XI/2026-DEMO", date: "2026-11-18", dept: "EKA", sifat: "biasa", at: "2026-11-18T11:10:00+07:00",
-    desc: "Contoh surat pengajuan Departemen Elektronika (fiktif).",
-    from: "Kepala Departemen Elektronika (demo)", to: `Komandan ${UNIT}`,
+    title: "Surat Pengajuan: Suku Cadang Radio VHF", perihal: "Pengajuan suku cadang radio VHF",
+    number: "SP/027/XI/2026", date: "2026-11-18", dept: "EKA", sifat: "biasa", at: "2026-11-18T11:10:00+07:00",
+    desc: "Contoh surat pengajuan Departemen Elektronika.",
+    from: "Kepala Departemen Elektronika", to: `Komandan ${UNIT}`,
     body: [
       "Diajukan permintaan suku cadang untuk radio VHF anjungan: satu unit handset, dua sekering cadangan dan satu kabel antena.",
       "Kondisi saat ini: radio masih dapat dipakai dengan handset cadangan, namun handset utama sering terputus saat digunakan.",
@@ -90,10 +90,10 @@ const DOCS = [
   },
   {
     file: "telegram-perubahan-jadwal-patroli-demo.pdf", category: "telegram", heading: "TELEGRAM / RADIOGRAM",
-    title: "Telegram: Perubahan Jadwal Patroli (demo)", perihal: "Perubahan jadwal patroli",
-    number: "TG/0088/XI/2026-DEMO", date: "2026-11-21", dept: "OPS", sifat: "terbatas", at: "2026-11-21T16:45:00+07:00",
-    desc: "Contoh telegram dengan sifat Terbatas (fiktif).",
-    from: "Pusat Komando (demo)", to: UNIT,
+    title: "Telegram: Perubahan Jadwal Patroli", perihal: "Perubahan jadwal patroli",
+    number: "TG/0088/XI/2026", date: "2026-11-21", dept: "OPS", sifat: "terbatas", at: "2026-11-21T16:45:00+07:00",
+    desc: "Contoh telegram dengan sifat Terbatas.",
+    from: "Pusat Komando", to: UNIT,
     body: [
       "Jadwal patroli kapal diundur 24 jam karena perkiraan cuaca buruk di area operasi.",
       "Kesiapan tetap dipertahankan. Laporan kesiapan dikirim pada pukul 07.00 sebelum keberangkatan.",
@@ -102,10 +102,10 @@ const DOCS = [
   },
   {
     file: "laporan-bulanan-logistik-demo.pdf", category: "laporan", heading: "LAPORAN",
-    title: "Laporan Bulanan Logistik Oktober 2026 (demo)", perihal: "Laporan bulanan logistik",
-    number: "LAP/010/XI/2026-DEMO", date: "2026-11-02", dept: "LOG", sifat: "biasa", at: "2026-11-02T13:30:00+07:00",
-    desc: "Contoh laporan bulanan Departemen Logistik (fiktif).",
-    from: "Kepala Departemen Logistik (demo)", to: `Komandan ${UNIT}`,
+    title: "Laporan Bulanan Logistik Oktober 2026", perihal: "Laporan bulanan logistik",
+    number: "LAP/010/XI/2026", date: "2026-11-02", dept: "LOG", sifat: "biasa", at: "2026-11-02T13:30:00+07:00",
+    desc: "Contoh laporan bulanan Departemen Logistik.",
+    from: "Kepala Departemen Logistik", to: `Komandan ${UNIT}`,
     body: [
       "Ringkasan: penerimaan bahan makanan, pelumas dan suku cadang berjalan sesuai rencana; tidak ada selisih stok pada pemeriksaan akhir bulan.",
       "Pemakaian bahan bakar dan air tawar tercatat pada aplikasi dan sesuai dengan catatan harian di kapal.",
@@ -157,7 +157,7 @@ function pageContent(d) {
     y -= 8;
   }
   y -= 14;
-  text(330, y, "F1", 10.5, "Pejabat penandatangan (demo)"); y -= 46;
+  text(330, y, "F1", 10.5, "Pejabat penandatangan"); y -= 46;
   text(330, y, "F1", 10.5, "(tanpa tanda tangan - contoh)"); y -= 40;
   for (const l of wrap("Catatan: dokumen ini dibuat otomatis untuk demonstrasi aplikasi ALNAV DMS. Isi, nama, nomor dan tanggal tidak berasal dari dokumen asli.", 92)) {
     text(56, y, "F1", 9, l, 0.3); y -= 12;

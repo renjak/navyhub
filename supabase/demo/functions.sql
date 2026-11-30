@@ -726,7 +726,7 @@ begin
   begin
     insert into public.daily_watch_assignments (unit_id, duty_date, duty_role, selected_by, watch_type, old_watch_personnel_id, new_watch_personnel_id, handover_notes)
     values (v_unit, v_today, 'Perwira Jaga', v_setter, 'Jaga Darat', v_prev.personnel_id, r.personnel_id,
-            'Serah terima jaga berjalan lancar; inventaris pos jaga lengkap (demo)')
+            'Serah terima jaga berjalan lancar; inventaris pos jaga lengkap')
     on conflict (unit_id, duty_date) do nothing;
   exception when others then
     raise notice 'demo_ensure_today: serah terima jaga dilewati (%).', sqlerrm;

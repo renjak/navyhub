@@ -1256,8 +1256,8 @@ declare
   v_rizky uuid := '6440d3a0-0000-4000-8000-0000000000a4';
   v_bagus uuid := '6440d3a0-0000-4000-8000-0000000000a6';
   v_plan uuid := '6440d3a0-0019-4000-8000-000000000001';
-  v_station text := 'Dermaga contoh (demo)';
-  v_source text := 'Tabel contoh (demo) — bukan data pasang surut resmi';
+  v_station text := 'Dermaga contoh';
+  v_source text := 'Tabel contoh — bukan data pasang surut resmi';
   r record;
   v_day date;
   v_order uuid;
@@ -1285,45 +1285,45 @@ begin
     select * from (values
       (-1, 'OPS', 'diketahui', 'siap', 'siap', 'siap', '6440d3a0-0000-4000-8000-0000000000a3'::uuid, '07:05',
        '6440d3a0-0000-4000-8000-0000000000a3'::uuid, '07:20', '6440d3a0-0000-4000-8000-0000000000a2'::uuid, '08:10', null::text,
-       'Personel lengkap. Senjata dan sekoci siap; karat ringan pada dudukan Meriam 30 MM dijadwalkan perawatan. (demo)'),
+       'Personel lengkap. Senjata dan sekoci siap; karat ringan pada dudukan Meriam 30 MM dijadwalkan perawatan.'),
       (-1, 'SIN', 'diketahui', 'siap', 'siap', 'siap', '6440d3a0-0000-4000-8000-0000000000a4'::uuid, '07:10',
        '6440d3a0-0000-4000-8000-0000000000a4'::uuid, '07:25', '6440d3a0-0000-4000-8000-0000000000a2'::uuid, '08:12',
-       'Lanjutkan perawatan berkala generator sesuai jadwal. (demo)',
-       'Mesin utama 1–3 dan generator siap. Kebocoran kecil Generator 2 sudah diperbaiki. (demo)'),
+       'Lanjutkan perawatan berkala generator sesuai jadwal.',
+       'Mesin utama 1–3 dan generator siap. Kebocoran kecil Generator 2 sudah diperbaiki.'),
       (-1, 'EKA', 'diketahui', 'siap', 'siap', 'siap', '6440d3a0-0000-4000-8000-0000000000a7'::uuid, '07:00',
        '6440d3a0-0000-4000-8000-0000000000a5'::uuid, '07:30', '6440d3a0-0000-4000-8000-0000000000a2'::uuid, '08:14', null,
-       'Peralatan navigasi dan komunikasi siap. SATCOM melemah saat cuaca buruk (ditunda, menunggu suku cadang). (demo)'),
+       'Peralatan navigasi dan komunikasi siap. SATCOM melemah saat cuaca buruk (ditunda, menunggu suku cadang).'),
       (-1, 'LOG', 'diajukan', 'siap_terbatas', 'siap', 'siap_terbatas', '6440d3a0-0000-4000-8000-0000000000a6'::uuid, '07:15',
        '6440d3a0-0000-4000-8000-0000000000a1'::uuid, '09:05', null::uuid, null, null,
-       'Dua awak logistik sedang cuti. Tangki HSD perlu diisi ulang; bahan makanan cukup. (demo)'),
+       'Dua awak logistik sedang cuti. Tangki HSD perlu diisi ulang; bahan makanan cukup.'),
       (0, 'OPS', 'diajukan', 'siap', 'siap_terbatas', 'siap', '6440d3a0-0000-4000-8000-0000000000a3'::uuid, '07:05',
        '6440d3a0-0000-4000-8000-0000000000a3'::uuid, '07:20', null::uuid, null, null,
-       'Personel lengkap. Meriam 30 MM menunggu perawatan dudukan; senapan mesin dan peluncur roket siap. (demo)'),
+       'Personel lengkap. Meriam 30 MM menunggu perawatan dudukan; senapan mesin dan peluncur roket siap.'),
       (0, 'SIN', 'diketahui', 'siap', 'tidak_siap', 'siap', '6440d3a0-0000-4000-8000-0000000000a4'::uuid, '07:10',
        '6440d3a0-0000-4000-8000-0000000000a4'::uuid, '07:25', '6440d3a0-0000-4000-8000-0000000000a2'::uuid, '08:15',
-       'Mesin utama 2 jangan dihidupkan sebelum dinyatakan aman oleh Kadep Mesin. (demo)',
-       'Mesin utama 2 belum dapat dioperasikan (perbaikan dudukan dan kopling). Kapal hanya berlayar dengan dua mesin. (demo)'),
+       'Mesin utama 2 jangan dihidupkan sebelum dinyatakan aman oleh Kadep Mesin.',
+       'Mesin utama 2 belum dapat dioperasikan (perbaikan dudukan dan kopling). Kapal hanya berlayar dengan dua mesin.'),
       (0, 'EKA', 'draft', 'siap', 'siap_terbatas', 'siap', '6440d3a0-0000-4000-8000-0000000000a7'::uuid, '07:00',
        null::uuid, null, null::uuid, null, null,
-       'Radar navigasi berkedip pada skala 12 NM; radar kedua siap. (demo)'),
+       'Radar navigasi berkedip pada skala 12 NM; radar kedua siap.'),
       (0, 'LOG', 'draft', 'siap_terbatas', 'siap', 'siap_terbatas', '6440d3a0-0000-4000-8000-0000000000a6'::uuid, '07:15',
        null::uuid, null, null::uuid, null, null,
-       'Dua awak logistik sedang cuti. Rencana bekal ulang HSD sedang disusun. (demo)'),
+       'Dua awak logistik sedang cuti. Rencana bekal ulang HSD sedang disusun.'),
       (0, 'OPS|Senbah', 'diajukan', 'siap', 'siap_terbatas', 'siap', '6440d3a0-0000-4000-8000-0000000000a3'::uuid, '06:40',
        '6440d3a0-0000-4000-8000-0000000000a3'::uuid, '06:55', null::uuid, null, null,
-       'Laporan Divisi Senbah: personel lengkap; satu peralatan divisi menunggu perawatan berkala. (demo)'),
+       'Laporan Divisi Senbah: personel lengkap; satu peralatan divisi menunggu perawatan berkala.'),
       (0, 'OPS|Navkom', 'draft', 'siap', 'siap', 'siap', '6440d3a0-0000-4000-8000-0000000000a3'::uuid, '06:45',
        null::uuid, null, null::uuid, null, null,
-       'Laporan Divisi Navkom: personel dan peralatan divisi siap. (demo)'),
+       'Laporan Divisi Navkom: personel dan peralatan divisi siap.'),
       (0, 'SIN|MPK', 'diajukan', 'siap', 'siap_terbatas', 'siap', '6440d3a0-0000-4000-8000-0000000000a4'::uuid, '06:50',
        '6440d3a0-0000-4000-8000-0000000000a4'::uuid, '07:00', null::uuid, null, null,
-       'Laporan Divisi MPK: satu peralatan divisi dalam perbaikan; peralatan cadangan siap dipakai. (demo)'),
+       'Laporan Divisi MPK: satu peralatan divisi dalam perbaikan; peralatan cadangan siap dipakai.'),
       (0, 'SIN|MB', 'draft', 'siap_terbatas', 'siap', 'siap', '6440d3a0-0000-4000-8000-0000000000a4'::uuid, '06:55',
        null::uuid, null, null::uuid, null, null,
-       'Laporan Divisi MB: satu awak divisi sedang cuti; tugas jaga ditutup awak lain. (demo)'),
+       'Laporan Divisi MB: satu awak divisi sedang cuti; tugas jaga ditutup awak lain.'),
       (0, 'LOG|Minlog', 'diajukan', 'siap', 'siap', 'siap_terbatas', '6440d3a0-0000-4000-8000-0000000000a6'::uuid, '07:00',
        '6440d3a0-0000-4000-8000-0000000000a1'::uuid, '07:30', null::uuid, null, null,
-       'Laporan Divisi Minlog: bahan makanan cukup; beberapa barang menunggu rencana bekal ulang. (demo)')
+       'Laporan Divisi Minlog: bahan makanan cukup; beberapa barang menunggu rencana bekal ulang.')
     ) as d0(off, slot, status, p, m, l, by_id, t, sub_id, sub_t, ack_id, ack_t, note, summary)
     cross join lateral (select split_part(d0.slot, '|', 1) as dept, nullif(split_part(d0.slot, '|', 2), '') as division) s0
   loop
@@ -1361,8 +1361,7 @@ begin
       E'1. Kapal sandar di dermaga; tali tambat dan ganjal diperiksa setiap 2 jam oleh Bintara Jaga.\n'
       || E'2. Perwira Jaga memantau cuaca; bila angin di atas 20 knot, tambah tali tambat dan laporkan kepada Komandan.\n'
       || E'3. Mesin utama 2 dalam perbaikan dan tidak dihidupkan tanpa izin Kadep Mesin.\n'
-      || E'4. Bangunkan Komandan bila ada tamu dinas, perintah baru dari pangkalan, atau keadaan darurat.\n'
-      || '(Perintah Malam contoh — demo)',
+      || E'4. Bangunkan Komandan bila ada tamu dinas, perintah baru dari pangkalan, atau keadaan darurat.',
       'terbit', v_kmd, private.demo_v215_name(v_kmd), private.demo_v215_at(v_today, '17:40'), private.demo_v215_at(v_today, '18:00'),
       private.demo_v215_at(v_today, '18:00'), v_kmd, private.demo_v215_name(v_kmd), true)
     returning id into v_order;
@@ -1394,12 +1393,12 @@ begin
   insert into public.crew_notices (id, unit_id, title, body, priority, posted_by, posted_by_name, created_at, expires_at, is_seed)
   select n.id, v_unit, n.title, n.body, n.priority, n.by_id, private.demo_v215_name(n.by_id), private.demo_v215_at(v_today + n.off, n.t), null, true
   from (values
-    ('6440d3a0-0018-4000-8000-000000000001'::uuid, -1, '16:00', v_kmd, 'penting', 'Latihan peran kebakaran (demo)',
-     'Latihan peran kebakaran dilaksanakan pukul 09.00 WIB di geladak utama. Seluruh awak hadir sesuai kartu peran masing-masing. (demo)'),
-    ('6440d3a0-0018-4000-8000-000000000002'::uuid, -2, '10:30', v_rizky, 'biasa', 'Pemeriksaan kesehatan berkala (demo)',
-     'Pemeriksaan kesehatan berkala di ruang kesehatan pukul 10.00–12.00 WIB, bergiliran per departemen. (demo)'),
-    ('6440d3a0-0018-4000-8000-000000000003'::uuid, 0, '08:00', v_kab, 'biasa', 'Pengisian air tawar (demo)',
-     'Pengisian air tawar dari darat direncanakan sore ini. Bintara Jaga menyiapkan selang dan mencatat angka sounding sebelum dan sesudah pengisian. (demo)')
+    ('6440d3a0-0018-4000-8000-000000000001'::uuid, -1, '16:00', v_kmd, 'penting', 'Latihan peran kebakaran',
+     'Latihan peran kebakaran dilaksanakan pukul 09.00 WIB di geladak utama. Seluruh awak hadir sesuai kartu peran masing-masing.'),
+    ('6440d3a0-0018-4000-8000-000000000002'::uuid, -2, '10:30', v_rizky, 'biasa', 'Pemeriksaan kesehatan berkala',
+     'Pemeriksaan kesehatan berkala di ruang kesehatan pukul 10.00–12.00 WIB, bergiliran per departemen.'),
+    ('6440d3a0-0018-4000-8000-000000000003'::uuid, 0, '08:00', v_rizky, 'biasa', 'Pengisian air tawar',
+     'Pengisian air tawar dari darat direncanakan sore ini. Bintara Jaga menyiapkan selang dan mencatat angka sounding sebelum dan sesudah pengisian.')
   ) as n(id, off, t, by_id, priority, title, body)
   where exists (select 1 from public.profiles p where p.id = n.by_id)
   on conflict (id) do nothing;
@@ -1413,11 +1412,11 @@ begin
          private.demo_v215_at(v_today - 60, '09:00') + make_interval(mins => f.n), v_dimas, private.demo_v215_name(v_dimas),
          private.demo_v215_at(v_today - 7, '10:00') + make_interval(mins => f.n), true
   from (values
-    (1, '6440d3a0-001b-4000-8000-000000000001'::uuid, 'RK-01', 'Geladak atas, lambung kiri depan (demo)', 25, 'Rakit kembung 25 orang (demo)', -200, 165, 'Baik', null::text),
-    (2, '6440d3a0-001b-4000-8000-000000000002'::uuid, 'RK-02', 'Geladak atas, lambung kanan depan (demo)', 25, 'Rakit kembung 25 orang (demo)', -340, 25, 'Baik', null),
-    (3, '6440d3a0-001b-4000-8000-000000000003'::uuid, 'RK-03', 'Geladak utama, lambung kiri buritan (demo)', 20, 'Rakit kembung 20 orang (demo)', -380, -15, 'Perlu Perhatian',
-     'Jadwal servis tahunan terlewat; sudah diajukan ke fasilitas servis. (demo)'),
-    (4, '6440d3a0-001b-4000-8000-000000000004'::uuid, 'RK-04', 'Geladak utama, lambung kanan buritan (demo)', 20, 'Rakit kembung 20 orang (demo)', -90, 275, 'Baik', null)
+    (1, '6440d3a0-001b-4000-8000-000000000001'::uuid, 'RK-01', 'Geladak atas, lambung kiri depan', 25, 'Rakit kembung 25 orang', -200, 165, 'Baik', null::text),
+    (2, '6440d3a0-001b-4000-8000-000000000002'::uuid, 'RK-02', 'Geladak atas, lambung kanan depan', 25, 'Rakit kembung 25 orang', -340, 25, 'Baik', null),
+    (3, '6440d3a0-001b-4000-8000-000000000003'::uuid, 'RK-03', 'Geladak utama, lambung kiri buritan', 20, 'Rakit kembung 20 orang', -380, -15, 'Perlu Perhatian',
+     'Jadwal servis tahunan terlewat; sudah diajukan ke fasilitas servis.'),
+    (4, '6440d3a0-001b-4000-8000-000000000004'::uuid, 'RK-04', 'Geladak utama, lambung kanan buritan', 20, 'Rakit kembung 20 orang', -90, 275, 'Baik', null)
   ) as f(n, id, code, location, cap, raft_type, last_off, next_off, condition, notes)
   where not exists (select 1 from public.liferafts l where l.id = f.id or (l.unit_id = v_unit and upper(l.code) = upper(f.code)))
     and exists (select 1 from public.profiles p where p.id = v_dimas);
@@ -1428,8 +1427,8 @@ begin
   if not exists (select 1 from public.resupply_plans where id = v_plan) and exists (select 1 from public.profiles where id = v_bagus) then
     insert into public.resupply_plans (id, unit_id, department_code, plan_date, title, notes, status, created_by, created_by_name,
       created_at, updated_at, is_seed)
-    values (v_plan, v_unit, 'LOG', v_today, 'Rencana bekal ulang Departemen Logistik (demo)',
-      'Draf contoh: baris dihitung otomatis dari stok dan tangki saat draf dibuat. (demo)', 'draf', v_bagus,
+    values (v_plan, v_unit, 'LOG', v_today, 'Rencana bekal ulang Departemen Logistik',
+      'Draf contoh: baris dihitung otomatis dari stok dan tangki saat draf dibuat.', 'draf', v_bagus,
       private.demo_v215_name(v_bagus), private.demo_v215_at(v_today, '08:30'), private.demo_v215_at(v_today, '08:30'), true);
     insert into public.resupply_plan_items (plan_id, unit_id, item_id, item_name, unit_of_measure, supply_class, current_qty,
       minimum_qty, capacity_qty, requested_qty, notes, created_at, updated_at, is_seed)

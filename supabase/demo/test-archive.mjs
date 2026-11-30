@@ -108,7 +108,7 @@ section("A. aturan bersama (dataset.ts)");
     ok(ds.DEMO_ARCHIVE_STATIC_RE.test(s.storage_path) && s.is_seed === true && s.expires_at === null, `contoh ${s.file_name}: path statis`);
     ok(!!buf && buf.length === s.size_bytes, `contoh ${s.file_name}: ukuran sama`, buf ? `${buf.length} vs ${s.size_bytes}` : "file tidak ada");
     ok(!!buf && buf.subarray(0, 8).toString("latin1") === "%PDF-1.4" && buf.subarray(-6).toString("latin1") === "%%EOF\n", `contoh ${s.file_name}: PDF 1.4`);
-    ok(!!buf && buf.toString("latin1").includes("DOKUMEN DEMO \\227 FIKTIF") && /\(demo\)/.test(s.title), `contoh ${s.file_name}: bertanda DEMO/FIKTIF`);
+    ok(!!buf && buf.toString("latin1").includes("DOKUMEN DEMO \\227 FIKTIF") && !/\(demo\)|-DEMO\b/.test(s.title + " " + s.doc_number), `contoh ${s.file_name}: judul/nomor tanpa tanda demo (2.1.9); isi PDF tetap bertanda contoh`);
     ok((ds.DEMO_ARCHIVE_CATEGORIES).includes(s.category), `contoh ${s.file_name}: kategori valid`);
   }
 }

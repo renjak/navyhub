@@ -79,3 +79,6 @@ type: project
 - SOG during simulation (owner, 30 Nov 2026, 2.1.9: "Saat simulasi kenapa SOG kosong?"): while the simulation runs, SOG
   (Dashboard, Logbook Jaga Laut; COG there too) shows the simulated speed that also drives the 3D ship; the position
   stays the stored Admin/ship GPS. Without simulation SOG comes from the stored fix ("—" if the device gives none).
+- Demo data markers (owner, 30 Nov 2026, 2.1.9: "jangan di beri tanda demo dan jangan oleh kabuzen, ganti dengan kepala
+  departemen mesin"): demo data texts carry no "(demo)"/"(fiktif)"/DEMO prefixes; only the app's "DEMO" banner marks the
+  demo. Sample notice "Pengisian air tawar" is posted by the Kepala Departemen Mesin (demo account …a4).

@@ -29,7 +29,8 @@ type: project
   alnav_demo_v217_final (version 20261130124932; md5 verified = repo file): today's demo night order says "Mesin utama dan
   generator siap", submitted/acknowledged readiness rows all siap, board operasi / Laskar Sakti-26.
 - Versi 2.1.9 (branch versi-2-1-9, Preview only, NOT released yet): SOG during simulation = simulated speed (Dashboard,
-  Jaga Laut). No migration.
+  Jaga Laut); demo data without "(demo)" markers, air-tawar notice by Kadep Mesin. No production migration. Demo DB:
+  alnav_demo_v219_unmark applied 30 Nov 2026 (version 20261130180153) — live for the production web demo too.
 - Versi 2.1.8 contents (released 30 Nov 2026): sailing 3D, caption-free Dashboard, Dashboard clock, simulation/Master GPS
   ON/OFF switches, BMKG visibility fallback (METAR, reporting Indonesian stations), Admin = ship position (auto Master
   GPS), account name & rank editing, BMKG weather follows the ship position (server-side fix; reviewed three times).

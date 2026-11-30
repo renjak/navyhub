@@ -78,8 +78,8 @@ const nightLines = ds.DEMO_NIGHT_ORDER_BODY.split("\n");
 const nightBlock = sql.slice(sql.indexOf("do $night$"), sql.indexOf("end\n$night$;"));
 const vNew = nightBlock.slice(nightBlock.indexOf("v_new constant text"), nightBlock.indexOf("v_trg text[]"));
 const sqlLine = l => l === nightLines[nightLines.length - 1] ? `'${l.replace(/'/g, "''")}'` : `E'${l.replace(/'/g, "''")}\\n'`;
-ok(nightLines.length === 5 && !/Mesin utama 2 dalam perbaikan|dalam perbaikan/.test(ds.DEMO_NIGHT_ORDER_BODY) && /^3\. Mesin utama dan generator siap;/.test(nightLines[2]),
-  "Perintah Malam contoh hari ini selaras SIAP (butir 3 tidak lagi menyebut mesin dalam perbaikan)");
+ok(nightLines.length === 4 && !/Perintah Malam contoh — demo/.test(ds.DEMO_NIGHT_ORDER_BODY) && !/Mesin utama 2 dalam perbaikan|dalam perbaikan/.test(ds.DEMO_NIGHT_ORDER_BODY) && /^3\. Mesin utama dan generator siap;/.test(nightLines[2]),
+  "Perintah Malam contoh hari ini selaras SIAP (butir 3 tidak lagi menyebut mesin dalam perbaikan; 2.1.9 tanpa baris penanda demo)");
 ok(nightLines.every(l => ensureSrc.includes(sqlLine(l))), "v217.sql demo_ensure_v215(): Perintah Malam contoh identik dengan TS");
 ok(nightBlock.length > 500 && nightLines.every(l => vNew.includes(sqlLine(l))), "v217.sql blok $night$: teks baru identik dengan TS");
 ok(!ensureSrc.includes("Mesin utama 2 dalam perbaikan"), "demo_ensure_v215() tanpa butir 3 lama");
@@ -91,7 +91,7 @@ ok(board.length === 1, "satu baris papan contoh");
 const b0 = board[0];
 ok(b0.id === BOARD_ID && b0.unit_id === DEMO_UNIT_ID && b0.operation_mode === "operasi" && b0.operation_name === "Laskar Sakti-26",
   "papan contoh: OPERASI \"Laskar Sakti-26\" untuk unit demo");
-ok(typeof b0.special_order === "string" && b0.special_order.endsWith("(demo)") && b0.special_order.length <= 4000, "Perintah Khusus contoh fiktif bertanda (demo)");
+ok(typeof b0.special_order === "string" && !/\(demo\)/.test(b0.special_order) && b0.special_order.length > 0 && b0.special_order.length <= 4000, "Perintah Khusus contoh tanpa tanda (demo) (2.1.9)");
 ok(b0.mode_updated_by === KMD && b0.special_order_updated_by === KMD && !!b0.mode_updated_by_name, "papan contoh diatur akun Komandan demo");
 const wib = iso => new Date(Date.parse(iso) + 7 * 3600e3).toISOString();
 ok(wib(b0.mode_updated_at).slice(11, 16) === "08:00" && wib(b0.special_order_updated_at).slice(11, 16) === "08:30"

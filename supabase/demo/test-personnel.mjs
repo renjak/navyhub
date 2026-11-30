@@ -68,7 +68,7 @@ ok(data0.daily_watch_assignments.every(a => [a.old_watch_nrp, a.new_watch_nrp].e
 ok(ds.demoTemplates().roster.every(r => /^\d+$/.test(r.duty_officer_nrp)), "templat jadwal Perwira Jaga (demo_ensure_today) tanpa \"DEMO-\"");
 const allJson = JSON.stringify(data0);
 ok(!/"[a-z_]*nrp":"DEMO-/.test(allJson) && !/DEMO-1\d{4}/.test(allJson), "tidak ada NRP \"DEMO-…\" di seluruh dataset (termasuk report_data)");
-ok(/DEMO-LOT-/.test(allJson) && /"DEMO-644"/.test(allJson), "nomor lot DEMO-LOT-… dan kode unit DEMO-644 tidak ikut diubah");
+ok(!/DEMO-LOT-/.test(allJson) && /"LOT-\d+"/.test(allJson) && /"DEMO-644"/.test(allJson), "2.1.9: nomor lot tanpa awalan DEMO (LOT-…); kode unit DEMO-644 (penjaga) tidak diubah");
 const d215 = ds.buildDemoV215Dataset(Date.now(), data0);
 ok(GONE.every(t => !ds.DEMO_V215_TABLES.includes(t) && !(t in ds.DEMO_V215_SPECS) && !(t in d215)), "tabel Rencana Bekal Ulang/Rakit Penolong tidak ada di daftar 2.1.5 maupun dataset");
 ok(["readiness_reports", "night_orders", "night_order_acks", "crew_notices", "tide_entries", "vessel_sensor_readings"].every(t => ds.DEMO_V215_TABLES.includes(t) && Array.isArray(d215[t])),
