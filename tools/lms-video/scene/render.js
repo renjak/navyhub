@@ -15,9 +15,17 @@ const fs = require("fs"), path = require("path"), { execFileSync } = require("ch
   if (mode === "stills") {
     for (const s of a.split(",")) { await draw(Number(s) * 1000); await p.screenshot({ path: path.join(OUT, `still-${s}.jpg`), quality: 88, type: "jpeg" }); }
   } else {
-    const FPS = Number(process.env.FPS || 60), dir = path.join(OUT, "frames"); fs.rmSync(dir, { recursive: true, force: true }); fs.mkdirSync(dir, { recursive: true });
+    const FPS = Number(process.env.FPS || 60), dir = path.join(OUT, "frames");
+    // RESUME=1 keeps the frames already on disk (the scene is a pure function of time, so a frame never changes): only the
+    // contiguous good prefix is reused, minus its last 3 frames (a kill can cut the newest JPEG in half)
+    const resume = !!process.env.RESUME;
+    if (!resume) fs.rmSync(dir, { recursive: true, force: true });
+    fs.mkdirSync(dir, { recursive: true });
     const n0 = Math.round(Number(a) * FPS), n1 = Math.round(Number(b) * FPS);
+    let good = 0;
+    if (resume) { const ok = (k) => { try { return fs.statSync(path.join(dir, `${String(k).padStart(5, "0")}.jpg`)).size > 2000; } catch { return false; } }; while (good < n1 - n0 && ok(good)) good++; console.log("resume: reusing", Math.max(0, good - 3), "of", n1 - n0, "frames"); }
     for (let i = n0; i < n1; i++) {
+      if (resume && i - n0 < good - 3) continue;
       await draw(i * 1000 / FPS);
       await p.screenshot({ path: path.join(dir, `${String(i - n0).padStart(5, "0")}.jpg`), quality: 92, type: "jpeg" });
       if ((i - n0) % 300 === 0) console.log("frame", i - n0, "/", n1 - n0);

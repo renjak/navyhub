@@ -37,6 +37,6 @@ for (const sc of script.scenes) {
   t = end;
 }
 fs.writeFileSync(path.join(voDir, "plan.json"), JSON.stringify(plan, null, 1));
-fs.writeFileSync(path.join(__dirname, "data.js"), "window.DATA = " + JSON.stringify({ shots, durations, script, shipFrames, plan }) + ";\n");
+fs.writeFileSync(process.env.DATA_OUT || path.join(__dirname, "data.js"), "window.DATA = " + JSON.stringify({ shots, durations, script, shipFrames, plan }) + ";\n");
 console.log("plan:", plan.map(p => `${p.id} ${p.start}-${p.end}`).join(" | "), "total", t.toFixed(1));
 console.log("data.js:", Object.keys(shots).length, "shots,", Object.keys(durations).length, "narration clips,", plan.filter(p => p.aligned).length, "aligned scenes,", shipFrames, "ship frames");
