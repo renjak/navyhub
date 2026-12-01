@@ -101,8 +101,8 @@ window.buildTimeline = function () {
   call(tDua, tJD - 0.15, "Pengganti buku jaga", "Dua bagian: Jaga Darat · Jaga Laut", B("L1", "date"), "below");
   spot(tJD, B("L1", "phst_head"));
   call(tJD, tUp - 0.1, "Jaga Darat", "PHST harian: perwira, bintara, caraka, tenue.", B("L1", "phst_head"), "below");
-  cur(tUp - 0.7, C("L1", "upload_btn"), 0.7); spot(tUp - 0.1, B("L1", "upload_btn"));
-  call(tUp + 0.1, tRs - 0.1, "PHST harian", "Diunggah oleh Komandan atau Admin (PDF atau Word).", B("L1", "upload_btn"), "below");
+  cur(tUp - 0.7, C("L1", "upload_btn"), 0.7, true); spot(tUp - 0.1, B("L1", "upload_btn"));
+  call(tUp + 0.1, tRs - 0.1, "PHST harian", "Diunggah oleh Perwira Jaga Darat sebelumnya (PDF atau Word).", B("L1", "upload_btn"), "below");
   hide(tRs - 0.3);
   spot(tRs, B("L1", "summary_a")); spot(tRs + 1.4, B("L1", "summary_b"));
   call(tRs, tCk - 0.1, "Ringkasan otomatis", "A · Situasi   B · Tugas pokok   D · Khusus", B("L1", "summary_a"), "below");

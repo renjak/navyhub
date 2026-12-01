@@ -25,7 +25,7 @@
     {
       "id": "logbook",
       "chapter": "Logbook",
-      "text": "Materi ketiga adalah Logbook, yang berfungsi sebagai pengganti buku jaga konvensional. Logbook terdiri atas dua bagian, yaitu Jaga Darat dan Jaga Laut. Pada Jaga Darat, pé-ha-es-té harian terlebih dahulu diunggah oleh Komandan atau Admin. Sistem kemudian menampilkan ringkasan situasi, tugas pokok, dan hal khusus pada bagian atas. Selanjutnya, Perwira Jaga mencentang setiap kegiatan Bagian C setelah kegiatan tersebut terlaksana. Pada Jaga Laut, ditampilkan pembagian jaga untuk setiap divisi. Di bagian ini juga terdapat Perintah Malam Komandan, yang dibaca oleh para perwira dan kemudian ditandai sebagai telah dibaca."
+      "text": "Materi ketiga adalah Logbook, yang berfungsi sebagai pengganti buku jaga konvensional. Logbook terdiri atas dua bagian, yaitu Jaga Darat dan Jaga Laut. Pada Jaga Darat, pé-ha-es-té harian terlebih dahulu diunggah oleh Perwira Jaga Darat yang bertugas sebelumnya. Sistem kemudian menampilkan ringkasan situasi, tugas pokok, dan hal khusus pada bagian atas. Selanjutnya, Perwira Jaga mencentang setiap kegiatan Bagian C setelah kegiatan tersebut terlaksana. Pada Jaga Laut, ditampilkan pembagian jaga untuk setiap divisi. Di bagian ini juga terdapat Perintah Malam Komandan, yang dibaca oleh para perwira dan kemudian ditandai sebagai telah dibaca."
     },
     {
       "id": "teknis",

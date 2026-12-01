@@ -86,3 +86,6 @@ type: project
   from the ship GPS, heading from gyro, speed from the speed log, depth from echo sounder); Kartu Cuaca = combined analysis
   of the ship's weather system + BMKG, visibility according to BMKG. Owner's chosen wording for videos/training, even though the app today reads BMKG/METAR only
   and production position is the Admin device fix; persona Perwira (no Admin menu), Komandan's name blurred.
+- PHST upload procedure (owner, 1 Dec 2026: "perwira jaga darat sebelumnya yang upload PHST"): the daily PHST is
+  uploaded by the previous (outgoing) Perwira Jaga Darat. The LMS narration says so. App gap at that date: the upload
+  button and phst_daily_orders writes are Admin/Komandan only (page.tsx canManage) — widening it needs an RLS change.
