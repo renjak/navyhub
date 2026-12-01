@@ -21,12 +21,22 @@ video, audio dan tangkapan layar tidak disimpan di git.
    (geser ≤ ±1,4 semiton, forman dipertahankan), 48 kHz.
 5. **Sinkronisasi** — `vo/align.py OUT`: mencocokkan jeda bicara dengan tanda baca naskah → peta karakter→waktu
    (`align.json`), dipakai `scene/timeline.js` (`at(adegan, "frasa")`) dan subtitle.
+   **Kalibrasi (disarankan)** — `vo/calib.py anchors|scan|apply`: penyelaras jeda salah 1–2 detik di beberapa kalimat, jadi
+   waktu mulai ±140 kata jangkar (awal kalimat, awal baris subtitle, frasa `at()` di timeline) diukur pada rekaman:
+   potongan audio 1,6 detik yang mulai tiap 0,2 detik (lalu 0,05 detik) ditranskripsi model; awal potongan terbesar yang
+   masih diawali kata itu = saat kata dimulai (dirapatkan ke awal ucapan setelah jeda bila ada). Selisih ≤ 0,1 detik tidak
+   dipercaya (derau ukur); sisanya menggeser `align.json` secara monoton per adegan. `apply --holdout=0.25` menguji pada
+   jangkar yang tidak dipakai. Hasil model disimpan di `asr-cache.jsonl`, jadi ulangan tidak memakai permintaan baru.
 6. **Adegan** — `scene/build-data.js SHOTS_DIR VO_DIR` menulis `scene/data.js` + `VO_DIR/plan.json`; `scene/scene.html`
    + `engine.js` + `timeline.js` menggambar bingkai pada waktu t (`window.__draw(ms)`), deterministik.
    `scene/review.js OUT` membuat satu cuplikan per keterangan untuk pemeriksaan.
 7. **Audio** — `scene/export-tl.js VO_DIR/sfx.json` lalu `vo/mix.py VO_DIR sfx.json OUT`: narasi + musik sintetis
    (tanpa materi berhak cipta) + efek antarmuka + SRT; normalisasi akhir −16 LUFS dengan ffmpeg `loudnorm`.
-8. **Render** — `scene/render-par.sh OUT 4` (empat proses, ±10 bingkai/detik), lalu mux dengan audio.
+   `vo/loudnorm.sh DIR` menormalkan `mix-raw.wav` (dua lintasan, −16 LUFS, puncak −1,5 dB) menjadi `mix.wav` stereo.
+8. **Render** — `scene/render-par.sh OUT 4` (empat proses, ±10 bingkai/detik), lalu `scene/encode.sh VIDEO MIX SRT OUT`
+   (1080p dan 720p; jangan memakai `-shortest`: trek subtitle berakhir pada baris terakhir dan memotong ±4,5 detik ujung).
+9. **Pemeriksaan** — `qa/motion.py` (tidak ada bingkai yang diam), `vo/syncqa3.py` (selisih bingkai-kata terukur),
+   `scene/review.js` (cuplikan per keterangan), kontak sheet dari bingkai MP4 akhir, ffprobe (durasi 333 detik, 3 trek).
 
 ## Aturan pemilik
 Bahasa Indonesia; persona Perwira; nama Komandan disamarkan; tidak ada bingkai statis; data navigasi dinyatakan dari

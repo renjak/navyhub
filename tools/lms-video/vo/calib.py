@@ -14,13 +14,15 @@ Steps (all results of the model are cached in asr-cache.jsonl, so a rerun costs 
 BASE_DIR holds <scene>.wav, align.json (the alignment to correct) and VARIANTS (env, comma separated plan.json dirs)
 give extra guesses for the search range. Usage of the result: copy NEW_ALIGN.json to <vo dir>/align.json and rerun
 scene/build-data.js, scene/export-tl.js and vo/mix.py (nothing in the audio changes)."""
-import sys, os, re, json, io, wave, base64, time, random, threading, concurrent.futures as cf
+import sys, os, re, json, io, wave, base64, time, random, threading, urllib.error, concurrent.futures as cf
 import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
 import say
 
-STEP, FINE, WIN = 0.2, 0.05, 1.6         # coarse grid, refinement grid, window length (s)
+STEP, FINE, WIN = 0.1, 0.05, 1.6         # coarse grid, refinement grid, window length (s)
+MODELS = os.environ.get("CALIB_MODELS", "gemini-3.5-flash,gemini-flash-lite-latest").split(",")   # first = the model of the cache
 EDGE_BIAS = 0.10                          # the model still recognises a word whose first ~0.1 s is cut off
+DEAD = float(os.environ.get("CALIB_DEAD", "0.10"))   # a measured offset smaller than the measuring noise is not believed
 GAP_MAX = 4.5                             # at least one anchor every GAP_MAX seconds of narration
 STOP = set("yang dari pada akan atau dengan juga untuk serta bagi oleh dalam agar saat maka hanya telah sudah ini itu adalah dapat bisa "
            "lebih setiap semua tidak lalu kemudian sebagai tersebut ketika karena sehingga antara dapat sama masih para".split())
@@ -133,7 +135,7 @@ def build_anchors(base, outdir):
 # ───────────────────────── measuring ─────────────────────────
 class Asr:
     def __init__(self, base, outdir, workers):
-        self.base, self.path, self.workers = base, os.path.join(outdir, "asr-cache.jsonl"), workers
+        self.base, self.path, self.workers = base, os.path.join(outdir, f"asr-cache-{MODELS[0]}.jsonl"), workers
         self.cache, self.lock, self.wav = {}, threading.Lock(), {}
         if os.path.exists(self.path):
             for line in open(self.path):
@@ -153,12 +155,17 @@ class Asr:
 
     def one(self, sid, s):
         data, last = self.b64(sid, s), None
-        for model in say.QA_MODELS:
-            for k in range(3):
+        body = {"contents": [{"parts": [{"inlineData": {"mimeType": "audio/wav", "data": data}},
+                {"text": "Transkripsikan ucapan dalam audio ini kata demi kata, apa adanya. Tulis hanya transkripnya."}]}]}
+        for model in MODELS:
+            for k in range(4):
                 try:
-                    d = say.post(model, {"contents": [{"parts": [{"inlineData": {"mimeType": "audio/wav", "data": data}},
-                        {"text": "Transkripsikan ucapan dalam audio ini kata demi kata, apa adanya. Tulis hanya transkripnya."}]}]}, timeout=90)
-                    return say.norm(" ".join(p.get("text", "") for p in d["candidates"][0]["content"]["parts"]))
+                    d = say.post(model, body, timeout=90)
+                    return model, say.norm(" ".join(p.get("text", "") for p in d["candidates"][0]["content"]["parts"]))
+                except urllib.error.HTTPError as e:
+                    last = e
+                    if e.code == 429: time.sleep(3 * (k + 1)); continue      # rate limit: wait, same model
+                    break                                                   # model gone / refused: next model
                 except Exception as e: last = e; time.sleep(1.5 * (k + 1))
         raise last
 
@@ -167,10 +174,10 @@ class Asr:
         if not todo: return
         print(f"  {len(todo)} requests ...", flush=True)
         def job(p):
-            toks = self.one(*p)
+            model, toks = self.one(*p)
             with self.lock:
-                self.cache[p] = toks; self.fh.write(json.dumps({"sid": p[0], "s": p[1], "toks": toks}, ensure_ascii=False) + "\n"); self.fh.flush(); self.done += 1
-                if self.done % 150 == 0: print(f"    {self.done} done, {time.time() - self.t0:.0f} s", flush=True)
+                self.cache[p] = toks; self.fh.write(json.dumps({"sid": p[0], "s": p[1], "model": model, "toks": toks}, ensure_ascii=False) + "\n"); self.fh.flush(); self.done += 1
+                if self.done % 500 == 0: print(f"    {self.done} done, {time.time() - self.t0:.0f} s", flush=True)
         with cf.ThreadPoolExecutor(self.workers) as ex:
             for f in cf.as_completed([ex.submit(job, p) for p in todo]):
                 try: f.result()
@@ -190,23 +197,24 @@ def lattice(lo, hi, step):
     k0 = int(np.ceil(lo / step - 1e-9)); k1 = int(np.floor(hi / step + 1e-9)); return [round(k * step, 3) for k in range(max(0, k0), k1 + 1)]
 
 
-def right_edge(a, asr, dur):
-    """Largest passing coarse start of the main cluster of passes, None if no window starts with the word."""
+def main_cluster(a, asr, dur):
+    """Grid starts (ascending) of the main run of windows that begin with the anchor word; [] if none does. The right end
+    is where the word starts to be cut off (the model still recognises a word whose first 0.1-0.3 s are missing, more so
+    for long words); the left end is where the previous word stops being the first word."""
     pts = [s for s in lattice(a["lo"], min(a["hi"], dur), STEP) if (a["sid"], s) in asr.cache]
     ok = [s for s in pts if passes(a, asr.cache[(a["sid"], s)])]
-    if not ok: return None
+    if not ok: return []
     clusters, cur = [], [ok[0]]
     for s in ok[1:]:
         if s - cur[-1] <= 2 * STEP + 1e-6: cur.append(s)      # one failing grid point inside a cluster is allowed
         else: clusters.append(cur); cur = [s]
     clusters.append(cur)
-    best = max(clusters, key=lambda c: (len(c), -abs(np.mean(c) - a["base"])))
-    return best[-1]
+    return max(clusters, key=lambda c: (len(c), -abs(np.mean(c) - a["base"])))
 
 
 def refine_edge(a, asr, r):
     m = 0
-    for k in (1, 2, 3):
+    for k in (1,):
         t = (a["sid"], round(r + FINE * k, 3)); toks = asr.cache.get(t)
         if toks is not None and passes(a, toks): m = k
         else: break
@@ -221,7 +229,7 @@ def onsets(base, sid):
     for i in range(len(v)):
         if v[i] <= -38: low += 1
         else:
-            if low >= 12 and v[i] > -30 and (i + 4 >= len(v) or v[i:i + 5].max() > -25): out.append(float(t[i]))
+            if low >= 12 and v[i:i + 8].max() > -25: out.append(float(t[i]))      # first frame that leaves the pause (speech within 80 ms)
             low = 0
     return out
 
@@ -230,26 +238,36 @@ def scan(base, outdir, workers):
     anchors = json.load(open(os.path.join(outdir, "anchors.json"))); asr = Asr(base, outdir, workers)
     dur = {s: json.load(open(os.path.join(base, "align.json")))[s]["dur"] for s in {a["sid"] for a in anchors}}
     print("coarse scan"); asr.need([(a["sid"], s) for a in anchors for s in lattice(a["lo"], min(a["hi"], dur[a["sid"]]), STEP)])
-    miss = [a for a in anchors if right_edge(a, asr, dur[a["sid"]]) is None]
+    miss = [a for a in anchors if not main_cluster(a, asr, dur[a["sid"]])]
     if miss:
-        print(f"{len(miss)} anchors without a hit, widening their range by 1.6 s");
+        print(f"{len(miss)} anchors without a hit, widening their range by 1.6 s")
         for a in miss: a["lo"] = round(max(0, a["lo"] - 1.6), 3); a["hi"] = round(a["hi"] + 1.6, 3)
         asr.need([(a["sid"], s) for a in miss for s in lattice(a["lo"], min(a["hi"], dur[a["sid"]]), STEP)])
-    print("refinement"); edges = {}
+    print("refinement"); clus = {}
     for a in anchors:
-        r = right_edge(a, asr, dur[a["sid"]])
-        if r is not None: edges[(a["sid"], a["c"])] = r
-    asr.need([(a["sid"], edges[(a["sid"], a["c"])] + FINE * k) for a in anchors if (a["sid"], a["c"]) in edges for k in (1, 2, 3)])
+        c = main_cluster(a, asr, dur[a["sid"]])
+        if c: clus[(a["sid"], a["c"])] = c
+    asr.need([(a["sid"], clus[(a["sid"], a["c"])][-1] + FINE) for a in anchors if (a["sid"], a["c"]) in clus])
     ons = {sid: onsets(base, sid) for sid in dur}; res = []
+    texts = {sc["id"]: sc["text"] for sc in json.load(open(os.path.join(HERE, "script.json")))["scenes"]}
     for a in anchors:
-        key = (a["sid"], a["c"]); r = edges.get(key)
-        if r is None: a["T"] = None; a["status"] = "no hit"; res.append(a); continue
-        rf = refine_edge(a, asr, r); cand = [o for o in ons[a["sid"]] if rf - 0.45 <= o <= rf + 0.03]
-        a["edge"] = round(rf, 3); a["onset"] = round(max(cand), 3) if cand else None
-        a["T"] = round(max(cand), 3) if cand else round(rf - EDGE_BIAS, 3); a["status"] = "onset" if cand else "edge"; res.append(a)
+        c = clus.get((a["sid"], a["c"]))
+        if not c: a["T"] = None; a["status"] = "no hit"; res.append(a); continue
+        L, R = c[0], refine_edge(a, asr, c[-1]); b = a["base"]
+        L_known = L > a["lo"] + STEP / 2 and L > 0.05                        # else the pass region runs past the searched range
+        Lc = (L - 0.05) if L_known else -1e9
+        a["L"], a["R"] = (round(L, 3) if L_known else None), round(R, 3)
+        after_pause = bool(re.search(r"[.,;:!?]\s*$", texts[a["sid"]][:a["c"]]))      # only then a pause precedes the word itself
+        cand = [o for o in ons[a["sid"]] if max(Lc, R - 0.8) <= o <= R + 0.03] if after_pause else []
+        if cand: a["T"], a["status"] = round(max(cand), 3), "onset"
+        elif b < Lc: a["T"], a["status"] = round(L, 3), "later"              # the base alignment says too early
+        elif b > R: a["T"], a["status"] = round(max(Lc, R - EDGE_BIAS), 3), "earlier"   # ... too late
+        else: a["T"], a["status"] = b, "consistent"
+        res.append(a)
     json.dump(res, open(os.path.join(outdir, "measured.json"), "w"), indent=1, ensure_ascii=False)
     n = lambda s: sum(1 for a in res if a["status"] == s)
-    print(f"measured {n('onset') + n('edge')} of {len(res)} anchors ({n('onset')} snapped to a pause onset, {n('edge')} from the window edge, {n('no hit')} not heard)")
+    print(f"measured {len(res) - n('no hit')} of {len(res)} anchors: {n('onset')} at a pause onset, {n('consistent')} consistent with the base alignment, "
+          f"{n('later')} later and {n('earlier')} earlier than the base alignment says, {n('no hit')} not heard")
 
 
 # ───────────────────────── applying ─────────────────────────
@@ -263,19 +281,25 @@ def warp_scene(al, pts):
 
 
 def clean_points(al, items):
-    """Keep a strictly increasing set of (b, T): drop anchors that contradict their neighbours."""
+    """Keep a strictly increasing set of (b, T): drop anchors that contradict their neighbours. A time found at a pause onset
+    (accurate to ~0.03 s) is never dropped for looking odd: a real local misalignment looks like an outlier."""
     items = sorted(items, key=lambda x: x[0]); med = float(np.median([T - b for b, T, _ in items])) if items else 0.0
+    precise = lambda a: a.get("status") == "onset"
     keep = []
     for b, T, a in items:
         while keep and T <= keep[-1][1] + 0.05:
-            if abs((T - b) - med) < abs((keep[-1][1] - keep[-1][0]) - med): keep.pop()
+            prev = keep[-1]
+            if precise(a) and not precise(prev[2]): keep.pop()
+            elif precise(prev[2]) and not precise(a): break
+            elif abs((T - b) - med) < abs((prev[1] - prev[0]) - med): keep.pop()
             else: break
         if keep and T <= keep[-1][1] + 0.05: continue
         keep.append((b, T, a))
     changed = True
-    while changed and len(keep) >= 3:                                   # isolated outliers
+    while changed and len(keep) >= 3:                                   # isolated outliers (not the precise ones)
         changed = False
         for i in range(1, len(keep) - 1):
+            if precise(keep[i][2]): continue
             (b0, T0, _), (b1, T1, _), (b2, T2, _) = keep[i - 1], keep[i], keep[i + 1]
             e0, e1, e2 = T0 - b0, T1 - b1, T2 - b2
             if abs(e1 - (e0 + (e2 - e0) * (b1 - b0) / max(b2 - b0, 1e-6))) > 0.9 and abs(e0 - e2) < 0.5: keep.pop(i); changed = True; break
@@ -292,7 +316,10 @@ def apply(base, outdir, new_path, holdout):
     stats = {"base": [], "cal": []}
     for sid, al in align.items():
         xs = [a for a in meas if a["sid"] == sid and (a["sid"], a["c"]) not in held]
-        items = [(ctime(al["cmap"], al["step"], a["c"]), a["T"], a) for a in xs]
+        def believe(b, T, st): d = T - b; return b + float(np.sign(d)) * max(0.0, abs(d) - (0.04 if st == "onset" else DEAD))
+        items = []
+        for a in xs:
+            b = ctime(al["cmap"], al["step"], a["c"]); items.append((b, believe(b, a["T"], a["status"]), a))
         keep = clean_points(al, items); dropped += [a for _, _, a in items if a not in [k[2] for k in keep]]
         if not keep: continue
         W = warp_scene(al, [(b, T) for b, T, _ in keep])

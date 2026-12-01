@@ -29,4 +29,16 @@ HTML scene rendered at 60 fps + ffmpeg, vo/mix.py synthesized music/SFX + SRT). 
 - Pipeline details and commands: tools/lms-video/README.md. Render: ~10 frames/s with 4 processes after removing blur
   filters/backdrop-filter/3000px shadows; no `will-change` on zoomed layers (keeps text sharp).
 
+- Sync + encode lessons (1 Dec 2026): (1) `encode.sh -shortest` cut 4.5 s off the end because the soft SRT track ends at the
+  last cue — never use `-shortest`, cap with `-t <video duration>`; check ffprobe = 333 s after every encode. (2) The pause
+  alignment (align.py) was best of three but 19 of 136 measured anchors were off by > 0.5 s (10 by > 1 s). Fixed by
+  `vo/calib.py`: cut 1.6 s windows from the narration every 0.1 s, ask a transcription model for the first word, keep the
+  pass interval [L, R]; use a pause onset when the word follows punctuation, else keep the base time if it lies inside
+  the interval, else move it to the nearest edge; warp align.json monotonically (offsets < 0.1 s ignored). Use
+  `gemini-3.5-flash` (~8 req/s): `gemini-3.5-transcribe` returns 429 at ~1 req/s and the old retry-then-fallback loop
+  wasted ~20 s per request. A model still recognises a word whose first 0.1–0.5 s are cut (long words most), so the right
+  edge alone over-estimates the start by up to 0.5 s. (3) Title card (≈6 s) and end card (≈8 s) were frozen — sonar
+  rings + slow push-in added; `qa/motion.py` (changed-pixel fraction over 1 s ≥ 0.4 %) finds stills.
+- TTS quota on 1 Dec 2026 was exhausted until ~08:00 UTC (15:00 WIB): re-recording voice is impossible before then.
+
 **How to apply:** continue from tools/lms-video; keep the owner's rules above; budget TTS requests per day.
