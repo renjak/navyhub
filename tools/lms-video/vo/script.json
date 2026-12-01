@@ -15,7 +15,7 @@
     {
       "id": "dasbor",
       "chapter": "Dasbor",
-      "text": "Halaman pertama adalah Dasbor. Di bagian atas tampil Status Kesiapan Kapal, status operasi, dan Perintah Khusus Komandan. Info Navigasi menampilkan posisi, haluan, kecepatan, dan kedalaman dari sensor kapal melalui data en-em-é-a: posisi dan kecepatan dari GPS kapal, haluan dari giro, kedalaman dari echo sounder. Kartu Cuaca menggabungkan analisis data weather system kapal dan bé-em-ka-gé, lengkap dengan jarak pandang. Model tiga dimensi menunjukkan kondisi kapal secara visual."
+      "text": "Halaman pertama adalah Dasbor. Di bagian atas tampil Status Kesiapan Kapal, status operasi, dan Perintah Khusus Komandan. Info Navigasi menampilkan posisi, haluan, kecepatan, dan kedalaman dari sensor kapal melalui data en-em-é-a: posisi dari GPS kapal, haluan dari giro, kecepatan dari speed log, kedalaman dari echo sounder. Kartu Cuaca menggabungkan analisis data weather system kapal dan bé-em-ka-gé, sedangkan jarak pandang menurut bé-em-ka-gé. Model tiga dimensi menunjukkan kondisi kapal secara visual."
     },
     {
       "id": "logbook",

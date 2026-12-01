@@ -219,7 +219,7 @@ async function desktop(browser) {
   }
   if (want("R")) {
     await page.evaluate(() => window.scrollTo(0, 0));
-    await page.getByRole("button", { name: /^Laporan Kesiapan/ }).first().click();
+    await page.locator("button", { hasText: "Laporan Kesiapan" }).first().click();
     await settle(page, 2500);
     const grid = page.locator(".dg-ops-grid").first(); await grid.waitFor({ timeout: 20000 });
     const itemDiajukan = page.locator("article.dg-ops-report.is-diajukan").first(), itemDiketahui = page.locator("article.dg-ops-report.is-diketahui").first();

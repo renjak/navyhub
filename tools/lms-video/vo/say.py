@@ -16,7 +16,7 @@ STYLES = {
 }
 STYLE = STYLES[os.environ.get("VO_STYLE", "energetic")]
 ALIASES = {"bé-em-ka-gé": "bmkg", "pé-ha-es-té": "phst", "ka-er-i": "kri", "al-nav dé-em-és": "alnav dms", "nevi-hab": "navyhub",
-           "titik ep": "app", "en-em-é-a": "nmea", "wedder sistem": "weather system", "weather sistem": "weather system", "en em é a": "nmea", "644": "enam empat empat", "ke-er-i": "kri", "kri": "kri"}
+           "titik ep": "app", "en-em-é-a": "nmea", "wedder sistem": "weather system", "spid log": "speed log", "weather sistem": "weather system", "en em é a": "nmea", "644": "enam empat empat", "ke-er-i": "kri", "kri": "kri"}
 API = "https://generativelanguage.googleapis.com/v1beta/models/"
 def post(model, body, timeout=300):
     req = urllib.request.Request(API + model + ":generateContent", data=json.dumps(body).encode(),
