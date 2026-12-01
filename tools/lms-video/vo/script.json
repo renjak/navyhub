@@ -1,6 +1,6 @@
 {
   "title": "Panduan Penggunaan ALNAV DMS",
-  "note": "Naskah narasi video LMS (bahasa Indonesia baku), gaya modul pelatihan profesional: tujuan pembelajaran, materi berurutan, prosedur langkah demi langkah, catatan penting, rangkuman, penutup. Ejaan fonetik dipakai untuk singkatan agar dilafalkan benar oleh TTS.",
+  "note": "Naskah narasi video LMS (bahasa Indonesia baku), gaya modul pelatihan profesional. Versi 3 (1 Des 2026): dicocokkan dengan layar aplikasi 2.2.x - urutan Dasbor (atas: model 3D + status; tengah: navigasi/cuaca; bawah: Informasi Umum dengan Perintah Khusus), Logbook empat bagian (Perintah Malam dan Arsip Logbook adalah tab tersendiri), urutan langkah Kondisi Teknis sesuai formulir, Stock per kelompok, Pengumuman dibuat dari Dasbor. Ejaan fonetik dipakai untuk singkatan agar dilafalkan benar oleh TTS.",
   "scenes": [
     {
       "id": "intro",
@@ -20,22 +20,22 @@
     {
       "id": "dasbor",
       "chapter": "Dasbor",
-      "text": "Materi kedua adalah Dasbor. Dasbor merupakan halaman utama yang menyajikan gambaran kondisi kapal secara menyeluruh dalam satu layar. Pada bagian atas terdapat tiga informasi pokok: Status Kesiapan Kapal, status operasi, dan Perintah Khusus Komandan. Perintah Khusus tetap berlaku hingga diubah oleh Komandan. Selanjutnya, kartu Info Navigasi menyajikan posisi, haluan, kecepatan, dan kedalaman. Seluruh data tersebut bersumber dari sensor kapal melalui protokol en-em-é-a: posisi dari GPS kapal, haluan dari giro, kecepatan dari speed log, dan kedalaman dari echo sounder. Kartu Cuaca menyajikan hasil analisis gabungan antara weather system kapal dan data bé-em-ka-gé, sedangkan jarak pandang mengacu pada data bé-em-ka-gé. Terakhir, model tiga dimensi memvisualisasikan kondisi kapal, sehingga informasi lebih mudah dipahami."
+      "text": "Materi kedua adalah Dasbor. Dasbor merupakan halaman utama yang menyajikan gambaran kondisi kapal secara menyeluruh dalam satu layar. Pada bagian atas, model tiga dimensi memvisualisasikan kondisi kapal sesuai data navigasi, didampingi Status Kesiapan Kapal dan status operasi. Selanjutnya, kartu Info Navigasi menyajikan posisi, haluan, kecepatan, dan kedalaman. Seluruh data tersebut bersumber dari sensor kapal melalui protokol en-em-é-a: posisi dari GPS kapal, haluan dari giro, kecepatan dari speed log, dan kedalaman dari echo sounder. Kartu Cuaca menyajikan hasil analisis gabungan antara weather system kapal dan data bé-em-ka-gé, sedangkan jarak pandang mengacu pada data bé-em-ka-gé. Pada bagian bawah, Informasi Umum memuat pengumuman, ringkasan pé-ha-es-té, Perintah Malam, dan Perintah Khusus Komandan. Perintah Khusus tetap berlaku hingga diubah oleh Komandan."
     },
     {
       "id": "logbook",
       "chapter": "Logbook",
-      "text": "Materi ketiga adalah Logbook, yang berfungsi sebagai pengganti buku jaga konvensional. Logbook terdiri atas dua bagian, yaitu Jaga Darat dan Jaga Laut. Pada Jaga Darat, pé-ha-es-té harian terlebih dahulu diunggah oleh Perwira Jaga Darat yang bertugas sebelumnya. Sistem kemudian menampilkan ringkasan situasi, tugas pokok, dan hal khusus pada bagian atas. Selanjutnya, Perwira Jaga mencentang setiap kegiatan Bagian C setelah kegiatan tersebut terlaksana. Pada Jaga Laut, ditampilkan pembagian jaga untuk setiap divisi. Di bagian ini juga terdapat Perintah Malam Komandan, yang dibaca oleh para perwira dan kemudian ditandai sebagai telah dibaca."
+      "text": "Materi ketiga adalah Logbook, yang berfungsi sebagai pengganti buku jaga konvensional. Logbook terdiri atas empat bagian, yaitu Jaga Darat, Jaga Laut, Perintah Malam, dan Arsip Logbook. Pada Jaga Darat, pé-ha-es-té harian terlebih dahulu diunggah oleh Perwira Jaga Darat yang bertugas sebelumnya. Sistem kemudian menampilkan petugas jaga serta ringkasan situasi, tugas pokok, dan hal khusus pada bagian atas. Selanjutnya, Perwira Jaga menandai setiap kegiatan Bagian C sebagai terlaksana atau tidak terlaksana. Pada Jaga Laut, ditampilkan pembagian jaga untuk setiap divisi. Pada Perintah Malam, para perwira membaca perintah Komandan, kemudian menandainya sebagai sudah dibaca. Adapun Arsip Logbook menyimpan file logbook harian yang dibuat secara otomatis."
     },
     {
       "id": "teknis",
       "chapter": "Kondisi Teknis",
-      "text": "Materi keempat adalah Kondisi Teknis, yang digunakan untuk melaporkan kerusakan peralatan. Prosedurnya terdiri atas empat langkah: pilih peralatan, tentukan tingkat prioritas, tuliskan uraian kerusakan secara jelas dan lengkap, lalu tekan Laporkan. Laporan akan langsung diterima oleh Komandan dan departemen terkait, sehingga tindak lanjut dapat segera dilakukan. Selain itu, setiap departemen menyampaikan Laporan Kesiapan harian, yang selanjutnya ditandai telah diketahui oleh Komandan."
+      "text": "Materi keempat adalah Kondisi Teknis, yang digunakan untuk melaporkan kerusakan peralatan. Prosedurnya terdiri atas empat langkah: pilih bagian kapal, tuliskan uraian kerusakan secara jelas dan lengkap, tentukan tingkat prioritas, lalu tekan Laporkan. Laporan langsung tampil pada daftar Kerusakan Terbuka, sehingga Komandan dan departemen terkait dapat segera menindaklanjutinya. Selain itu, setiap departemen menyampaikan Laporan Kesiapan harian, yang selanjutnya ditandai telah diketahui oleh Komandan."
     },
     {
       "id": "stock",
       "chapter": "Stock",
-      "text": "Materi kelima adalah Stock, yang digunakan untuk mengelola perbekalan kapal. Perbekalan dikelompokkan berdasarkan kelas, mulai dari bahan makanan hingga suku cadang. Setiap penerimaan dan pemakaian perlu dicatat, agar data persediaan selalu akurat. Saldo tangki bahan bakar dan air tawar diperbarui secara otomatis berdasarkan catatan tersebut, sehingga tidak diperlukan perhitungan manual."
+      "text": "Materi kelima adalah Stock, yang digunakan untuk mengelola perbekalan kapal. Persediaan disajikan per kelompok, mulai dari bahan bakar dan air tawar hingga suku cadang. Setiap penerimaan dan pemakaian perlu dicatat, agar data persediaan selalu akurat. Saldo tangki bahan bakar dan air tawar diperbarui secara otomatis berdasarkan catatan tersebut, sehingga tidak diperlukan perhitungan manual."
     },
     {
       "id": "personnel",
@@ -50,7 +50,7 @@
     {
       "id": "pengumuman",
       "chapter": "Pengumuman",
-      "text": "Materi terakhir adalah Pengumuman, yang digunakan untuk menyampaikan informasi penting kepada seluruh awak. Pengumuman cukup dibuat satu kali, dan akan langsung tampil pada Dasbor setiap awak kapal."
+      "text": "Materi terakhir adalah Pengumuman, yang digunakan untuk menyampaikan informasi penting kepada seluruh awak. Pengumuman dibuat melalui Dasbor, pada bagian Informasi Umum. Pengumuman cukup dibuat satu kali, dan akan langsung tampil pada Dasbor setiap awak kapal."
     },
     {
       "id": "rangkuman",

@@ -13,7 +13,7 @@ first = True
 for sc in script["scenes"]:
     wav = os.path.join(out, sc["id"] + ".wav")
     if (only and sc["id"] not in only) or (not only and os.path.exists(wav) and sc["id"] in durs): continue
-    if not first: time.sleep(22)
+    if not first: time.sleep(say.SLEEP)
     first = False
     print("==", sc["id"], flush=True)
     d = say.say(voice, sc["text"], wav)

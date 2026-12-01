@@ -80,12 +80,13 @@ function buildMark(el, layers = 18) {
 }
 let grainFrames = [];
 function buildGrain() {
-  const cv = $("grain"), ctx = cv.getContext("2d");
+  // zero-mean grain: every pixel is black or white with a small random alpha
   let s = 12345; const rnd = () => ((s = (s * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);
   for (let f = 0; f < 6; f++) {
-    const img = ctx.createImageData(cv.width, cv.height);
-    for (let i = 0; i < img.data.length; i += 4) { const v = rnd() * 255; img.data[i] = img.data[i + 1] = img.data[i + 2] = v; img.data[i + 3] = 255; }
-    grainFrames.push(img);
+    const cv = document.createElement("canvas"); cv.width = 960; cv.height = 540;
+    const ctx = cv.getContext("2d"), img = ctx.createImageData(cv.width, cv.height);
+    for (let i = 0; i < img.data.length; i += 4) { const v = rnd() < 0.5 ? 0 : 255; img.data[i] = img.data[i + 1] = img.data[i + 2] = v; img.data[i + 3] = rnd() * (v ? 13 : 20); }
+    ctx.putImageData(img, 0, 0); $("grain").appendChild(cv); grainFrames.push(cv);
   }
 }
 function buildBar() {
@@ -114,10 +115,11 @@ function buildHome() {
 
 /* ---------- per-frame painters ---------- */
 function paintBg(t) {
-  $("g1").style.transform = `translate(${-200 + 160 * Math.sin(t * 0.11)}px,${-150 + 90 * Math.cos(t * 0.09)}px)`;
-  $("g2").style.transform = `translate(${1100 + 140 * Math.cos(t * 0.08)}px,${-120 + 80 * Math.sin(t * 0.12)}px)`;
-  $("g3").style.transform = `translate(${1250 + 120 * Math.sin(t * 0.07 + 1)}px,${560 + 90 * Math.cos(t * 0.1)}px)`;
-  const ctx = $("grain").getContext("2d"); ctx.putImageData(grainFrames[Math.floor(t * 24) % grainFrames.length], 0, 0);
+  $("g1").style.transform = `translate(${-400 + 160 * Math.sin(t * 0.11)}px,${-350 + 90 * Math.cos(t * 0.09)}px)`;
+  $("g2").style.transform = `translate(${900 + 140 * Math.cos(t * 0.08)}px,${-320 + 80 * Math.sin(t * 0.12)}px)`;
+  $("g3").style.transform = `translate(${1050 + 120 * Math.sin(t * 0.07 + 1)}px,${360 + 90 * Math.cos(t * 0.1)}px)`;
+  const gi = Math.floor(t * 24) % grainFrames.length;
+  for (let i = 0; i < grainFrames.length; i++) grainFrames[i].style.display = i === gi ? "block" : "none";
 }
 function deviceState(t) {
   const [k, i] = lastKey(TL.device, t);
@@ -133,17 +135,21 @@ function deviceState(t) {
   return { o: on, s: lerp(off.s, 1, on) * ss, y: lerp(off.y, 0, on), x: lerp(off.x || 0, 0, on) + dx, blur: (1 - on) * 14 };
 }
 function paintDevice(t) {
-  const d = deviceState(t), dev = $("device");
+  const d = deviceState(t), dev = $("device"), sh = $("devShadow");
   dev.style.opacity = d.o.toFixed(3);
   dev.style.display = d.o < 0.002 ? "none" : "block";
+  sh.style.display = d.o < 0.002 ? "none" : "block";
   if (d.o < 0.002) return null;
+  sh.style.opacity = (d.o * d.o).toFixed(3);
+  sh.style.transform = `translate(${d.x}px,${d.y + 46 + 6 * Math.sin(t * 0.33)}px) scale(${(0.955 * d.s).toFixed(4)})`;
   const ry = 3.2 * Math.sin(t * 0.21), rx = 1.6 * Math.sin(t * 0.17 + 0.7), fy = 6 * Math.sin(t * 0.33);
   const S = 0.955 * d.s;
   dev.style.transform = `translate(${d.x}px,${d.y + fy}px) scale(${S}) rotateY(${ry}deg) rotateX(${rx}deg)`;
   dev.style.filter = d.blur > 0.05 ? `blur(${d.blur.toFixed(2)}px)` : "none";
   // shots
   const [k, i] = lastKey(TL.shots, t);
-  const A = $("shotA"), B = $("shotB");
+  const A = $("shotA"), B = $("shotB"), SS = $("shotS");
+  SS.style.opacity = 0;
   if (!k) { A.style.opacity = 0; B.style.opacity = 0; return S; }
   const prev = i > 0 ? TL.shots[i - 1] : null, p = prog(t, k.t, k.dur || 0.7), e = E.io(p);
   setSrc(B, SRC(k.shot)); setSrc(A, prev ? SRC(prev.shot) : "");
@@ -154,6 +160,17 @@ function paintDevice(t) {
     B.style.opacity = 1; B.style.filter = "none"; B.style.transform = "none";
     const S2 = 320, X = lerp(-S2, SCREEN.w + 40, e);
     B.style.clipPath = `polygon(0 0, ${X + S2}px 0, ${X}px 100%, 0 100%)`;
+  } else if (k.fx === "scroll") {
+    // Both shots are the same page at different scroll positions: the content column slides by the real scroll
+    // distance while the sticky sidebar (x < 272) stays where it is. Longer distances read as a fast scroll.
+    const sa = window.DATA.shots[prev.shot], sb = window.DATA.shots[k.shot];
+    let dy = k.dy !== undefined ? k.dy : ((sb && sb.scrollY) || 0) - ((sa && sa.scrollY) || 0);
+    dy = clamp(dy, -(SCREEN.h - 24), SCREEN.h - 24);
+    const clip = "inset(0px 0px 0px 272px)", bl = Math.sin(Math.PI * p) * Math.min(3, Math.abs(dy) / 200);
+    const f = bl > 0.05 ? `blur(${bl.toFixed(2)}px)` : "none";
+    setSrc(SS, SRC(k.shot)); SS.style.opacity = 1;
+    A.style.opacity = 1; A.style.clipPath = clip; A.style.filter = f; A.style.transform = `translateY(${(-dy * e).toFixed(2)}px)`;
+    B.style.opacity = 1; B.style.clipPath = clip; B.style.filter = f; B.style.transform = `translateY(${(dy * (1 - e)).toFixed(2)}px)`;
   } else if (k.fx === "fade") {
     A.style.opacity = 1; A.style.filter = "none"; A.style.transform = "none";
     B.style.opacity = e.toFixed(3); B.style.filter = "none"; B.style.transform = "none";
@@ -185,11 +202,15 @@ function paintCamera(t) {
     else if (sk2.box) { box = sk2.box; op = p; }
     else if (prevBox) { box = prevBox; op = 1 - p; }
   }
+  const dim = $("dim");
   if (box && op > 0.002) {
     const [x0, y0] = toScreen(c, box[0] - 8, box[1] - 8), [x1, y1] = toScreen(c, box[0] + box[2] + 8, box[1] + box[3] + 8);
     Object.assign(spot.style, { display: "block", left: x0 + "px", top: y0 + "px", width: x1 - x0 + "px", height: y1 - y0 + "px", opacity: op.toFixed(3) });
-    spot.style.boxShadow = `0 0 0 3000px rgba(3,8,18,${(0.58 * op).toFixed(3)}), 0 0 ${18 + 8 * Math.sin(t * 4)}px rgba(227,48,43,.45)`;
-  } else spot.style.display = "none";
+    spot.style.boxShadow = `0 0 ${18 + 8 * Math.sin(t * 4)}px rgba(227,48,43,.45)`;
+    const r = Math.min(14, (x1 - x0) / 2, (y1 - y0) / 2), n = (v) => v.toFixed(1);
+    dim.style.display = "block"; dim.style.opacity = (0.5 * op).toFixed(3);
+    dim.style.clipPath = `path(evenodd, "M0 0H${SCREEN.w}V${SCREEN.h}H0Z M${n(x0 + r)} ${n(y0)}H${n(x1 - r)}A${r} ${r} 0 0 1 ${n(x1)} ${n(y0 + r)}V${n(y1 - r)}A${r} ${r} 0 0 1 ${n(x1 - r)} ${n(y1)}H${n(x0 + r)}A${r} ${r} 0 0 1 ${n(x0)} ${n(y1 - r)}V${n(y0 + r)}A${r} ${r} 0 0 1 ${n(x0 + r)} ${n(y0)}Z")`;
+  } else { spot.style.display = "none"; dim.style.display = "none"; }
   // cursor
   const cur = $("cursor"); const [ck, ci] = lastKey(TL.cursor, t);
   if (ck && ck.at) {
@@ -238,7 +259,7 @@ function paintCallouts(t, S, c) {
       x = clamp(x, 40, 1920 - 510); y = clamp(y, 110, 1080 - 230);
     }
     const dx = (1 - pin) * 26;
-    html += `<div class="callout" style="left:${x}px;top:${y}px;opacity:${o.toFixed(3)};transform:translate(${dx}px,${(1 - pin) * 14 - pout * 10}px) scale(${0.96 + 0.04 * pin})"><div>${k.step ? `<span class="step">${k.step}</span>` : ""}<b>${k.title}</b>${k.text ? `<span>${k.text}</span>` : ""}</div></div>`;
+    html += `<div class="callout" style="left:${x}px;top:${y}px;opacity:${o.toFixed(3)};transform-origin:0 0;transform:translate(${dx}px,${(1 - pin) * 14 - pout * 10}px) scale(${((0.96 + 0.04 * pin) * (k.scale || 1)).toFixed(4)})"><div>${k.step ? `<span class="step">${k.step}</span>` : ""}<b>${k.title}</b>${k.text ? `<span>${k.text}</span>` : ""}</div></div>`;
   }
   $("callouts").innerHTML = html;
 }

@@ -147,7 +147,14 @@ async function desktop(browser) {
       upload_btn: page.locator(".dg-upload"), checklist_head: page.locator(".dg-phst-checkhead"), row_0800: row, row_0800_terlaksana: ok,
       counter: page.locator(".dg-phst-progress"),
     };
-    const meta = { row_time: rowTime, note: "upload_btn (Unggah PHST) is an Admin/Komandan control in the app; kept because the tutorial shows PHST upload." };
+    const meta = { row_time: rowTime, note: "upload_btn (Unggah PHST): since 2.2.0 every officer may upload the PHST (owner: the outgoing Perwira Jaga Darat uploads it)." };
+    const tabBtn = (name) => page.locator(".dg-log-mode").getByRole("button", { name, exact: true });
+    const tabIds = { tab_darat: tabBtn("Jaga Darat"), tab_laut: tabBtn("Jaga Laut"), tab_malam: tabBtn("Perintah Malam"), tab_arsip: tabBtn("Arsip Logbook") };
+    const yKeep = await page.evaluate(() => scrollY);
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await scrollTo(page, page.locator(".dg-log-mode"), 12);
+    await shot(page, "L0", { ...ids, ...tabIds }, { note: "Top of Logbook · Jaga Darat with the four tabs (Jaga Darat, Jaga Laut, Perintah Malam, Arsip Logbook)." });
+    await page.evaluate(y => window.scrollTo(0, y), yKeep);
     await shot(page, "L1", ids, meta);
     // checklist-focused variant (row fully in the upper part)
     const yL1 = await page.evaluate(() => scrollY);
@@ -189,6 +196,19 @@ async function desktop(browser) {
     await settle(page, 800);
     await shot(page, "L4b", { tabs: pm.tabs, order, ack_done: order.locator(".dg-nite-read"), acks: order.locator(".dg-nite-readers") },
       { note: "After 'Sudah dibaca'. The acks list (details) is left collapsed: opened, it would list the fictional Dimas twice (seeded ack + this account)." });
+
+    // Arsip Logbook (daily logbook files, created automatically at 08.00 WIB)
+    await page.locator(".dg-log-mode").getByRole("button", { name: "Arsip Logbook" }).click();
+    const arch = page.locator("section.dg-archive").first();
+    await arch.waitFor({ timeout: 20000 });
+    await arch.locator(".dg-files li").first().waitFor({ timeout: 20000 }).catch(() => {});
+    await settle(page, 1500);
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await scrollTo(page, page.locator(".dg-log-mode"), 12);
+    await shot(page, "L5", { tabs: page.locator(".dg-log-mode"), tab_arsip: page.locator(".dg-log-mode").getByRole("button", { name: "Arsip Logbook", exact: true }),
+      archive: arch, head: arch.locator(".dg-card-head").first(), tools: arch.locator(".dg-archive-tools"), files: arch.locator(".dg-files"),
+      first_file: arch.locator(".dg-files li").first(), second_file: arch.locator(".dg-files li").nth(1) },
+      { note: "Arsip Logbook: daily logbook files (created automatically at 08.00 WIB), Word/PDF export." });
   }
 
   /* ---------------- Kondisi Teknis ---------------- */
@@ -210,6 +230,7 @@ async function desktop(browser) {
     const pick = ["Pompa pemadam kebakaran", "Mesin kemudi", "Mesin utama 1 (kiri)"].map(t => opts.find(o => o.t === t)).find(Boolean) || opts[0];
     await sel.selectOption(pick.v);
     await settle(page, 1500);
+    await shot(page, "K1b", kb(), { part: pick.t, note: "Step 1: part chosen (marker label on the model), description still empty." });
     await desc.locator("textarea").click();
     await page.keyboard.type("Kebocoran kecil pada sambungan pipa", { delay: 5 });
     const ps = prio.locator("select"); const pv = await ps.locator("option", { hasText: "Sedang" }).getAttribute("value"); await ps.selectOption(pv);
@@ -290,7 +311,13 @@ async function desktop(browser) {
     await shot(page, "S4", { history: hist, new_row: firstRow }, { new_row_text: (await firstRow.textContent() || "").replace(/\s+/g, " ").trim().slice(0, 140) });
     // also the top of the page with the updated tank gauge
     await scrollTo(page, page.locator("h1", { hasText: "Stok & Logistik" }), 12);
-    await shot(page, "S4b", { stats: statsS, gauge_water: cell("Tangki air tawar"), status_msg: page.locator(".dg-notice").first(), tanks: sec }, { note: "Top of Stok after saving (notice + updated fresh-water gauge)." });
+    await shot(page, "S4b", { stats: statsS, gauge_water: cell("Tangki air tawar"), status_msg: page.locator(".dg-notice").first(), tanks: sec }, { note: "Top of Stok right after saving: notice shown, the 3D tank panel has not reloaded yet (it reloads every 60 s / when the tab becomes visible)." });
+    // the tank panel reloads on visibilitychange (same code path as its 60 s refresh): now the gauge shows the new balance
+    await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    await cell("Tangki air tawar").filter({ hasText: "7.620" }).waitFor({ timeout: 20000 });
+    await settle(page, 1500);
+    await shot(page, "S5", { stats: statsS, gauge_bbm: cell("Tangki BBM (HSD)"), gauge_water: cell("Tangki air tawar"), status_msg: page.locator(".dg-notice").first(), tanks: sec, tanks_model: sec.locator("canvas").first() },
+      { note: "Top of Stok after the tank panel refreshed: fresh-water gauge shows the balance after the recorded 2.000 liter (7.620 liter)." });
   }
 
   /* ---------------- Personnel ---------------- */
