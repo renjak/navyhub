@@ -68,7 +68,7 @@ async function verify(page, id) {
       if (/KABUZEN/.test(t)) out.push("KABUZEN: " + t.slice(0, 80));
       if (/Administration/.test(t)) out.push("Administration: " + t.slice(0, 80));
       if (/\bdemo\b/i.test(t) && /Demo offline|Data demo|DEMO/.test(t)) out.push("demo text: " + t.slice(0, 80));
-      if (/^\s*Contoh\s*$/.test(t)) out.push("Contoh chip");
+      if (/^\s*Contoh\b/.test(t)) out.push("Contoh text: " + t.slice(0, 60));
     }
     // input values too
     document.querySelectorAll("input,textarea,select").forEach(i => { const v = i.value || ""; if (visible(i) && (v.includes(K) || /KABUZEN/.test(v))) out.push("field value: " + v.slice(0, 60)); });
