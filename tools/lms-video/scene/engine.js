@@ -94,6 +94,7 @@ function buildBar() {
   $("bar").innerHTML = names.map((n, i) => `<div class="c" id="bar${i}"><div class="f"></div><span>${i + 1} · ${n}</span></div>`).join("");
 }
 let particles = [];
+let RING = null;                      // set by paintIntro / paintOutro for the frame being drawn
 function buildParticles() {
   let s = 99; const rnd = () => ((s = (s * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);
   const box = $("particles");
@@ -318,6 +319,27 @@ function paintSide(t) {
     return `<div class="row" style="opacity:${o.toFixed(3)};transform:translateY(${(1 - p) * 26}px)"><i>${r.icon}</i><div><b>${r.title}</b>${r.text ? `<span>${r.text}</span>` : ""}${r.chips ? `<div class="chips">${r.chips.map((c, j) => `<em style="opacity:${prog(t, r.t + 0.35 + j * 0.15, 0.35).toFixed(3)}">${c}</em>`).join("")}</div>` : ""}</div></div>`;
   }).join("");
 }
+/* sonar rings under the ALNAV mark on the title and end cards: three expanding ripples, a ticked bezel and a red arc that
+   turn slowly. Everything is a function of t, so the cards never hold still while the narration plays. */
+function paintRings(t, c) {
+  const svg = $("rings");
+  if (!c || c.a <= 0.004) { svg.style.display = "none"; return; }
+  svg.style.display = "block";
+  const rp = svg.querySelectorAll(".rp"), P = 3.6, ry = 0.24;
+  rp.forEach((el, k) => {
+    const ph = (((t - c.t0) / P + k / 3) % 1 + 1) % 1, r = 170 + 520 * E.out(ph);
+    el.setAttribute("cx", c.cx); el.setAttribute("cy", c.cy); el.setAttribute("rx", r.toFixed(1)); el.setAttribute("ry", (r * ry).toFixed(1));
+    el.setAttribute("stroke", "rgb(159,192,255)"); el.setAttribute("stroke-width", "1.6");
+    el.setAttribute("stroke-opacity", (0.42 * Math.pow(1 - ph, 1.6) * c.a).toFixed(3));
+  });
+  const set = (id, rx, w, col, op, dash, rot) => {
+    const el = $(id); el.setAttribute("cx", c.cx); el.setAttribute("cy", c.cy); el.setAttribute("rx", rx); el.setAttribute("ry", (rx * ry).toFixed(1));
+    el.setAttribute("stroke", col); el.setAttribute("stroke-width", w); el.setAttribute("stroke-opacity", (op * c.a).toFixed(3));
+    el.setAttribute("stroke-dasharray", dash); el.setAttribute("stroke-dashoffset", (rot * (t - c.t0)).toFixed(1));
+  };
+  set("bz1", 330, 3, "rgb(190,210,240)", 0.34, "2 15", 22);
+  set("bz2", 392, 2.4, "rgb(227,48,43)", 0.62, "150 560", -52);
+}
 function paintIntro(t) {
   const it = TL.intro, mark = $("introMark"), bt = $("bigtitle");
   if (!it || t > it.t1 + 0.1) { mark.style.display = "none"; bt.style.display = "none"; for (const p of particles) p.el.style.display = "none"; return; }
@@ -331,14 +353,15 @@ function paintIntro(t) {
   const m = E.back(prog(t, it.t0 + 1.2, 1.0));
   mark.style.display = "block"; mark.style.left = 960 - 185 + "px"; mark.style.top = 300 - 126 + "px";
   // camera pushes through the mark at the end (zoom-through into the next scene)
-  const push = 1 + out * 7;
+  const push = (1 + out * 7) * (1 + 0.035 * clamp((t - it.t0) / (it.t1 - it.t0)));
+  RING = { cx: 960, cy: 345, t0: it.t0 + 1.0, a: Math.min(prog(t, it.t0 + 1.0, 1.2), 1 - out) };
   mark.style.opacity = (Math.min(prog(t, it.t0 + 1.1, 0.5), 1 - prog(t, it.t1 - 0.35, 0.35))).toFixed(3);
   mark.style.transform = `scale(${(0.5 + 0.5 * m) * push}) rotateX(-12deg) rotateY(${-35 + 35 * E.out(prog(t, it.t0 + 1.2, 2.2)) + 8 * Math.sin(t * 0.8)}deg)`;
   bt.style.display = "flex";
   $("btN").textContent = "MODUL PELATIHAN"; $("btH").textContent = "ALNAV DMS"; $("btK").textContent = "KRI ALAMANG-644";
   const tIn = E.out(prog(t, it.t0 + 2.0, 0.9));
   bt.style.opacity = (Math.min(tIn, 1 - out)).toFixed(3);
-  bt.style.transform = `translateY(${190 + (1 - tIn) * 40}px) scale(${1 + out * 0.4})`;
+  bt.style.transform = `translateY(${190 + (1 - tIn) * 40}px) scale(${(1 + out * 0.4) * (1 + 0.03 * clamp((t - it.t0) / (it.t1 - it.t0)))})`;
   bt.style.filter = out > 0.01 ? `blur(${(out * 12).toFixed(2)}px)` : "none";
 }
 function paintHome(t) {
@@ -356,6 +379,8 @@ function paintOutro(t) {
   const o = TL.outro, ec = $("endcard");
   if (!o || t < o.t0) { ec.style.display = "none"; return; }
   ec.style.display = "flex";
+  ec.style.transform = `scale(${(1 + 0.04 * clamp((t - o.t0) / Math.max(1, TL.end - o.t0))).toFixed(4)})`;
+  RING = { cx: 960, cy: 405, t0: o.t0 + 0.2, a: prog(t, o.t0 + 0.2, 1.4) };
   const m = E.back(prog(t, o.t0, 1.0)), mk = $("endMark");
   mk.style.position = "absolute"; mk.style.left = 960 - 185 + "px"; mk.style.top = 230 + "px";
   mk.style.opacity = prog(t, o.t0, 0.5).toFixed(3);
@@ -368,6 +393,7 @@ function paintOutro(t) {
 
 window.__draw = function (ms) {
   const t = ms / 1000;
+  RING = null;
   paintBg(t);
   paintIntro(t);
   const S = paintDevice(t);
@@ -378,6 +404,7 @@ window.__draw = function (ms) {
   paintChapter(t);
   paintCallouts(t, S, c);
   paintOutro(t);
+  paintRings(t, RING);
 };
 window.addEventListener("load", () => {
   buildMark($("introMark")); buildMark($("endMark")); buildGrain(); buildBar(); buildParticles(); buildHome();

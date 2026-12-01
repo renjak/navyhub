@@ -80,6 +80,8 @@ body{font-family:'DM Sans',system-ui,sans-serif;color:var(--ink)}
 .mark{position:absolute;width:370px;height:252px;transform-style:preserve-3d}
 .mark .ly{position:absolute;inset:0}
 .mark svg{width:100%;height:100%;overflow:visible}
+#rings{position:absolute;left:0;top:0;width:1920px;height:1080px;pointer-events:none;display:none;overflow:visible}
+#rings ellipse{fill:none;vector-effect:non-scaling-stroke}
 #endcard{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center}
 #endcard .name{font:800 92px/1 'Manrope';letter-spacing:6px;margin-top:300px}
 #endcard .sub{font:600 20px/1 'Manrope';letter-spacing:8px;color:#b8c6dc;margin-top:18px}
@@ -102,6 +104,7 @@ body{font-family:'DM Sans',system-ui,sans-serif;color:var(--ink)}
   <div id="grain"></div>
   <div id="vignette"></div>
 
+  <svg id="rings" viewBox="0 0 1920 1080"><ellipse class="rp"/><ellipse class="rp"/><ellipse class="rp"/><ellipse id="bz1"/><ellipse id="bz2"/></svg>
   <div id="introMark" class="mark"></div>
   <div id="bigtitle"><div class="n" id="btN"></div><div class="h" id="btH"></div><div class="kicker" id="btK"></div></div>
 
