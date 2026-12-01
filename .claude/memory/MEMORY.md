@@ -12,7 +12,7 @@ Keep under 200 lines. Update project-current-state.md after every production rel
 - [feedback-secrets.md](feedback-secrets.md) — Never use keys pasted in chat; env vars / credential form only
 
 ## Project
-- [project-current-state.md](project-current-state.md) — Production = 2.2.0 (784d238); release history, applied migrations, open items
+- [project-current-state.md](project-current-state.md) — Production = 2.2.1 (8f6c482); release history, applied migrations, open items
 - [project-owner-decisions.md](project-owner-decisions.md) — Komandan Randu, checklist, stock groups, Kondisi Teknis, demo, GPS, divisions, NMEA sim
 
 ## Reference

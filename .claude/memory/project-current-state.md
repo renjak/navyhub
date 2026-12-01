@@ -4,11 +4,14 @@ description: Current production release, in-flight version and pending approvals
 type: project
 ---
 
-- Production (navyhub.app): **Versi 2.2.0**, feat/navyhub-operational-modules at 784d238 (= branch versi-2-2-0), Vercel
-  deployment dpl_32yPmRvvvku5xh5F3Eut5T1GhEdh (redeploy of Preview dpl_P4qvtFFmzvRGeuTRE7ZFrfetnhMy, 1 Dec 2026 WIB).
-  Production migration v220_phst_officer_upload (version 20261201010242; post-apply test 36/36): every active officer
-  may upload the daily PHST (owner: the outgoing Perwira Jaga Darat uploads it; accounts have no NRP so not restricted
-  to one officer), uploader stamped server-side, officers blocked after Komandan Randu, no delete.
+- Production (navyhub.app): **Versi 2.2.1**, feat/navyhub-operational-modules at 8f6c482 (= branch versi-2-2-1; app code
+  4dba373), Vercel deployment dpl_DUsqWX1XLxuysF8KbZD8wahk1nb8 (redeploy of Preview dpl_77tyBqjdJe6pYhu13rpv1dg1Zjir,
+  1 Dec 2026 WIB). No production migration in 2.2.1: an officer's PHST upload skips whole days the Komandan already
+  reviewed (no order/checklist/A-B-D-F log rows), client-only.
+  Previous: Versi 2.2.0 784d238 (dpl_32yPmRvvvku5xh5F3Eut5T1GhEdh; production migration v220_phst_officer_upload version
+  20261201010242, post-apply test 36/36): every active officer may upload the daily PHST (owner: the outgoing Perwira
+  Jaga Darat uploads it; accounts have no NRP so not restricted to one officer), uploader stamped server-side, officers
+  blocked after Komandan Randu, no delete.
   Previous: Versi 2.1.9 f4c5e3e (dpl_6E9tscCiq9BMwe13GhtsxCBqHHfd; no production migration; demo DB only:
   alnav_demo_v219_unmark, alnav_demo_v219b_arsip_rahasia).
   Previous: Versi 2.1.8 80d14ad (dpl_4N7fwXCUwesBfPKvyj3wnWxScxDT; migration v218_account_identity 20261130163330,
@@ -45,9 +48,9 @@ type: project
   dept-level) and Tarik kembali; Perintah Malam; Pengumuman; NMEA sensor simulation (labelled,
   memory-only) + onboard NMEA ingest (/api/gps hardware path, public.ingest_vessel_sensor); Pasang Surut. (Rencana Bekal Ulang and Rakit Penolong were removed in 2.1.6.)
   Spec: thesis ideas only, not its claims or PHP/LAN design. Optional follow-up: admin-manage-user LINKS for new tables.
-- In flight (1 Dec 2026): **Versi 2.2.1** on branch versi-2-2-1 (Preview, waiting for the owner's "produksi"): officer
-  PHST upload no longer adds A/B/D/F log rows to a day the Komandan already reviewed (found by the 2.2.0 browser test);
-  client-only, no migration. LMS training video produced on the same branch (tools/lms-video; see reference-lms-video.md).
+- In flight (1 Dec 2026): LMS training video (tools/lms-video, see reference-lms-video.md): narration + storyboard + audio
+  done, full 60 fps render in progress/finished — owner has not yet seen the video. Known gap: no database-level lock on
+  activity_logs rows of a Randu day (client-side skip only); offer to the owner if wanted.
   Demo DB has no uploaded_* columns (not needed: web demo uses the service role; local emulator stamps the uploader).
 - Known open items: Supabase "leaked password protection" disabled (owner action in Dashboard); repo migration
   file versions differ from remote versions (history out of sync, documented in the implementation log).
