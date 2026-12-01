@@ -175,13 +175,13 @@ async function desktop(browser) {
     await scrollTo(page, page.locator(".dg-log-mode"), 12);
     const order = page.locator(".dg-nite-order.is-terbit").first();
     const pm = { tabs: page.locator(".dg-log-mode"), order, order_body: order.locator(".dg-nite-body"), ack: order.getByRole("button", { name: "Sudah dibaca" }), acks: order.locator(".dg-nite-readers") };
+    await pm.ack.waitFor({ timeout: 20000 });
     await shot(page, "L4", pm);
     await order.getByRole("button", { name: "Sudah dibaca" }).click();
     await order.locator(".dg-nite-read").waitFor({ timeout: 15000 });
-    await order.locator(".dg-nite-readers").evaluate(d => { d.open = true; });
     await settle(page, 800);
     await shot(page, "L4b", { tabs: pm.tabs, order, ack_done: order.locator(".dg-nite-read"), acks: order.locator(".dg-nite-readers") },
-      { note: "After 'Sudah dibaca' (acks list opened)." });
+      { note: "After 'Sudah dibaca'. The acks list (details) is left collapsed: opened, it would list the fictional Dimas twice (seeded ack + this account)." });
   }
 
   /* ---------------- Kondisi Teknis ---------------- */

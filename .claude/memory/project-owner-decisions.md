@@ -82,3 +82,7 @@ type: project
 - Demo data markers (owner, 30 Nov 2026, 2.1.9: "jangan di beri tanda demo dan jangan oleh kabuzen, ganti dengan kepala
   departemen mesin"): demo data texts carry no "(demo)"/"(fiktif)"/DEMO prefixes; only the app's "DEMO" banner marks the
   demo. Sample notice "Pengisian air tawar" is posted by the Kepala Departemen Mesin (demo account …a4).
+- LMS tutorial video narration (owner, 1 Dec 2026, tools/lms-video): Info Navigasi = ship sensors via NMEA (position and
+  speed from the ship GPS, heading from gyro, depth from echo sounder); Kartu Cuaca = combined analysis of the ship's
+  weather system + BMKG. Owner's chosen wording for videos/training, even though the app today reads BMKG/METAR only
+  and production position is the Admin device fix; persona Perwira (no Admin menu), Komandan's name blurred.
