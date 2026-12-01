@@ -213,7 +213,7 @@ async function desktop(browser) {
     const item = list.locator("li.dg-fault").filter({ hasText: "Kebocoran kecil pada sambungan pipa" }).first();
     await item.waitFor({ timeout: 15000 });
     await settle(page, 1200);
-    await shot(page, "K3a", { form: panel, form_submit: submit, model: sec.locator("canvas").first() }, { part: pick.t, note: "Right after pressing Laporkan (same scroll as K2)." });
+    await shot(page, "K3a", { form: panel, form_status: panel.locator("p, div").filter({ hasText: /^Laporan kerusakan tersimpan/ }).last(), stats: statsLoc, model: sec.locator("canvas").first() }, { part: pick.t, note: "Right after pressing Laporkan (same scroll as K2)." });
     await scrollTo(page, list, 24);
     await shot(page, "K3", { list, new_item: item }, { part: pick.t });
   }
