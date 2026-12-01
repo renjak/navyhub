@@ -39,6 +39,10 @@ HTML scene rendered at 60 fps + ffmpeg, vo/mix.py synthesized music/SFX + SRT). 
   wasted ~20 s per request. A model still recognises a word whose first 0.1–0.5 s are cut (long words most), so the right
   edge alone over-estimates the start by up to 0.5 s. (3) Title card (≈6 s) and end card (≈8 s) were frozen — sonar
   rings + slow push-in added; `qa/motion.py` (changed-pixel fraction over 1 s ≥ 0.4 %) finds stills.
+- Voice error found by the owner (1 Dec 2026): dasbor take 4 said "PHSTD" (extra "dé" after pé-ha-es-té before a comma). The take QA missed it because say.norm
+  accepts a 4-letter prefix and the pace/transcript gate is loose. Fixed by replacing that ONE sentence with take 2's (same length, 48 kHz
+  cross-fade inside pauses: vo/splice.py), video untouched. `qa/vo_review.py` now checks every sentence with two models and abbreviations
+  strictly (it flags PHSTD on the old audio). Still open: "Archive" is said "arsip" in rangkuman (only one take exists; re-record after quota).
 - TTS quota on 1 Dec 2026 was exhausted until ~08:00 UTC (15:00 WIB): re-recording voice is impossible before then.
 
 **How to apply:** continue from tools/lms-video; keep the owner's rules above; budget TTS requests per day.

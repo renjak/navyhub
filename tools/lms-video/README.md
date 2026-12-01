@@ -35,7 +35,8 @@ video, audio dan tangkapan layar tidak disimpan di git.
    `vo/loudnorm.sh DIR` menormalkan `mix-raw.wav` (dua lintasan, −16 LUFS, puncak −1,5 dB) menjadi `mix.wav` stereo.
 8. **Render** — `scene/render-par.sh OUT 4` (empat proses, ±10 bingkai/detik), lalu `scene/encode.sh VIDEO MIX SRT OUT`
    (1080p dan 720p; jangan memakai `-shortest`: trek subtitle berakhir pada baris terakhir dan memotong ±4,5 detik ujung).
-9. **Pemeriksaan** — `qa/motion.py` (tidak ada bingkai yang diam), `vo/syncqa3.py` (selisih bingkai-kata terukur),
+9. **Pemeriksaan** — `qa/vo_review.py` (tiap kalimat ditranskripsi dua model dan dicocokkan dengan naskah; singkatan harus persis:
+   PHST ≠ PHSTD), `vo/splice.py` (mengganti satu kalimat dengan rekaman lain yang benar, panjang tetap), `qa/motion.py` (tidak ada bingkai yang diam), `vo/syncqa3.py` (selisih bingkai-kata terukur),
    `scene/review.js` (cuplikan per keterangan), kontak sheet dari bingkai MP4 akhir, ffprobe (durasi 333 detik, 3 trek).
 
 ## Aturan pemilik
