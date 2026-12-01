@@ -21,16 +21,20 @@ async function shot(page, id, boxes = {}, extra = {}) {
   await settle(page, 500);
   await verify(page, id);
   const scrollY = await page.evaluate(() => Math.round(window.scrollY));
-  const b = {};
+  const b = {}, clipped = [], offscreen = [];
+  const vp = page.viewportSize();
   for (const [k, v] of Object.entries(boxes)) {
     const r = Array.isArray(v) ? v : v ? await box(v) : null;
-    if (r) b[k] = r; else console.warn(`  [${id}] box "${k}" not found`);
+    if (!r) { console.warn(`  [${id}] box "${k}" not found`); continue; }
+    const [x, y, w, h] = r;
+    if (y + h <= 0 || y >= vp.height || x + w <= 0 || x >= vp.width) { offscreen.push(k); continue; }   // not in this shot
+    if (y < 0 || x < 0 || y + h > vp.height || x + w > vp.width) clipped.push(k);
+    b[k] = r;
   }
-  const vp = page.viewportSize();
   await page.screenshot({ path: path.join(OUT, id + ".png") });
-  DB[id] = { file: id + ".png", scrollY, viewport: [vp.width, vp.height], boxes: b, ...extra };
+  DB[id] = { file: id + ".png", scrollY, viewport: [vp.width, vp.height], boxes: b, ...(clipped.length ? { clipped } : {}), ...extra };
   save();
-  console.log(`${id}: scrollY=${scrollY} boxes=${Object.keys(b).length}`);
+  console.log(`${id}: scrollY=${scrollY} boxes=${Object.keys(b).length}` + (clipped.length ? ` clipped=${clipped}` : "") + (offscreen.length ? ` offscreen=${offscreen}` : ""));
 }
 
 const well = (scope, label) => scope.locator(".dg-well").filter({ has: scope.page().locator(`span:text-is("${label}")`) });
@@ -124,7 +128,11 @@ async function desktop(browser) {
     const geo = await page.evaluate(([h, r]) => { const H = document.querySelector(h).getBoundingClientRect().top + scrollY; const R = r.getBoundingClientRect(); return { H, R: R.bottom + scrollY, B: r.querySelector(".dg-check-actions").getBoundingClientRect().bottom + scrollY }; },
       [".dg-darat-head", await row.elementHandle()]);
     const vh = 900; let y;
-    if (geo.R - geo.H <= vh - 16) y = geo.H - (vh - (geo.R - geo.H)) / 2; else y = Math.min(geo.H - 8, geo.B + 16 - vh < geo.H - 8 ? geo.H - 8 : geo.B + 16 - vh);
+    // whole span fits -> centre it; else keep the Terlaksana button fully visible if that cuts at most ~14 px of the head
+    // card's top padding (eyebrow + date stay visible); else head first.
+    if (geo.R - geo.H <= vh - 16) y = geo.H - (vh - (geo.R - geo.H)) / 2;
+    else if (geo.B - geo.H <= vh + 8) y = geo.B + 6 - vh;
+    else y = geo.H - 8;
     await page.evaluate(y => window.scrollTo(0, Math.max(0, y)), y);
     const ids = {
       tabs: page.locator(".dg-log-mode"), phst_head: head, date: head.locator(".dg-card-title"), crew: page.locator(".dg-darat-crew"),
