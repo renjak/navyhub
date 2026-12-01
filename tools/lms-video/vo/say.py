@@ -3,7 +3,7 @@
 Usage: say.py VOICE "text" out.wav [max_tries]
 The style instruction is English (it is not read aloud); the text is Indonesian. Pronunciation hints may be written
 phonetically in the text (e.g. "bé-em-ka-gé"); the comparison normalises those."""
-import sys, os, re, json, time, base64, difflib, subprocess, urllib.request, wave
+import sys, os, re, json, time, base64, difflib, subprocess, urllib.request, urllib.error, wave
 TTS_MODEL = os.environ.get("TTS_MODEL", "gemini-3.8-flash-tts")
 STYLES = {
   "calm": ("Read the following Indonesian text aloud in a warm, calm and friendly female voice, like a patient training "
@@ -35,11 +35,21 @@ def tts(voice, text, out):
     if "rate=" in part.get("mimeType", ""): rate = int(part["mimeType"].split("rate=")[1].split(";")[0])
     with wave.open(out, "wb") as w: w.setnchannels(1); w.setsampwidth(2); w.setframerate(rate); w.writeframes(pcm)
     return len(pcm) / 2 / rate
+QA_MODELS = os.environ.get("QA_MODELS", "gemini-3.5-transcribe,gemini-2.5-flash,gemini-3.5-flash,gemini-flash-lite-latest").split(",")
 def transcribe(path):
+    """Transcribe with the first QA model that still has quota (free tier: daily limits per model)."""
     data = base64.b64encode(open(path, "rb").read()).decode()
-    d = post("gemini-3.5-transcribe", {"contents": [{"parts": [{"inlineData": {"mimeType": "audio/wav", "data": data}},
-             {"text": "Transkripsikan ucapan dalam audio ini kata demi kata, apa adanya."}]}]})
-    return " ".join(p.get("text", "") for p in d["candidates"][0]["content"]["parts"])
+    last = None
+    for m in QA_MODELS:
+        try:
+            d = post(m, {"contents": [{"parts": [{"inlineData": {"mimeType": "audio/wav", "data": data}},
+                     {"text": "Transkripsikan ucapan dalam audio ini kata demi kata, apa adanya. Tulis hanya transkripnya."}]}]})
+            return " ".join(p.get("text", "") for p in d["candidates"][0]["content"]["parts"])
+        except urllib.error.HTTPError as e:
+            last = e
+            if e.code in (429, 404, 400): continue
+            raise
+    raise last
 def norm(s):
     s = s.lower()
     for k, v in ALIASES.items(): s = s.replace(k, v)
