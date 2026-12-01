@@ -4,9 +4,13 @@ description: Current production release, in-flight version and pending approvals
 type: project
 ---
 
-- Production (navyhub.app): **Versi 2.1.9**, feat/navyhub-operational-modules at f4c5e3e (= branch versi-2-1-9), Vercel
-  deployment dpl_6E9tscCiq9BMwe13GhtsxCBqHHfd (redeploy of Preview dpl_5H61yo4J1kba8A7gkMwyoVhCbq76, 1 Dec 2026 WIB).
-  No production migration in 2.1.9 (demo DB only: alnav_demo_v219_unmark, alnav_demo_v219b_arsip_rahasia).
+- Production (navyhub.app): **Versi 2.2.0**, feat/navyhub-operational-modules at 784d238 (= branch versi-2-2-0), Vercel
+  deployment dpl_32yPmRvvvku5xh5F3Eut5T1GhEdh (redeploy of Preview dpl_P4qvtFFmzvRGeuTRE7ZFrfetnhMy, 1 Dec 2026 WIB).
+  Production migration v220_phst_officer_upload (version 20261201010242; post-apply test 36/36): every active officer
+  may upload the daily PHST (owner: the outgoing Perwira Jaga Darat uploads it; accounts have no NRP so not restricted
+  to one officer), uploader stamped server-side, officers blocked after Komandan Randu, no delete.
+  Previous: Versi 2.1.9 f4c5e3e (dpl_6E9tscCiq9BMwe13GhtsxCBqHHfd; no production migration; demo DB only:
+  alnav_demo_v219_unmark, alnav_demo_v219b_arsip_rahasia).
   Previous: Versi 2.1.8 80d14ad (dpl_4N7fwXCUwesBfPKvyj3wnWxScxDT; migration v218_account_identity 20261130163330,
   post-apply test 74/74). Weather follows the stored Admin fix read server-side (verified live on navyhub.app).
   Open: BMKG_MARITIME_AREA unset (production sea state shows "—"); native Android/iOS apps lack location permission
@@ -41,6 +45,9 @@ type: project
   dept-level) and Tarik kembali; Perintah Malam; Pengumuman; NMEA sensor simulation (labelled,
   memory-only) + onboard NMEA ingest (/api/gps hardware path, public.ingest_vessel_sensor); Pasang Surut. (Rencana Bekal Ulang and Rakit Penolong were removed in 2.1.6.)
   Spec: thesis ideas only, not its claims or PHP/LAN design. Optional follow-up: admin-manage-user LINKS for new tables.
+- In flight (1 Dec 2026): LMS training video on hold — owner wants to be asked before narration/render starts
+  (script approved, voice Zephyr, Google AI Studio key now on a paid tier per owner). Demo DB has no uploaded_* columns
+  (not needed: web demo uses the service role; local emulator stamps the uploader).
 - Known open items: Supabase "leaked password protection" disabled (owner action in Dashboard); repo migration
   file versions differ from remote versions (history out of sync, documented in the implementation log).
 

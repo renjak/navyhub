@@ -15,7 +15,9 @@ HTML scene rendered at 60 fps + ffmpeg, vo/mix.py synthesized music/SFX + SRT). 
 - Voice: Gemini TTS **Zephyr**, style "trainer" in vo/say.py (professional, lively e-learning narrator); calm styles
   were rejected as "kurang semangat".
 - Data-source wording chosen by the owner: see project-owner-decisions.md (NMEA sensors, speed log, weather system + BMKG).
-- Gemini key (network secret) is on the FREE tier: gemini-3.8-flash-tts allows only 10 generate requests per day per
+- Owner (1 Dec 2026): Google AI Studio is now PAID (re-check the quota before assuming limits) and wants to be asked
+  before any video work (narration/render) starts.
+- Earlier that day the Gemini key (network secret) was on the FREE tier: gemini-3.8-flash-tts allows only 10 generate requests per day per
   model (resets ~08:00 UTC); batchGenerateContent → FAILED_PRECONDITION. Group scenes into few TTS requests and run QA
   transcription on other models (gemini-2.5-flash, gemini-3.5-flash, flash-lite) to save TTS quota.
 
