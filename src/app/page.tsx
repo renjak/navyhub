@@ -225,17 +225,35 @@ export default function Home(){
   const payload=newPlans.map(p=>({unit_id:profile.unit_id,created_by:user.id,activity_date:p.activity_date,activity_time:p.activity_time,title:p.title,description:p.description,category:canonicalCategory(p.category),status:"draft"}));
   // Import every dated duty roster independently; only C. UMUM rows become the officer checklist.
   // Section C of a day that the Komandan already reviewed is locked in the database: do not re-import it.
-  const reviewedDates:string[]=[];const lockedDates:string[]=[];
+  const reviewedDates:string[]=[];
+  /* 2.2.0/2.2.1: an officer may not change a day the Komandan has already reviewed. Every date of the document is checked
+     once up front (also dates without a duty roster); such a day is skipped completely - no order, no checklist and no
+     A/B/D/F log rows - instead of aborting the whole import. If the check itself fails nothing is written.
+     Admin/Komandan keep the previous behaviour (order and log rows updated, Section C not re-imported). */
+  const lockedSet=new Set<string>();
+  if(!canManage){
+   const docDates=Array.from(new Set([...docPlans.map(p=>p.activity_date),...docDailyMeta.map(d=>d.activity_date)].filter(Boolean)));
+   if(docDates.length){
+    const {data:ords,error:ordErr}=await sb.from("phst_daily_orders").select("id,activity_date").eq("unit_id",profile.unit_id).in("activity_date",docDates);
+    if(ordErr){setNotice("Status Komandan Randu tidak dapat diperiksa; tidak ada data yang diubah: "+friendlyError(ordErr));setBusy(false);return;}
+    const ordIds=(ords||[]).map((o:any)=>o.id);
+    if(ordIds.length){
+     const {data:rvs,error:rvErr}=await sb.from("phst_commander_reviews").select("daily_order_id").in("daily_order_id",ordIds);
+     if(rvErr){setNotice("Status Komandan Randu tidak dapat diperiksa; tidak ada data yang diubah: "+friendlyError(rvErr));setBusy(false);return;}
+     const reviewedIds=new Set((rvs||[]).map((r:any)=>r.daily_order_id));
+     for(const o of ords||[])if(reviewedIds.has(o.id))lockedSet.add(String(o.activity_date).slice(0,10));
+    }
+   }
+  }
+  const lockedDates=Array.from(lockedSet).sort();
+  const finalPayload=lockedSet.size?payload.filter(r=>!lockedSet.has(r.activity_date)):payload;
   for(const dailyMeta of docDailyMeta){
    const meta=dailyMeta.meta,officer=meta["Perwira Jaga"]||"";
    const officerNrp=(officer.match(/NRP\s*([\w/.-]+)/i)||[])[1]||null;
    const cleanOfficer=officer.replace(/\s*NRP\s*[\w/.-]+/i,"").trim();
    const dayPlans=docPlans.filter(p=>p.activity_date===dailyMeta.activity_date);const pick=(cat:string,re:RegExp)=>dayPlans.find(p=>p.category===cat&&re.test(p.title))?.description?.trim()||"";
    const brief:Record<string,string>={};const pos=pick("A. SITUASI",/posisi/i),siaga=pick("A. SITUASI",/siaga/i),tugas=pick("B. TUGAS POKOK",/tugas/i);if(pos)brief.situation=pos;if(siaga)brief.readiness_level=siaga;if(tugas)brief.main_task=tugas;
-   /* 2.2.0: an officer may not change a day the Komandan has already reviewed (RLS phst_daily_orders_update_officer):
-      skip that day instead of aborting the whole import; Admin/Komandan keep the previous behaviour. */
-   if(!canManage){const {data:prev}=await sb.from("phst_daily_orders").select("id").eq("unit_id",profile.unit_id).eq("activity_date",dailyMeta.activity_date).maybeSingle();
-    if(prev){const {data:rv}=await sb.from("phst_commander_reviews").select("id").eq("daily_order_id",prev.id).maybeSingle();if(rv){lockedDates.push(dailyMeta.activity_date);continue;}}}
+   if(lockedSet.has(dailyMeta.activity_date))continue; // reviewed day, officer upload: nothing of that day is written
    const {data:daily,error:dailyError}=await sb.from("phst_daily_orders").upsert({unit_id:profile.unit_id,activity_date:dailyMeta.activity_date,duty_officer:cleanOfficer,duty_officer_nrp:officerNrp,duty_division:meta["Divisi Jaga"]||"",duty_nco:meta["Bintara Jaga"]||"",duty_messenger:meta["Caraka"]||"",duty_attire:meta["Tenue Jaga"]||"",...brief,source_file:docName,source_verified:true},{onConflict:"unit_id,activity_date"}).select("id").single();
    if(dailyError){setNotice("Data personel PHST "+dailyMeta.activity_date+" gagal disimpan: "+friendlyError(dailyError));setBusy(false);return;}
    const checklist=docPlans.filter(p=>p.activity_date===dailyMeta.activity_date&&p.category==="C. UMUM"&&p.activity_time).map((p,i)=>({unit_id:profile.unit_id,daily_order_id:daily.id,sequence_no:i+1,scheduled_time:p.activity_time,activity_text:p.title}));
@@ -243,13 +261,14 @@ export default function Home(){
    if(reviewed)reviewedDates.push(dailyMeta.activity_date);else{const {error:checkError}=await sb.from("phst_checklist_items").upsert(checklist,{onConflict:"daily_order_id,sequence_no"});
    if(checkError){setNotice("Ceklis Bagian C "+dailyMeta.activity_date+" gagal disimpan: "+friendlyError(checkError));setBusy(false);return;}}}
   }
-  const {error:insertError}=await sb.from("activity_logs").insert(payload);
+  const {error:insertError}=finalPayload.length?await sb.from("activity_logs").insert(finalPayload):{error:null};
   if(insertError){setNotice("PHST gagal disimpan. Riwayat lama tetap aman: "+friendlyError(insertError));}
   else{
    const reviewedNote=reviewedDates.map(d=>" PHST "+dateId(d)+": sudah di-Randu Komandan — ceklis Bagian C tidak diimpor ulang.").join("");
    const lockedNote=lockedDates.map(d=>" PHST "+dateId(d)+": sudah di-Randu Komandan — data hari itu tidak diubah.").join("");
    setDocPlans([]);setDocMeta({});setDocDailyMeta([]);setDocName("");setLogRefresh(n=>n+1);randuQueue.reload();
-   await loadModule("PHST berhasil disimpan tanpa menghapus riwayat. "+newPlans.length+" data baru ditambahkan; "+(docPlans.length-newPlans.length)+" data identik dilewati."+reviewedNote+lockedNote);
+   const wroteDay=docDailyMeta.some(d=>!lockedSet.has(d.activity_date));
+   await loadModule((finalPayload.length||wroteDay?"PHST berhasil disimpan tanpa menghapus riwayat. "+finalPayload.length+" data baru ditambahkan; "+(docPlans.length-newPlans.length)+" data identik dilewati.":"Tidak ada data yang diubah.")+reviewedNote+lockedNote);
   }
   setBusy(false);
  }

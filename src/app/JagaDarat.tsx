@@ -22,7 +22,7 @@ const fmtDate = (v: string) => dateId(v, { weekday: "long", day: "numeric", mont
 const uploadedBy = (o: { uploaded_by_name?: string | null; uploaded_at?: string | null }) => {
   if (!o.uploaded_by_name) return "";
   const t = o.uploaded_at ? new Date(o.uploaded_at) : null;
-  const when = t && !isNaN(t.getTime()) ? " · " + t.toLocaleString("id-ID", { timeZone: WIB, day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) + " WIB" : "";
+  const when = t && !isNaN(t.getTime()) ? " · " + t.toLocaleString("id-ID", { timeZone: WIB, day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) + "\u00a0WIB" : "";
   return " · Diunggah oleh " + o.uploaded_by_name + when;
 };
 const LOCKED = /sudah di-Randu/i;
