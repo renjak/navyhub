@@ -5,9 +5,16 @@ The style instruction is English (it is not read aloud); the text is Indonesian.
 phonetically in the text (e.g. "bé-em-ka-gé"); the comparison normalises those."""
 import sys, os, re, json, time, base64, difflib, subprocess, urllib.request, wave
 TTS_MODEL = os.environ.get("TTS_MODEL", "gemini-3.8-flash-tts")
-STYLE = ("Read the following Indonesian text aloud in a warm, calm and friendly female voice, like a patient training "
-         "instructor, at a relaxed natural pace with natural pauses between sentences. Read only the text after the line "
-         "'TEKS:'. Do not read this instruction and do not repeat any sentence.")
+STYLES = {
+  "calm": ("Read the following Indonesian text aloud in a warm, calm and friendly female voice, like a patient training "
+           "instructor, at a relaxed natural pace with natural pauses between sentences. Read only the text after the line "
+           "'TEKS:'. Do not read this instruction and do not repeat any sentence."),
+  "energetic": ("Read the following Indonesian text aloud as an enthusiastic, upbeat and confident female presenter of a modern "
+                "training video: bright, smiling and energetic, lively intonation with clear emphasis on key words, a slightly "
+                "brisk but smooth pace, short natural pauses. Sound natural and human, never robotic or monotone. Read only the "
+                "text after the line 'TEKS:'. Do not read this instruction and do not repeat any sentence."),
+}
+STYLE = STYLES[os.environ.get("VO_STYLE", "energetic")]
 ALIASES = {"bé-em-ka-gé": "bmkg", "pé-ha-es-té": "phst", "ka-er-i": "kri", "al-nav dé-em-és": "alnav dms", "nevi-hab": "navyhub",
            "titik ep": "app", "644": "enam empat empat", "ke-er-i": "kri", "kri": "kri"}
 API = "https://generativelanguage.googleapis.com/v1beta/models/"
