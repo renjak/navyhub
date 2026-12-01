@@ -675,8 +675,17 @@ const reviewFor = (orderId: unknown) => rowsOf("phst_commander_reviews").find(r 
 const LOCKED = "Logbook tanggal ini sudah di-Randu Komandan; ceklis tidak dapat diubah.";
 const rankName = (p: Row) => [String(p.rank_title ?? "").trim(), String(p.full_name ?? "").trim()].filter(Boolean).join(" ") || null;
 
+/** Sama dengan private.stamp_phst_daily_order_upload (v220): pengunggah terakhir PHST diisi "server". */
+function stampPhstUpload(r: Row, old: Row | null) {
+  const me = rowsOf("profiles").find(p => p.id === DEMO_USER_ID);
+  if (old && r.activity_date !== undefined && r.activity_date !== old.activity_date && !(me && ["admin", "commander"].includes(String(me.role))))
+    throw new PgErr("42501", "Tanggal PHST tidak dapat dipindahkan.");
+  r.created_by = old ? old.created_by ?? null : DEMO_USER_ID;
+  r.uploaded_by = DEMO_USER_ID; r.uploaded_by_name = (me && rankName(me)) || null; r.uploaded_at = iso(Date.now());
+}
 function beforeInsert(table: string, r: Row) {
   if (table === "phst_checklist_items" && reviewFor(r.daily_order_id)) throw new PgErr("P0001", LOCKED);
+  if (table === "phst_daily_orders") stampPhstUpload(r, null);
   if (table === "phst_commander_reviews") {
     /* urutan & pesan sama dengan private.prepare_phst_commander_review (demo/produksi) */
     r.reviewed_by = r.reviewed_by ?? DEMO_USER_ID;
@@ -721,6 +730,7 @@ function prepareArchiveLocal(r: Row) {
   });
 }
 function beforeUpdate(table: string, old: Row, next: Row) {
+  if (table === "phst_daily_orders") stampPhstUpload(next, old);
   if (table === "phst_commander_reviews") throw new PgErr("42501", "Komandan Randu bersifat final dan tidak dapat diubah atau dihapus.");
   if (table === "phst_checklist_items" && (reviewFor(old.daily_order_id) || reviewFor(next.daily_order_id))) throw new PgErr("P0001", LOCKED);
   if (table === "daily_watch_reports") {

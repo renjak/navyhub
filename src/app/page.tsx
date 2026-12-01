@@ -201,6 +201,8 @@ export default function Home(){
  const isViewer=profile?.role==="viewer";
  const isAdmin=profile?.role==="admin";
  const canManage=profile?.role==="admin"||profile?.role==="commander";
+ /* 2.2.0 (pemilik): PHST harian diunggah oleh Perwira Jaga Darat yang bertugas sebelumnya → setiap perwira aktif boleh mengunggah (RLS v220). */
+ const canUploadPhst=canManage||profile?.role==="officer";
  const canAccessClassV=canManage||profile?.can_access_class_v===true;
  const canOperate=["admin","commander","officer","operator"].includes(profile?.role||"");
  /* Komandan Randu (P1): Komandan dan Admin (web demo: KABUZEN = admin). */
@@ -223,13 +225,17 @@ export default function Home(){
   const payload=newPlans.map(p=>({unit_id:profile.unit_id,created_by:user.id,activity_date:p.activity_date,activity_time:p.activity_time,title:p.title,description:p.description,category:canonicalCategory(p.category),status:"draft"}));
   // Import every dated duty roster independently; only C. UMUM rows become the officer checklist.
   // Section C of a day that the Komandan already reviewed is locked in the database: do not re-import it.
-  const reviewedDates:string[]=[];
+  const reviewedDates:string[]=[];const lockedDates:string[]=[];
   for(const dailyMeta of docDailyMeta){
    const meta=dailyMeta.meta,officer=meta["Perwira Jaga"]||"";
    const officerNrp=(officer.match(/NRP\s*([\w/.-]+)/i)||[])[1]||null;
    const cleanOfficer=officer.replace(/\s*NRP\s*[\w/.-]+/i,"").trim();
    const dayPlans=docPlans.filter(p=>p.activity_date===dailyMeta.activity_date);const pick=(cat:string,re:RegExp)=>dayPlans.find(p=>p.category===cat&&re.test(p.title))?.description?.trim()||"";
    const brief:Record<string,string>={};const pos=pick("A. SITUASI",/posisi/i),siaga=pick("A. SITUASI",/siaga/i),tugas=pick("B. TUGAS POKOK",/tugas/i);if(pos)brief.situation=pos;if(siaga)brief.readiness_level=siaga;if(tugas)brief.main_task=tugas;
+   /* 2.2.0: an officer may not change a day the Komandan has already reviewed (RLS phst_daily_orders_update_officer):
+      skip that day instead of aborting the whole import; Admin/Komandan keep the previous behaviour. */
+   if(!canManage){const {data:prev}=await sb.from("phst_daily_orders").select("id").eq("unit_id",profile.unit_id).eq("activity_date",dailyMeta.activity_date).maybeSingle();
+    if(prev){const {data:rv}=await sb.from("phst_commander_reviews").select("id").eq("daily_order_id",prev.id).maybeSingle();if(rv){lockedDates.push(dailyMeta.activity_date);continue;}}}
    const {data:daily,error:dailyError}=await sb.from("phst_daily_orders").upsert({unit_id:profile.unit_id,activity_date:dailyMeta.activity_date,duty_officer:cleanOfficer,duty_officer_nrp:officerNrp,duty_division:meta["Divisi Jaga"]||"",duty_nco:meta["Bintara Jaga"]||"",duty_messenger:meta["Caraka"]||"",duty_attire:meta["Tenue Jaga"]||"",...brief,source_file:docName,source_verified:true},{onConflict:"unit_id,activity_date"}).select("id").single();
    if(dailyError){setNotice("Data personel PHST "+dailyMeta.activity_date+" gagal disimpan: "+friendlyError(dailyError));setBusy(false);return;}
    const checklist=docPlans.filter(p=>p.activity_date===dailyMeta.activity_date&&p.category==="C. UMUM"&&p.activity_time).map((p,i)=>({unit_id:profile.unit_id,daily_order_id:daily.id,sequence_no:i+1,scheduled_time:p.activity_time,activity_text:p.title}));
@@ -241,8 +247,9 @@ export default function Home(){
   if(insertError){setNotice("PHST gagal disimpan. Riwayat lama tetap aman: "+friendlyError(insertError));}
   else{
    const reviewedNote=reviewedDates.map(d=>" PHST "+dateId(d)+": sudah di-Randu Komandan — ceklis Bagian C tidak diimpor ulang.").join("");
+   const lockedNote=lockedDates.map(d=>" PHST "+dateId(d)+": sudah di-Randu Komandan — data hari itu tidak diubah.").join("");
    setDocPlans([]);setDocMeta({});setDocDailyMeta([]);setDocName("");setLogRefresh(n=>n+1);randuQueue.reload();
-   await loadModule("PHST berhasil disimpan tanpa menghapus riwayat. "+newPlans.length+" data baru ditambahkan; "+(docPlans.length-newPlans.length)+" data identik dilewati."+reviewedNote);
+   await loadModule("PHST berhasil disimpan tanpa menghapus riwayat. "+newPlans.length+" data baru ditambahkan; "+(docPlans.length-newPlans.length)+" data identik dilewati."+reviewedNote+lockedNote);
   }
   setBusy(false);
  }
@@ -435,7 +442,7 @@ Kapasitas tangki (liter)<input type="number" min="0" step="any" inputMode="decim
 <KomandanRandu supabase={sb} unitId={unitId} userId={user.id} role={profile.role} canRandu={canRandu} viewer={isViewer} queue={randuQueue} initialOrderId={komandanFocus} onReviewed={()=>setLogRefresh(n=>n+1)}/></>:<>
 <div role="group" aria-label="Jenis jaga" className="dg-seg dg-log-mode">{([["darat","Jaga Darat"],["laut","Jaga Laut"],["malam","Perintah Malam"],["arsip","Arsip Logbook"]] as const).map(([k,l])=>
 <button type="button" key={k} aria-pressed={logTab===k} onClick={()=>setLogTab(k)}>{l}</button>)}</div>
-{logTab==="darat"&&<JagaDarat supabase={sb} unitId={unitId} userId={user.id} canManage={canManage} canOperate={canOperate} viewer={isViewer} refreshKey={logRefresh} preview={{file:docName,
+{logTab==="darat"&&<JagaDarat supabase={sb} unitId={unitId} userId={user.id} canUpload={canUploadPhst} canOperate={canOperate} viewer={isViewer} refreshKey={logRefresh} preview={{file:docName,
 busy:docBusy,saving:busy,plans:docPlans,days:docDailyMeta}} onFile={handlePhstUpload} onImport={importPhstPlans} onCancelPreview={()=>{setDocPlans([]);setDocMeta({});setDocDailyMeta([]);
 setDocName("")}} onChange={randuQueue.reload} date={darDate} onDateChange={setDarDate} onOpenKomandan={canRandu?openKomandanAt:undefined}/>}
 {logTab==="laut"&&<JagaLaut supabase={sb} unitId={unitId} userId={user.id} role={profile.role} viewer={isViewer} replay={<LogShip3D sb={sb} unitId={unitId} userId={user.id} role={profile.role} canAccessClassV={canAccessClassV} modes={["putar-ulang","latihan"]}/>}/>}

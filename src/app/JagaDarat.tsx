@@ -11,18 +11,27 @@ import "./styles/logbook.css";
    ditampilkan sebagai Tidak Terlaksana. Setelah Komandan Randu, ceklis terkunci (trigger database) dan
    banner Randu ditampilkan. */
 
-type DailyOrder = { id: string; activity_date: string; duty_officer: string; duty_officer_nrp: string | null; duty_division: string | null; duty_nco: string | null; duty_messenger: string | null; duty_attire: string | null; situation: string | null; readiness_level: string | null; main_task: string | null; source_file: string | null };
+type DailyOrder = { id: string; activity_date: string; duty_officer: string; duty_officer_nrp: string | null; duty_division: string | null; duty_nco: string | null; duty_messenger: string | null; duty_attire: string | null; situation: string | null; readiness_level: string | null; main_task: string | null; source_file: string | null; uploaded_by_name?: string | null; uploaded_at?: string | null };
 type CheckItem = { id: string; sequence_no: number; scheduled_time: string | null; activity_text: string; result: string; execution_notes: string | null; checked_by?: string | null; checked_at: string | null };
 type LogRow = { category: string; title: string; description: string | null; created_at: string };
 export type PhstPreview = { file: string; busy: boolean; saving: boolean; plans: Array<{ activity_date: string; activity_time: string | null; title: string; description: string; category: string }>; days: Array<{ activity_date: string; meta: Record<string, string> }> };
 
 const WIB = "Asia/Jakarta";
 const fmtDate = (v: string) => dateId(v, { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+/** " · Diunggah oleh <pangkat nama> · <tgl jam> WIB" — diisi server (trigger stamp_phst_daily_order_upload); PHST lama tanpa data → "". */
+const uploadedBy = (o: { uploaded_by_name?: string | null; uploaded_at?: string | null }) => {
+  if (!o.uploaded_by_name) return "";
+  const t = o.uploaded_at ? new Date(o.uploaded_at) : null;
+  const when = t && !isNaN(t.getTime()) ? " · " + t.toLocaleString("id-ID", { timeZone: WIB, day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) + " WIB" : "";
+  return " · Diunggah oleh " + o.uploaded_by_name + when;
+};
 const LOCKED = /sudah di-Randu/i;
 const dash = (v?: string | null) => (v && v.trim() ? v.trim() : "—");
 
-export default function JagaDarat({ supabase, unitId, userId, canManage, canOperate, viewer, refreshKey, preview, onFile, onImport, onCancelPreview, onChange, onOpenKomandan, date: shownDate, onDateChange }: {
-  supabase: any; unitId: string; userId: string; canManage: boolean; canOperate: boolean; viewer: boolean; refreshKey: number;
+export default function JagaDarat({ supabase, unitId, userId, canUpload, canOperate, viewer, refreshKey, preview, onFile, onImport, onCancelPreview, onChange, onOpenKomandan, date: shownDate, onDateChange }: {
+  supabase: any; unitId: string; userId: string;
+  /** 2.2.0: Admin, Komandan dan setiap perwira aktif boleh mengunggah PHST (RLS v220_phst_officer_upload). */
+  canUpload: boolean; canOperate: boolean; viewer: boolean; refreshKey: number;
   preview: PhstPreview; onFile: (e: React.ChangeEvent<HTMLInputElement>) => void; onImport: () => void; onCancelPreview: () => void;
   /** Opsional: dipanggil setelah butir ceklis berhasil ditandai (page.tsx memuat ulang antrean Komandan Randu). */
   onChange?: () => void;
@@ -143,7 +152,7 @@ export default function JagaDarat({ supabase, unitId, userId, canManage, canOper
   const nowHm = new Date().toLocaleTimeString("en-GB", { timeZone: WIB, hour: "2-digit", minute: "2-digit" });
   const isToday = date === todayWib();
 
-  const uploadBtn = canManage && !viewer ? <label className={"dg-btn dg-btn-accent dg-upload" + (preview.busy ? " is-busy" : "")}>
+  const uploadBtn = canUpload && !viewer ? <label className={"dg-btn dg-btn-accent dg-upload" + (preview.busy ? " is-busy" : "")}>
     {preview.busy ? "Membaca dokumen…" : "Unggah PHST (PDF / Word)"}
     <input type="file" accept=".docx,.pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/pdf" onChange={onFile} disabled={preview.busy} />
   </label> : null;
@@ -152,7 +161,7 @@ export default function JagaDarat({ supabase, unitId, userId, canManage, canOper
     <section className="dg-glass dg-card dg-darat-head">
       <div className="dg-card-head">
         <div><div className="dg-eyebrow">Jaga Darat · PHST</div><h2 className="dg-h dg-card-title">{fmtDate(date)}</h2>
-          <div className="dg-sub">{order ? "Sumber: " + dash(order.source_file) : "Mulai dengan mengunggah PHST hari ini."}</div></div>
+          <div className="dg-sub">{order ? "Sumber: " + dash(order.source_file) + uploadedBy(order) : canUpload && !viewer ? "Mulai dengan mengunggah PHST hari ini." : "PHST tanggal ini belum diunggah."}</div></div>
         <div className="dg-head-actions">
           <label className="dg-field-inline"><span>Tanggal</span><input type="date" value={date} onChange={e => setDate(e.target.value || todayWib())} /></label>
           {order && uploadBtn}
@@ -164,7 +173,7 @@ export default function JagaDarat({ supabase, unitId, userId, canManage, canOper
 
       {loading ? <p className="dg-note">Memuat PHST…</p> : !order ? (preview.plans.length ? null : <div className="dg-empty dg-darat-empty">
         <b>Belum ada PHST untuk tanggal ini.</b>
-        <span>{canManage && !viewer ? "Unggah dokumen PHST (PDF atau Word). Sistem membaca petugas jaga, posisi sandar dan Bagian C sebagai ceklis harian." : "PHST diunggah oleh Komandan atau Admin. Ceklis muncul setelah PHST tersimpan."}</span>
+        <span>{canUpload && !viewer ? "Unggah dokumen PHST (PDF atau Word). PHST harian diunggah oleh Perwira Jaga Darat yang bertugas sebelumnya. Sistem membaca petugas jaga, posisi sandar dan Bagian C sebagai ceklis harian." : "PHST harian diunggah oleh Perwira Jaga Darat yang bertugas sebelumnya. Ceklis muncul setelah PHST tersimpan."}</span>
         {uploadBtn}
       </div>) : <>
         <div className="dg-darat-crew">
