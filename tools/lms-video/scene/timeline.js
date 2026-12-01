@@ -59,7 +59,8 @@ window.buildTimeline = function () {
   const tNav = at("dasbor", "Info Navigasi");
   call(tPk + 0.3, tNav - 0.2, "Perintah Khusus Komandan", "Berlaku sampai diubah Komandan.", B("D3", "special_order"), "left");
   shot(tNav - 0.45, "D2", "wipe", 0.95); sheen(tNav - 0.4); cam(tNav - 0.45, B("D2", "nav"), 1.1, 1.5); spot(tNav + 0.2, B("D2", "nav"));
-  call(tNav + 0.2, at("dasbor", "Kartu Cuaca") - 0.2, "Info Navigasi", "Posisi · haluan · kecepatan · kedalaman", B("D2", "nav"), "right");
+  call(tNav + 0.2, at("dasbor", "sensor kapal") - 0.15, "Info Navigasi", "Posisi · haluan · kecepatan · kedalaman", B("D2", "nav"), "right");
+  call(at("dasbor", "sensor kapal"), at("dasbor", "Kartu Cuaca") - 0.2, "Dari sensor kapal", "Data NMEA: GPS · gyro · echo sounder", B("D2", "nav"), "right", "SUMBER DATA");
   cur(at("dasbor", "posisi") - 0.4, C("D2", "nav_pos"), 0.7);
   cur(at("dasbor", "haluan") - 0.4, C("D2", "nav_heading"), 0.6);
   cur(at("dasbor", "kecepatan") - 0.4, C("D2", "nav_sog"), 0.6);

@@ -2,15 +2,55 @@
   "title": "Panduan Penggunaan ALNAV DMS",
   "note": "Naskah narasi video LMS (bahasa Indonesia). Ejaan fonetik dipakai untuk singkatan agar dilafalkan benar oleh TTS.",
   "scenes": [
-    { "id": "intro", "chapter": null, "text": "Selamat datang di panduan penggunaan al-nav dé-em-és, sistem data kapal ka-er-i Alamang enam empat empat." },
-    { "id": "masuk", "chapter": "Masuk", "text": "Buka nevi-hab titik ep di komputer, tablet, atau ponsel. Masuk dengan email dan kata sandi dari Admin kapal. Tampilan menyesuaikan peran dan departemen Anda." },
-    { "id": "dasbor", "chapter": "Dasbor", "text": "Halaman pertama adalah Dasbor. Di bagian atas tampil Status Kesiapan Kapal, status operasi, dan Perintah Khusus Komandan. Info Navigasi menampilkan posisi, haluan, kecepatan, dan kedalaman. Kartu Cuaca mengambil data bé-em-ka-gé sesuai posisi kapal, lengkap dengan jarak pandang. Model tiga dimensi menunjukkan kondisi kapal secara visual." },
-    { "id": "logbook", "chapter": "Logbook", "text": "Menu Logbook menggantikan buku jaga. Pada Jaga Darat, unggah pé-ha-es-té harian. Ringkasan situasi dan tugas pokok tampil di atas, dan Perwira Jaga mencentang setiap kegiatan Bagian C saat terlaksana. Jaga Laut menampilkan pembagian jaga per divisi, dan Perintah Malam Komandan dibaca serta ditandai oleh para perwira." },
-    { "id": "teknis", "chapter": "Kondisi Teknis", "text": "Di Kondisi Teknis, laporkan kerusakan: pilih peralatan, tentukan prioritas, tulis uraiannya, lalu tekan Laporkan. Laporan langsung terlihat oleh Komandan dan departemen terkait. Setiap departemen juga mengirim Laporan Kesiapan harian untuk diketahui Komandan." },
-    { "id": "stock", "chapter": "Stock", "text": "Menu Stock mencatat perbekalan per kelas, dari bahan makanan hingga suku cadang. Setiap penerimaan dan pemakaian dicatat, dan saldo tangki bahan bakar serta air tawar diperbarui otomatis." },
-    { "id": "personnel", "chapter": "Personnel", "text": "Personnel berisi daftar awak kapal, terurut sesuai pangkat, dan mudah dicari." },
-    { "id": "archive", "chapter": "Archive", "text": "Archive menyimpan surat, nota dinas, dan laporan kapal. Saat mengunggah, pilih sifat dokumen: Biasa, Terbatas, atau Rahasia. Dokumen Rahasia hanya dapat dilihat oleh Admin, Komandan, dan pengunggahnya." },
-    { "id": "pengumuman", "chapter": "Pengumuman", "text": "Pengumuman penting cukup dibuat sekali, dan langsung tampil di Dasbor seluruh awak." },
-    { "id": "penutup", "chapter": null, "text": "Pasang al-nav dé-em-és di layar utama perangkat Anda agar mudah dibuka. Jika ada kendala, hubungi Admin kapal. Selamat bertugas!" }
+    {
+      "id": "intro",
+      "chapter": null,
+      "text": "Selamat datang di panduan penggunaan al-nav dé-em-és, sistem data kapal ka-er-i Alamang enam empat empat."
+    },
+    {
+      "id": "masuk",
+      "chapter": "Masuk",
+      "text": "Buka nevi-hab titik ep di komputer, tablet, atau ponsel. Masuk dengan email dan kata sandi dari Admin kapal. Tampilan menyesuaikan peran dan departemen Anda."
+    },
+    {
+      "id": "dasbor",
+      "chapter": "Dasbor",
+      "text": "Halaman pertama adalah Dasbor. Di bagian atas tampil Status Kesiapan Kapal, status operasi, dan Perintah Khusus Komandan. Info Navigasi menampilkan posisi, haluan, kecepatan, dan kedalaman yang diambil dari sensor kapal melalui data en-em-é-a: GPS, giro, dan echo sounder. Kartu Cuaca mengambil data bé-em-ka-gé sesuai posisi kapal, lengkap dengan jarak pandang. Model tiga dimensi menunjukkan kondisi kapal secara visual."
+    },
+    {
+      "id": "logbook",
+      "chapter": "Logbook",
+      "text": "Menu Logbook menggantikan buku jaga. Pada Jaga Darat, unggah pé-ha-es-té harian. Ringkasan situasi dan tugas pokok tampil di atas, dan Perwira Jaga mencentang setiap kegiatan Bagian C saat terlaksana. Jaga Laut menampilkan pembagian jaga per divisi, dan Perintah Malam Komandan dibaca serta ditandai oleh para perwira."
+    },
+    {
+      "id": "teknis",
+      "chapter": "Kondisi Teknis",
+      "text": "Di Kondisi Teknis, laporkan kerusakan: pilih peralatan, tentukan prioritas, tulis uraiannya, lalu tekan Laporkan. Laporan langsung terlihat oleh Komandan dan departemen terkait. Setiap departemen juga mengirim Laporan Kesiapan harian untuk diketahui Komandan."
+    },
+    {
+      "id": "stock",
+      "chapter": "Stock",
+      "text": "Menu Stock mencatat perbekalan per kelas, dari bahan makanan hingga suku cadang. Setiap penerimaan dan pemakaian dicatat, dan saldo tangki bahan bakar serta air tawar diperbarui otomatis."
+    },
+    {
+      "id": "personnel",
+      "chapter": "Personnel",
+      "text": "Personnel berisi daftar awak kapal, terurut sesuai pangkat, dan mudah dicari."
+    },
+    {
+      "id": "archive",
+      "chapter": "Archive",
+      "text": "Archive menyimpan surat, nota dinas, dan laporan kapal. Saat mengunggah, pilih sifat dokumen: Biasa, Terbatas, atau Rahasia. Dokumen Rahasia hanya dapat dilihat oleh Admin, Komandan, dan pengunggahnya."
+    },
+    {
+      "id": "pengumuman",
+      "chapter": "Pengumuman",
+      "text": "Pengumuman penting cukup dibuat sekali, dan langsung tampil di Dasbor seluruh awak."
+    },
+    {
+      "id": "penutup",
+      "chapter": null,
+      "text": "Pasang al-nav dé-em-és di layar utama perangkat Anda agar mudah dibuka. Jika ada kendala, hubungi Admin kapal. Selamat bertugas!"
+    }
   ]
 }

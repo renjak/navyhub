@@ -105,7 +105,7 @@ with wave.open(raw, "wb") as w: w.setnchannels(1); w.setsampwidth(2); w.setframe
 
 # ---------- subtitles (normal spelling, ≤ 2 lines of ≤ 44 chars) ----------
 BACK = [("al-nav dé-em-és", "ALNAV DMS"), ("ka-er-i", "KRI"), ("bé-em-ka-gé", "BMKG"), ("pé-ha-es-té", "PHST"),
-        ("nevi-hab titik ep", "navyhub.app"), ("enam empat empat", "644")]
+        ("nevi-hab titik ep", "navyhub.app"), ("en-em-é-a", "NMEA"), ("giro", "gyro"), ("enam empat empat", "644")]
 def clean(s):
     for a, b in BACK: s = s.replace(a, b)
     return s

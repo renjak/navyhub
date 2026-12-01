@@ -4,13 +4,14 @@ const path = require("path"), fs = require("fs");
 const mask = require("./mask.cjs");
 
 const BASE = process.env.BASE || "http://127.0.0.1:3730";
-const GL = ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"];
+const GL = ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist", "--lang=id-ID"];
 const FIXED = new Date("2026-12-01T09:20:00+07:00");
 const WEATHER = fs.readFileSync(path.join(__dirname, "weather.json"), "utf8");
 const KOMANDAN = "Rudi Sulistiyanto";
 const EXTRA_CSS = "nextjs-portal{display:none!important}";
 
-const launch = () => chromium.launch({ args: GL });
+// Indonesian browser locale (date inputs render dd/mm/yyyy like on the crew's devices); --lang alone is not enough headless.
+const launch = () => chromium.launch({ args: GL, env: { ...process.env, LANG: "id_ID.UTF-8", LANGUAGE: "id" } });
 
 /** Desktop (or custom) context with the LMS masks, fixed weather and blocked service workers. */
 async function newCtx(browser, opts = {}) {

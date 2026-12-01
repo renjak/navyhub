@@ -170,7 +170,7 @@ async function desktop(browser) {
     await shot(page, "L4", pm);
     await order.getByRole("button", { name: "Sudah dibaca" }).click();
     await order.locator(".dg-nite-read").waitFor({ timeout: 15000 });
-    await order.locator(".dg-nite-readers summary").click();
+    await order.locator(".dg-nite-readers").evaluate(d => { d.open = true; });
     await settle(page, 800);
     await shot(page, "L4b", { tabs: pm.tabs, order, ack_done: order.locator(".dg-nite-read"), acks: order.locator(".dg-nite-readers") },
       { note: "After 'Sudah dibaca' (acks list opened)." });
