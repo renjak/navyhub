@@ -45,9 +45,10 @@ type: project
   dept-level) and Tarik kembali; Perintah Malam; Pengumuman; NMEA sensor simulation (labelled,
   memory-only) + onboard NMEA ingest (/api/gps hardware path, public.ingest_vessel_sensor); Pasang Surut. (Rencana Bekal Ulang and Rakit Penolong were removed in 2.1.6.)
   Spec: thesis ideas only, not its claims or PHP/LAN design. Optional follow-up: admin-manage-user LINKS for new tables.
-- In flight (1 Dec 2026): LMS training video on hold — owner wants to be asked before narration/render starts
-  (script approved, voice Zephyr, Google AI Studio key now on a paid tier per owner). Demo DB has no uploaded_* columns
-  (not needed: web demo uses the service role; local emulator stamps the uploader).
+- In flight (1 Dec 2026): **Versi 2.2.1** on branch versi-2-2-1 (Preview, waiting for the owner's "produksi"): officer
+  PHST upload no longer adds A/B/D/F log rows to a day the Komandan already reviewed (found by the 2.2.0 browser test);
+  client-only, no migration. LMS training video produced on the same branch (tools/lms-video; see reference-lms-video.md).
+  Demo DB has no uploaded_* columns (not needed: web demo uses the service role; local emulator stamps the uploader).
 - Known open items: Supabase "leaked password protection" disabled (owner action in Dashboard); repo migration
   file versions differ from remote versions (history out of sync, documented in the implementation log).
 
