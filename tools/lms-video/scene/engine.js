@@ -314,7 +314,7 @@ function paintIntro(t) {
   mark.style.opacity = (Math.min(prog(t, it.t0 + 1.1, 0.5), 1 - prog(t, it.t1 - 0.35, 0.35))).toFixed(3);
   mark.style.transform = `scale(${(0.5 + 0.5 * m) * push}) rotateX(-12deg) rotateY(${-35 + 35 * E.out(prog(t, it.t0 + 1.2, 2.2)) + 8 * Math.sin(t * 0.8)}deg)`;
   bt.style.display = "flex";
-  $("btN").textContent = "PANDUAN PENGGUNAAN"; $("btH").textContent = "ALNAV DMS"; $("btK").textContent = "KRI ALAMANG-644";
+  $("btN").textContent = "MODUL PELATIHAN"; $("btH").textContent = "ALNAV DMS"; $("btK").textContent = "KRI ALAMANG-644";
   const tIn = E.out(prog(t, it.t0 + 2.0, 0.9));
   bt.style.opacity = (Math.min(tIn, 1 - out)).toFixed(3);
   bt.style.transform = `translateY(${190 + (1 - tIn) * 40}px) scale(${1 + out * 0.4})`;

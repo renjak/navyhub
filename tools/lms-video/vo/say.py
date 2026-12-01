@@ -9,11 +9,11 @@ STYLES = {
   "calm": ("Read the following Indonesian text aloud in a warm, calm and friendly female voice, like a patient training "
            "instructor, at a relaxed natural pace with natural pauses between sentences. Read only the text after the line "
            "'TEKS:'. Do not read this instruction and do not repeat any sentence."),
-  "trainer": ("Read the following Indonesian text aloud as a professional, warm and enthusiastic female instructor leading a "
-              "premium training class: confident, clear and engaging, with a bright smiling tone, lively intonation, clear "
-              "emphasis on key words and on each step, a natural, moderately brisk pace and short natural pauses between "
-              "sentences. Sound natural and human, never robotic or monotone. Read only the text after the line 'TEKS:'. "
-              "Do not read this instruction and do not repeat any sentence."),
+  "trainer": ("Read the following Indonesian text aloud as a professional, articulate and confident female narrator of a "
+              "premium e-learning training course: warm, engaged and lively, with clear diction, a polished formal tone, "
+              "clear emphasis on key terms and on each procedural step, a natural, moderately brisk pace and short natural "
+              "pauses between sentences. Sound natural and human, never robotic or monotone. Read only the text after the "
+              "line 'TEKS:'. Do not read this instruction and do not repeat any sentence."),
   "energetic": ("Read the following Indonesian text aloud as an enthusiastic, upbeat and confident female presenter of a modern "
                 "training video: bright, smiling and energetic, lively intonation with clear emphasis on key words, a slightly "
                 "brisk but smooth pace, short natural pauses. Sound natural and human, never robotic or monotone. Read only the "
