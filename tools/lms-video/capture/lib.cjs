@@ -69,6 +69,7 @@ async function verify(page, id) {
       if (/KABUZEN/.test(t)) out.push("KABUZEN: " + t.slice(0, 80));
       if (/Administration/.test(t)) out.push("Administration: " + t.slice(0, 80));
       if (/\bdemo\b/i.test(t) && /Demo offline|Data demo|DEMO/.test(t)) out.push("demo text: " + t.slice(0, 80));
+      if (/-demo\.|tersimpan sementara di browser|Unggahan pengunjung/.test(t)) out.push("demo-only text: " + t.slice(0, 80));
       if (/^\s*Contoh\b/.test(t)) out.push("Contoh text: " + t.slice(0, 60));
     }
     // input values too

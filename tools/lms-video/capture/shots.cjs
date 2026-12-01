@@ -37,6 +37,13 @@ async function shot(page, id, boxes = {}, extra = {}) {
   console.log(`${id}: scrollY=${scrollY} boxes=${Object.keys(b).length}` + (clipped.length ? ` clipped=${clipped}` : "") + (offscreen.length ? ` offscreen=${offscreen}` : ""));
 }
 
+/** Box of the first match that lies inside the viewport (for repeated controls), else null. */
+async function inView(page, loc) {
+  const vp = page.viewportSize(), n = await loc.count();
+  for (let i = 0; i < n; i++) { const r = await box(loc.nth(i)); if (r && r[1] >= 0 && r[1] + r[3] <= vp.height) return r; }
+  return null;
+}
+
 const well = (scope, label) => scope.locator(".dg-well").filter({ has: scope.page().locator(`span:text-is("${label}")`) });
 
 async function desktop(browser) {
@@ -226,7 +233,8 @@ async function desktop(browser) {
     await scrollTo(page, grid, 24);
     await shot(page, "R1", {
       reports: grid, item_diajukan: itemDiajukan, item_diketahui: itemDiketahui, waiting_list: page.locator(".dg-ops-pendlist").first(),
-      submit_btn: page.getByRole("button", { name: "Ajukan ke Komandan" }).first(),
+      submit_btn: await inView(page, page.getByRole("button", { name: "Ajukan ke Komandan" })),
+      withdraw_btn: await inView(page, page.getByRole("button", { name: "Tarik kembali" })),
     }, { note: "No separate 'create' button: each department/division card is filled with Ubah and sent with 'Ajukan ke Komandan' (submit_btn)." });
     await scrollTo(page, page.locator("h1, h2", { hasText: "Laporan Kesiapan" }).first(), 12);
     await shot(page, "R1b", { summary: page.locator(".dg-ops-summary").first(), waiting_list: page.locator(".dg-ops-pendlist").first(), reports: grid,
@@ -269,8 +277,8 @@ async function desktop(browser) {
     if (await saveBtn.isDisabled()) throw new Error("S3 save disabled: " + await dlg.locator(".dg-stk-preview").textContent());
     const dcard = dlg.locator("> *").first();
     await shot(page, "S3", {
-      dialog: dcard, field_item: dlg.locator(".dg-stk-field").filter({ has: itemSel }).first(), field_type: dlg.locator('[role="group"][aria-label="Jenis"]'),
-      field_qty: dlg.locator(".dg-stk-field").filter({ has: qty }).first(), qty_preview: dlg.locator(".dg-stk-preview"), field_purpose: dlg.locator("label", { hasText: "Keperluan" }),
+      dialog: dcard, field_item: dlg.locator(".dg-stk-field").filter({ has: page.locator("select") }).first(), field_type: dlg.locator('[role="group"][aria-label="Jenis"]'),
+      field_qty: dlg.locator(".dg-stk-field").filter({ has: page.locator(".dg-stk-qty") }).first(), qty_input: qty, qty_preview: dlg.locator(".dg-stk-preview"), field_purpose: dlg.locator("label", { hasText: "Keperluan" }),
       save_btn: saveBtn,
     }, { qty: Number(process.env.QTY || 2000), note: "2.500 liter would exceed the 8.000 liter tank capacity (5.620 liter in tank) and the app disables Simpan, so 2.000 liter is used." });
     await saveBtn.click();

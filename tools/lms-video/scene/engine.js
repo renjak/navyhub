@@ -126,7 +126,11 @@ function deviceState(t) {
   const on = lerp(prevOn ? 1 : 0, k.on ? 1 : 0, p);
   const from = k.from || "below";
   const off = from === "zoom" ? { s: 0.6, y: 0 } : from === "left" ? { s: 0.9, y: 0, x: -400 } : { s: 0.88, y: 90 };
-  return { o: on, s: lerp(off.s, 1, on), y: lerp(off.y, 0, on), x: lerp(off.x || 0, 0, on), blur: (1 - on) * 14 };
+  // optional resting size/offset (k.s, k.dx): the device glides between them while it stays on (e.g. recap layout)
+  const pv = i > 0 ? TL.device[i - 1] : null;
+  const ps = pv && pv.on ? (pv.s || 1) : (k.s || 1), pdx = pv && pv.on ? (pv.dx || 0) : (k.dx || 0);
+  const ss = lerp(ps, k.on ? (k.s || 1) : ps, p), dx = lerp(pdx, k.on ? (k.dx || 0) : pdx, p);
+  return { o: on, s: lerp(off.s, 1, on) * ss, y: lerp(off.y, 0, on), x: lerp(off.x || 0, 0, on) + dx, blur: (1 - on) * 14 };
 }
 function paintDevice(t) {
   const d = deviceState(t), dev = $("device");
@@ -243,7 +247,7 @@ function paintChapter(t) {
   if (!k || !k.title) { chap.style.opacity = 0; return; }
   const p = E.outExpo(prog(t, k.t, 0.9));
   const endK = TL.chapters.find((x) => x.t > k.t), out = endK ? E.io(prog(t, endK.t - 0.35, 0.35)) : 0;
-  $("chapN").textContent = String(k.n).padStart(2, "0"); $("chapT").textContent = k.title;
+  $("chapN").textContent = String(k.n).padStart(2, "0"); $("chapN").style.display = k.n ? "" : "none"; $("chapT").textContent = k.title;
   chap.style.opacity = (Math.min(p, 1 - out)).toFixed(3);
   chap.style.transform = `translateX(${(1 - p) * -40}px) scale(${1 + (1 - p) * 0.25})`;
   // progress bar
@@ -287,7 +291,8 @@ function paintSide(t) {
   if (!k) { sd.style.display = "none"; return; }
   sd.style.display = "block"; sd.style.left = k.x + "px"; sd.style.top = k.y + "px";
   const out = E.io(prog(t, k.t1, 0.5)); sd.style.opacity = (1 - out).toFixed(3); sd.style.transform = `translateX(${out * 40}px)`;
-  sd.innerHTML = k.rows.map((r) => {
+  const hp = E.out(prog(t, k.t0, 0.6));
+  sd.innerHTML = (k.head ? `<div class="kicker" style="margin-bottom:30px;opacity:${hp.toFixed(3)};transform:translateY(${(1 - hp) * 16}px)">${k.head}</div>` : "") + k.rows.map((r) => {
     const p = E.out(prog(t, r.t, 0.7)), o = prog(t, r.t, 0.45);
     return `<div class="row" style="opacity:${o.toFixed(3)};transform:translateY(${(1 - p) * 26}px)"><i>${r.icon}</i><div><b>${r.title}</b>${r.text ? `<span>${r.text}</span>` : ""}${r.chips ? `<div class="chips">${r.chips.map((c, j) => `<em style="opacity:${prog(t, r.t + 0.35 + j * 0.15, 0.35).toFixed(3)}">${c}</em>`).join("")}</div>` : ""}</div></div>`;
   }).join("");

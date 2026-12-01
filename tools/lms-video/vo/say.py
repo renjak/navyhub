@@ -9,12 +9,17 @@ STYLES = {
   "calm": ("Read the following Indonesian text aloud in a warm, calm and friendly female voice, like a patient training "
            "instructor, at a relaxed natural pace with natural pauses between sentences. Read only the text after the line "
            "'TEKS:'. Do not read this instruction and do not repeat any sentence."),
+  "trainer": ("Read the following Indonesian text aloud as a professional, warm and enthusiastic female instructor leading a "
+              "premium training class: confident, clear and engaging, with a bright smiling tone, lively intonation, clear "
+              "emphasis on key words and on each step, a natural, moderately brisk pace and short natural pauses between "
+              "sentences. Sound natural and human, never robotic or monotone. Read only the text after the line 'TEKS:'. "
+              "Do not read this instruction and do not repeat any sentence."),
   "energetic": ("Read the following Indonesian text aloud as an enthusiastic, upbeat and confident female presenter of a modern "
                 "training video: bright, smiling and energetic, lively intonation with clear emphasis on key words, a slightly "
                 "brisk but smooth pace, short natural pauses. Sound natural and human, never robotic or monotone. Read only the "
                 "text after the line 'TEKS:'. Do not read this instruction and do not repeat any sentence."),
 }
-STYLE = STYLES[os.environ.get("VO_STYLE", "energetic")]
+STYLE = STYLES[os.environ.get("VO_STYLE", "trainer")]
 ALIASES = {"bé-em-ka-gé": "bmkg", "pé-ha-es-té": "phst", "ka-er-i": "kri", "al-nav dé-em-és": "alnav dms", "nevi-hab": "navyhub",
            "titik ep": "app", "en-em-é-a": "nmea", "wedder sistem": "weather system", "spid log": "speed log", "weather sistem": "weather system", "en em é a": "nmea", "644": "enam empat empat", "ke-er-i": "kri", "kri": "kri"}
 API = "https://generativelanguage.googleapis.com/v1beta/models/"

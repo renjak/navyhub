@@ -1,56 +1,66 @@
 {
   "title": "Panduan Penggunaan ALNAV DMS",
-  "note": "Naskah narasi video LMS (bahasa Indonesia). Ejaan fonetik dipakai untuk singkatan agar dilafalkan benar oleh TTS.",
+  "note": "Naskah narasi video LMS (bahasa Indonesia), gaya kelas pelatihan profesional: tujuan belajar, langkah demi langkah, tips, rangkuman. Ejaan fonetik dipakai untuk singkatan agar dilafalkan benar oleh TTS.",
   "scenes": [
     {
       "id": "intro",
       "chapter": null,
-      "text": "Selamat datang di panduan penggunaan al-nav dé-em-és, sistem data kapal ka-er-i Alamang enam empat empat."
+      "text": "Selamat datang di kelas panduan al-nav dé-em-és, sistem manajemen data kapal ka-er-i Alamang enam empat empat."
+    },
+    {
+      "id": "tujuan",
+      "chapter": null,
+      "text": "Dalam kelas singkat ini, Anda akan belajar langkah demi langkah: cara masuk ke aplikasi, membaca Dasbor, mengisi Logbook, melaporkan kondisi teknis, serta mengelola stok, data awak, arsip, dan pengumuman. Mari kita mulai."
     },
     {
       "id": "masuk",
       "chapter": "Masuk",
-      "text": "Buka nevi-hab titik ep di komputer, tablet, atau ponsel. Masuk dengan email dan kata sandi dari Admin kapal. Tampilan menyesuaikan peran dan departemen Anda."
+      "text": "Pertama, buka nevi-hab titik ep melalui peramban di komputer, tablet, atau ponsel Anda. Masukkan email dan kata sandi yang diberikan oleh Admin kapal, lalu tekan Masuk. Setelah berhasil, menu dan data yang tampil akan menyesuaikan dengan peran dan departemen Anda. Dengan begitu, tampilan Anda tetap ringkas dan sesuai tugas."
     },
     {
       "id": "dasbor",
       "chapter": "Dasbor",
-      "text": "Halaman pertama adalah Dasbor. Di bagian atas tampil Status Kesiapan Kapal, status operasi, dan Perintah Khusus Komandan. Info Navigasi menampilkan posisi, haluan, kecepatan, dan kedalaman dari sensor kapal melalui data en-em-é-a: posisi dari GPS kapal, haluan dari giro, kecepatan dari speed log, kedalaman dari echo sounder. Kartu Cuaca menggabungkan analisis data weather system kapal dan bé-em-ka-gé, sedangkan jarak pandang menurut bé-em-ka-gé. Model tiga dimensi menunjukkan kondisi kapal secara visual."
+      "text": "Halaman pertama yang Anda lihat adalah Dasbor, yaitu ringkasan kondisi kapal dalam satu layar. Di bagian atas, perhatikan Status Kesiapan Kapal, status operasi, dan Perintah Khusus Komandan. Perintah ini tetap berlaku sampai diubah oleh Komandan. Berikutnya, kartu Info Navigasi menampilkan posisi, haluan, kecepatan, dan kedalaman. Semua data ini berasal dari sensor kapal melalui data en-em-é-a: posisi dari GPS kapal, haluan dari giro, kecepatan dari speed log, dan kedalaman dari echo sounder. Kartu Cuaca menggabungkan analisis data weather system kapal dan bé-em-ka-gé, sedangkan jarak pandang menurut bé-em-ka-gé. Terakhir, model tiga dimensi menampilkan kondisi kapal secara visual, sehingga mudah dipahami sekilas."
     },
     {
       "id": "logbook",
       "chapter": "Logbook",
-      "text": "Menu Logbook menggantikan buku jaga. Pada Jaga Darat, unggah pé-ha-es-té harian. Ringkasan situasi dan tugas pokok tampil di atas, dan Perwira Jaga mencentang setiap kegiatan Bagian C saat terlaksana. Jaga Laut menampilkan pembagian jaga per divisi, dan Perintah Malam Komandan dibaca serta ditandai oleh para perwira."
+      "text": "Selanjutnya, menu Logbook. Logbook menggantikan buku jaga kertas dan terbagi menjadi dua bagian: Jaga Darat dan Jaga Laut. Pada Jaga Darat, mulailah dengan mengunggah pé-ha-es-té harian. Sistem akan menampilkan ringkasan situasi, tugas pokok, dan hal khusus di bagian atas. Di bawahnya, Perwira Jaga mencentang setiap kegiatan Bagian C ketika sudah terlaksana. Pada Jaga Laut, Anda dapat melihat pembagian jaga per divisi. Perintah Malam Komandan juga tampil di sini. Para perwira membacanya, lalu menandainya sebagai sudah dibaca."
     },
     {
       "id": "teknis",
       "chapter": "Kondisi Teknis",
-      "text": "Di Kondisi Teknis, laporkan kerusakan: pilih peralatan, tentukan prioritas, tulis uraiannya, lalu tekan Laporkan. Laporan langsung terlihat oleh Komandan dan departemen terkait. Setiap departemen juga mengirim Laporan Kesiapan harian untuk diketahui Komandan."
+      "text": "Jika Anda menemukan kerusakan peralatan, buka menu Kondisi Teknis. Caranya mudah: pilih peralatan, tentukan prioritas, tulis uraian kerusakan dengan jelas, lalu tekan Laporkan. Laporan langsung terlihat oleh Komandan dan departemen terkait, sehingga tindak lanjut dapat dilakukan lebih cepat. Selain itu, setiap departemen mengirim Laporan Kesiapan harian, yang kemudian ditandai diketahui oleh Komandan."
     },
     {
       "id": "stock",
       "chapter": "Stock",
-      "text": "Menu Stock mencatat perbekalan per kelas, dari bahan makanan hingga suku cadang. Setiap penerimaan dan pemakaian dicatat, dan saldo tangki bahan bakar serta air tawar diperbarui otomatis."
+      "text": "Menu Stock membantu Anda mengelola perbekalan kapal. Barang dikelompokkan per kelas, mulai dari bahan makanan hingga suku cadang. Setiap penerimaan dan pemakaian cukup dicatat di sini. Saldo tangki bahan bakar dan air tawar pun diperbarui secara otomatis, sehingga Anda tidak perlu menghitungnya secara manual."
     },
     {
       "id": "personnel",
       "chapter": "Personnel",
-      "text": "Personnel berisi daftar awak kapal, terurut sesuai pangkat, dan mudah dicari."
+      "text": "Di menu Personnel, Anda dapat melihat daftar awak kapal yang tersusun otomatis sesuai pangkat. Untuk menemukan seseorang dengan cepat, ketik nama, pangkat, atau jabatan pada kolom pencarian."
     },
     {
       "id": "archive",
       "chapter": "Archive",
-      "text": "Archive menyimpan surat, nota dinas, dan laporan kapal. Saat mengunggah, pilih sifat dokumen: Biasa, Terbatas, atau Rahasia. Dokumen Rahasia hanya dapat dilihat oleh Admin, Komandan, dan pengunggahnya."
+      "text": "Archive adalah tempat menyimpan surat, nota dinas, dan laporan kapal secara digital. Saat mengunggah dokumen, pilih sifat dokumen: Biasa, Terbatas, atau Rahasia. Perhatikan, dokumen Rahasia hanya dapat dibuka oleh Admin, Komandan, dan pengunggahnya. Karena itu, tentukan sifat dokumen dengan cermat."
     },
     {
       "id": "pengumuman",
       "chapter": "Pengumuman",
-      "text": "Pengumuman penting cukup dibuat sekali, dan langsung tampil di Dasbor seluruh awak."
+      "text": "Untuk menyampaikan informasi penting, gunakan menu Pengumuman. Cukup buat satu kali, dan pengumuman langsung tampil di Dasbor seluruh awak kapal."
+    },
+    {
+      "id": "rangkuman",
+      "chapter": null,
+      "text": "Mari kita rangkum. Dasbor memberi gambaran kondisi kapal. Logbook mencatat kegiatan jaga. Kondisi Teknis dan Stock menjaga kesiapan materiil. Sedangkan Personnel, Archive, dan Pengumuman memudahkan administrasi sehari-hari."
     },
     {
       "id": "penutup",
       "chapter": null,
-      "text": "Pasang al-nav dé-em-és di layar utama perangkat Anda agar mudah dibuka. Jika ada kendala, hubungi Admin kapal. Selamat bertugas!"
+      "text": "Sebagai langkah terakhir, pasang al-nav dé-em-és di layar utama perangkat Anda agar mudah dibuka kapan saja. Jaga kerahasiaan akun Anda, dan jika ada kendala, hubungi Admin kapal. Terima kasih telah mengikuti kelas ini. Selamat bertugas!"
     }
   ]
 }

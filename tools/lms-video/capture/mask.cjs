@@ -22,6 +22,9 @@ module.exports = function maskInit() {
     ["Belum ada Perintah Malam untuk malam ini.", "Belum ada Perintah Malam yang terbit untuk malam ini."],
     // Pusat Arsip: production upload rule text instead of the demo limits
     ["Demo: hanya PDF, Word (doc/docx), Excel (xls/xlsx), JPG dan PNG, maksimal 4 MB per file. Unggahan pengunjung terhapus otomatis setelah 24 jam.", "Semua jenis file, maksimal 50 MB per file."],
+    ["-demo.pdf", ".pdf"],                                                       // fictional seed file names
+    // Personel subtitle: production source note instead of the offline-demo note (page.tsx sourceNote)
+    ["Hanya tersimpan sementara di browser ini", "Data langsung dari Supabase · dilindungi RLS"],
   ];
   const HIDE_BTN = [/^\+ Tambah aset$/, /^\+ Tambah barang( .*)?$/, /^Perbarui isi$/, /^Isi liter$/, /^Tambah data BBM skoci$/, /^\+ Tambah personel$/,
     /^Diketahui Komandan$/, /^Mulai dikerjakan$/, /^Lihat contoh \(DEMO\)$/];

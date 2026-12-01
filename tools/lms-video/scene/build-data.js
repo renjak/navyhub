@@ -11,10 +11,10 @@ const link = path.join(__dirname, "shots");
 try { fs.unlinkSync(link); } catch {}
 fs.symlinkSync(path.resolve(shotsDir), link);
 /* Schedule: scene start = previous end; narration starts after a lead and the scene ends after a tail. Tails are
-   stretched evenly so the whole video lasts TARGET seconds (2:30) when the narration is shorter. */
-const TARGET = Number(process.env.TARGET || 150);
-const LEAD = { intro: 3.2, masuk: 1.0, dasbor: 1.2, logbook: 1.2, teknis: 1.2, stock: 1.2, personnel: 1.0, archive: 1.2, pengumuman: 1.0, penutup: 1.0 };
-const TAIL = { intro: 0.6, masuk: 1.0, dasbor: 1.0, logbook: 1.0, teknis: 1.0, stock: 1.0, personnel: 1.0, archive: 1.0, pengumuman: 1.2, penutup: 5.5 };
+   stretched evenly so the whole video lasts at least TARGET seconds when the narration is shorter. */
+const TARGET = Number(process.env.TARGET || 125); // minimum length (owner: "di atas 2 menit, boleh lebih lama")
+const LEAD = { intro: 3.2, tujuan: 0.5, masuk: 1.0, dasbor: 1.2, logbook: 1.2, teknis: 1.2, stock: 1.2, personnel: 1.0, archive: 1.2, pengumuman: 1.0, rangkuman: 1.2, penutup: 1.0 };
+const TAIL = { intro: 0.6, tujuan: 0.9, masuk: 1.0, dasbor: 1.0, logbook: 1.0, teknis: 1.0, stock: 1.0, personnel: 1.0, archive: 1.0, pengumuman: 1.2, rangkuman: 1.0, penutup: 5.5 };
 const est = (txt) => txt.split(/\s+/).length / 2.2; // fallback before TTS exists
 let total = 0; for (const sc of script.scenes) total += LEAD[sc.id] + (durations[sc.id] ?? est(sc.text)) + TAIL[sc.id];
 const extra = Math.max(0, TARGET - total) / script.scenes.length;
