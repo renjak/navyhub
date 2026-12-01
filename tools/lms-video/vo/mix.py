@@ -132,6 +132,9 @@ for c in sfx.get("chime", []):
         s[j:] += np.sin(2 * np.pi * f * seg) * np.exp(-seg * 2.4)
     add(int(c * SR), s.astype(np.float32), 0.05)
 
+if os.environ.get("STEMS"):   # separate tracks for level checks: voice.wav, music.wav (after ducking), sfx.wav
+    for name, x in (("voice", V), ("music", 0.85 * M), ("sfx", S)):
+        with wave.open(os.path.join(out_dir, name + ".wav"), "wb") as w: w.setnchannels(1); w.setsampwidth(2); w.setframerate(SR); w.writeframes((np.clip(x, -1, 1) * 32767).astype(np.int16).tobytes())
 mix = V + 0.85 * M + S
 mix = np.tanh(mix * 1.05) * 0.95
 pcm = (np.clip(mix, -1, 1) * 32767).astype(np.int16)
