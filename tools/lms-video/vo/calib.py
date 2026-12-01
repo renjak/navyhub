@@ -28,7 +28,7 @@ STOP = set("yang dari pada akan atau dengan juga untuk serta bagi oleh dalam aga
            "lebih setiap semua tidak lalu kemudian sebagai tersebut ketika karena sehingga antara dapat sama masih para".split())
 ENG = set("logbook archive personnel stock dashboard weather speed sounder echo log server admin online system".split())
 BACK = [("al-nav dé-em-és", "ALNAV DMS"), ("ka-er-i", "KRI"), ("bé-em-ka-gé", "BMKG"), ("pé-ha-es-té", "PHST"),
-        ("nevi-hab titik ep", "navyhub.app"), ("en-em-é-a", "NMEA"), ("giro", "gyro"), ("enam empat empat", "644")]
+        ("nevi-hab titik ep", "navyhub.app"), ("Navy Hub dot app", "navyhub.app"), ("en-em-é-a", "NMEA"), ("giro", "gyro"), ("enam empat empat", "644")]
 
 
 def load_plan(d):

@@ -43,6 +43,11 @@ HTML scene rendered at 60 fps + ffmpeg, vo/mix.py synthesized music/SFX + SRT). 
   accepts a 4-letter prefix and the pace/transcript gate is loose. Fixed by replacing that ONE sentence with take 2's (same length, 48 kHz
   cross-fade inside pauses: vo/splice.py), video untouched. `qa/vo_review.py` now checks every sentence with two models and abbreviations
   strictly (it flags PHSTD on the old audio). Still open: "Archive" is said "arsip" in rangkuman (only one take exists; re-record after quota).
+- Owner (1 Dec 2026): "navyhub.app" must be read with ENGLISH pronunciation ("Navy Hub dot app"). Gemini TTS reads English words inside an Indonesian
+  sentence with an Indonesian accent ("ne-vi") whatever the director's notes say (tried: note, language line, spelling `néi-vi hab dot ep`). What works:
+  record the phrase in an ENGLISH carrier sentence (`VO_LANG="English. ..."`, "Open the address Navy Hub dot app in a browser..."), cut it out and
+  swap it in with vo/phrase_swap.py (slowed 10 %, silence around it, same total length); script text is now "Navy Hub dot app" (BACK maps it to navyhub.app
+  in subtitles). The alignment of the scene was remapped (char shift -1) and re-measured. TTS 429 = per-minute limit when 3 runs are parallel.
 - TTS quota on 1 Dec 2026 was exhausted until ~08:00 UTC (15:00 WIB): re-recording voice is impossible before then.
 
 **How to apply:** continue from tools/lms-video; keep the owner's rules above; budget TTS requests per day.

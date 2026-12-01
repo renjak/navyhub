@@ -13,7 +13,7 @@ import say, calib
 VO = sys.argv[1]; OUT = sys.argv[2] if len(sys.argv) > 2 else os.path.join(VO, "vo_review.json")
 MODELS = os.environ.get("REVIEW_MODELS", "gemini-3.5-flash,gemini-flash-lite-latest").split(",")
 plan = json.load(open(os.path.join(VO, "plan.json")))
-SPOKEN = [("al-nav dé-em-és", "ALNAV DMS"), ("ka-er-i", "KRI"), ("bé-em-ka-gé", "BMKG"), ("pé-ha-es-té", "PHST"), ("nevi-hab titik ep", "navyhub.app"),
+SPOKEN = [("al-nav dé-em-és", "ALNAV DMS"), ("ka-er-i", "KRI"), ("bé-em-ka-gé", "BMKG"), ("pé-ha-es-té", "PHST"), ("nevi-hab titik ep", "navyhub.app"), ("Navy Hub dot app", "navyhub.app"),
           ("en-em-é-a", "NMEA"), ("enam empat empat", "644")]
 STRICT = {"alnav", "dms", "kri", "bmkg", "phst", "nmea", "644", "gps"}          # tokens that must be heard exactly
 PROMPT = ("Transkripsikan ucapan dalam audio ini kata demi kata, persis seperti yang diucapkan (jangan memperbaiki atau melengkapi). "

@@ -142,7 +142,7 @@ with wave.open(os.path.join(out_dir, "mix-raw.wav"), "wb") as w: w.setnchannels(
 
 # ---------- subtitles: normal spelling, one or two lines of <= 42 characters, timed from the alignment ----------
 BACK = [("al-nav dé-em-és", "ALNAV DMS"), ("ka-er-i", "KRI"), ("bé-em-ka-gé", "BMKG"), ("pé-ha-es-té", "PHST"),
-        ("nevi-hab titik ep", "navyhub.app"), ("en-em-é-a", "NMEA"), ("giro", "gyro"), ("enam empat empat", "644")]
+        ("nevi-hab titik ep", "navyhub.app"), ("Navy Hub dot app", "navyhub.app"), ("en-em-é-a", "NMEA"), ("giro", "gyro"), ("enam empat empat", "644")]
 def clean(s):
     for a, b in BACK: s = s.replace(a, b)
     return s

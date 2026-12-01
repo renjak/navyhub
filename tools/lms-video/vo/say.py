@@ -25,10 +25,12 @@ STYLES = {
               "Pacing: one steady, natural, moderately brisk pace from the first word to the last; short natural pauses between sentences."),
 }
 PROFILE, NOTES = STYLES[os.environ.get("VO_STYLE", "presenter")]
+LANG = os.environ.get("VO_LANG", "Indonesian. Read the transcript exactly as written, once.")   # the language line of the director's notes
+EXTRA = os.environ.get("VO_EXTRA_NOTES", "")     # e.g. a pronunciation note; stays inside the director's notes (never spoken)
 def prompt(text):
     return ("# AUDIO PROFILE\n" + PROFILE + "\n\n## DIRECTOR'S NOTES\n" + NOTES +
-            "\nLanguage: Indonesian. Read the transcript exactly as written, once.\n\n## TRANSCRIPT\n" + text)
-ALIASES = {"bé-em-ka-gé": "bmkg", "pé-ha-es-té": "phst", "ka-er-i": "kri", "al-nav dé-em-és": "alnav dms", "nevi-hab": "navyhub",
+            "\nLanguage: " + LANG + ((" " + EXTRA) if EXTRA else "") + "\n\n## TRANSCRIPT\n" + text)
+ALIASES = {"bé-em-ka-gé": "bmkg", "pé-ha-es-té": "phst", "ka-er-i": "kri", "al-nav dé-em-és": "alnav dms", "nevi-hab": "navyhub", "navy hub dot app": "navyhub app", "navyhub.app": "navyhub app",
            "titik ep": "app", "stok": "stock", "personel": "personnel", "arsip": "archive", "materil": "materiil", "en-em-é-a": "nmea", "wedder sistem": "weather system", "spid log": "speed log", "weather sistem": "weather system", "en em é a": "nmea", "644": "enam empat empat", "ke-er-i": "kri", "kri": "kri"}
 API = "https://generativelanguage.googleapis.com/v1beta/models/"
 def post(model, body, timeout=300):
