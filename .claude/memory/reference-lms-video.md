@@ -22,6 +22,10 @@ HTML scene rendered at 60 fps + ffmpeg, vo/mix.py synthesized music/SFX + SRT). 
   Long passages come out lower/flatter: record chunks of ≤ ~40 words, several takes, pick by prosody (vo/prosody.py;
   owner's reference sample: Zephyr "energik", median F0 219 Hz, range 13.2 st, 15.6 chars per voiced second).
   The transcription model can silently skip extra English speech — never rely on the transcript alone.
+- TTS lessons update (22 Dec 2026): gemini-3.8-flash-tts no longer obeys the structured template (it ad-libs, 30–43 s for one
+  sentence) and reads ANY style prefix aloud (Indonesian or English, 12/12). vo/say.py now sends plain text by default
+  (`VO_TEMPLATE=1` = old template). Style comes only from the voice and punctuation ("!" → shouted, shrill register).
+  The transcript check can hide a read-aloud instruction: the duration/pace gate is the real guard. See reference-hut-video.md.
 - Script v3 was corrected against the real screens (the owner approved the formal v2 wording; v3 only fixes facts):
   Dasbor order (3D model + status on top, Informasi Umum with Perintah Khusus at the bottom), Logbook has FOUR tabs
   (Jaga Darat, Jaga Laut, Perintah Malam, Arsip Logbook), Kondisi Teknis form order (bagian kapal → uraian →

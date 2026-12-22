@@ -27,7 +27,14 @@ STYLES = {
 PROFILE, NOTES = STYLES[os.environ.get("VO_STYLE", "presenter")]
 LANG = os.environ.get("VO_LANG", "Indonesian. Read the transcript exactly as written, once.")   # the language line of the director's notes
 EXTRA = os.environ.get("VO_EXTRA_NOTES", "")     # e.g. a pronunciation note; stays inside the director's notes (never spoken)
+TEMPLATE = os.environ.get("VO_TEMPLATE", "") == "1"
 def prompt(text):
+    # 22 Dec 2026: gemini-3.8-flash-tts no longer obeys the structured template - it ad-libs extra speech (30-43 s clips for one
+    # short sentence) - and ANY style prefix, Indonesian or English ("Dengan tegas dan berwibawa:", "Say firmly and proudly:"), is
+    # read aloud (12/12 takes). Plain text is spoken exactly, so that is the default; style comes from the voice choice and the
+    # punctuation only. VO_TEMPLATE=1 brings the old template back. The transcription check can hide a read-aloud instruction,
+    # so the duration / pace gate is the real guard.
+    if not TEMPLATE: return text
     return ("# AUDIO PROFILE\n" + PROFILE + "\n\n## DIRECTOR'S NOTES\n" + NOTES +
             "\nLanguage: " + LANG + ((" " + EXTRA) if EXTRA else "") + "\n\n## TRANSCRIPT\n" + text)
 ALIASES = {"bé-em-ka-gé": "bmkg", "pé-ha-es-té": "phst", "ka-er-i": "kri", "al-nav dé-em-és": "alnav dms", "nevi-hab": "navyhub", "navy hub dot app": "navyhub app", "navyhub.app": "navyhub app",
