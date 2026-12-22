@@ -44,12 +44,24 @@ def post(model, body, timeout=300):
     req = urllib.request.Request(API + model + ":generateContent", data=json.dumps(body).encode(),
                                  headers={"Content-Type": "application/json", "x-goog-api-key": "proxy-injected"})
     return json.load(urllib.request.urlopen(req, timeout=timeout))
+def clean_pcm(pcm, rate):
+    """gemini-3.8-flash-tts (seen 22 Dec 2026) puts a ~1 ms click at the start of every clip and 3960 samples (0.165 s) of full-scale
+    garbage after the speech. Cut both: the tail only when it matches the signature (loud tail, quiet audio just before it)."""
+    import array, sys
+    a = array.array("h"); a.frombytes(pcm)
+    if sys.byteorder == "big": a.byteswap()
+    n = round(0.165 * rate)
+    if len(a) > n + rate // 10 and max(map(abs, a[-n:])) > 26000 and max(map(abs, a[-n - rate // 50:-n])) < 9800: del a[-n:]
+    for i in range(min(len(a), round(0.003 * rate))): a[i] = 0
+    if sys.byteorder == "big": a.byteswap()
+    return a.tobytes()
 def tts(voice, text, out):
     body = {"contents": [{"parts": [{"text": prompt(text)}]}],
             "generationConfig": {"responseModalities": ["AUDIO"], "speechConfig": {"voiceConfig": {"prebuiltVoiceConfig": {"voiceName": voice}}}}}
     part = post(TTS_MODEL, body)["candidates"][0]["content"]["parts"][0]["inlineData"]
     pcm = base64.b64decode(part["data"]); rate = 24000
     if "rate=" in part.get("mimeType", ""): rate = int(part["mimeType"].split("rate=")[1].split(";")[0])
+    pcm = clean_pcm(pcm, rate)
     with wave.open(out, "wb") as w: w.setnchannels(1); w.setsampwidth(2); w.setframerate(rate); w.writeframes(pcm)
     return len(pcm) / 2 / rate
 QA_MODELS = os.environ.get("QA_MODELS", "gemini-3.5-transcribe,gemini-2.5-flash,gemini-3.5-flash,gemini-flash-lite-latest").split(",")

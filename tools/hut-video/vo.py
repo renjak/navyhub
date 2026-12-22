@@ -51,6 +51,7 @@ def tts_take(text, variant, out):
     else: return None, "failed"
     part = d["candidates"][0]["content"]["parts"][0]["inlineData"]; pcm = base64.b64decode(part["data"]); rate = 24000
     if "rate=" in part.get("mimeType", ""): rate = int(part["mimeType"].split("rate=")[1].split(";")[0])
+    pcm = say.clean_pcm(pcm, rate)
     with wave.open(out, "wb") as w: w.setnchannels(1); w.setsampwidth(2); w.setframerate(rate); w.writeframes(pcm)
     return len(pcm) / 2 / rate, None
 def asr(path):

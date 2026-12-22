@@ -29,3 +29,40 @@ dijembatani, lepas 0,05 dtk sebelum yel-yel), bukan sidechain otomatis, agar yel
   = [e]; F1 < 400 & F2 > 3000 = [i]) dan 3× transkripsi; pilih take yang lolos keduanya. "ka-er-i" untuk KRI.
 - Kuota TTS 100 permintaan/hari/model (pulih ≈ 08.00 UTC); percobaan 22 Des memakai ±90.
 - Muat ulang: `loudnorm` dua langkah (VO −16 LUFS, campuran −14 LUFS, TP −1,5), AAC 256k, `-c:v copy`, `-t 82.012` (jangan `-shortest`).
+
+---
+
+# Versi 2 (umpan balik pemilik, 22 Des 2026) — folder `v2/`
+
+Umpan balik atas versi 1: pembuka goyang, alur lompat-lompat, suara kurang resmi, kegiatan tidak perlu dijelaskan satu per satu —
+"narasi hanya di awal dan akhir saja" — dan minta suara **pria yang elegan**. Hasil v2: gambar disusun ulang per tema dan distabilkan;
+narasi pria (Algieba) hanya di pembuka (paragraf 1 naskah pemilik) dan penutup (paragraf 7, "Dirgahayu", semboyan, "Jalesveva Jayamahe");
+tengah video = musik asli + yel-yel kru (62–66 dtk, tidak disentuh). Gambar sesudah detik 37,5 (frame 1117+) disalin dari sumber.
+
+## Pakai (semua skrip membaca `HUT_WORK`, default `tools/hut-video/work`; sumber di `work/src.mp4`)
+```
+python3 v2/prep2.py                         # potong klip, vidstab, retime tepat n frame -> work/edit/clips/*.mkv
+python3 v2/compose2.py                      # EDL + dissolve -> work/edit/video-v2.mp4 (hanya gambar, 2460 frame)
+python3 v2/vo2.py gen p1 c3 m8 n10          # take Algieba (teks polos) + ASR + F0 -> work/takes2/
+python3 v2/pick.py rev "<teks>" a.wav,b.wav "<catatan>"   # banding take oleh model audio (2 putaran acak)
+python3 v2/build2.py HUT-KRI-Alamang-644-v2.mp4           # PLAN (take, detik), ducking, mix, mux -c:v copy; VO_LUFS (default -17.5)
+python3 v2/asr_mix.py work/HUT-KRI-Alamang-644-v2.mp4     # transkripsi 3 jendela: buka / tengah (tanpa narator) / tutup
+```
+`build2.py` dengan take yang sama menghasilkan berkas identik bit-per-bit (md5 audio dan video diperiksa).
+
+## Narasi v2
+Buka (0,95–17,0 dtk): "Diresmikan pada dua puluh Desember dua ribu tiga belas di Batam, ka-er-i Alamang enam empat empat lahir dari karya anak bangsa.
+Mengambil nama pedang pusaka Sulawesi Selatan, simbol kedaulatan dan kewibawaan, kapal cepat rudal ini tangguh menjaga samudra."
+Tutup (67,9–81,0 dtk): "Tiga belas tahun membelah ombak, selalu siaga di garis depan. Dirgahayu, ka-er-i Alamang enam empat empat." · "Cepat, serang, berani." ·
+"Jalesveva Jayamahe." Take terpilih: p1-6, c3-1, m8-1, n10-3 (takes tidak ikut git).
+
+## Pelajaran v2 (22 Des 2026)
+- **Artefak TTS `gemini-3.8-flash-tts`:** setiap take diawali klik ±1 ms dan diakhiri **3960 sampel (0,165 dtk) derau skala penuh** setelah ucapan.
+  Di v1 ini ikut tercampur sebagai letupan singkat di ujung tiap kalimat (terukur di trek VO-saja v1: RMS ujung ≈ tingkat ucapan) dan juga
+  mengacaukan normalisasi level. `say.clean_pcm()` (dipakai `vo.py`, `v2/vo2.py`, `lms-video/vo/say.py`) membuangnya, dijaga tanda tangan; `build2.py`
+  memotongnya lagi untuk take lama. Penilai model audio **tidak** mendeteksinya — ukur sendiri: RMS per 20 ms di ujung klip dan lompatan sampel terbesar.
+- Suara: audisi 8 suara pria dengan penilai model audio (resmi/elegan/berwibawa/alami/tempo/lafal), Algieba 9,47 rata-rata; Charon cadangan.
+  Desis "serang" tajam pada beberapa take (energi >5 kHz 41%); take m8-1 (7%) dipilih. Cek vokal akhir/suku kedua "Jalesveva Jayamahe": pilihan-paksa 4 putaran.
+- Stabilisasi: vidstab smoothing 30 (pembuka) / 15 / 10; ukuran goyang = RMS translasi kumulatif ber-high-pass (px @1280×720) — tidak andal di rentang dengan banyak potongan keras.
+  Retime `minterpolate` bisa kehilangan 2–4 frame: minta n+pad lalu potong tepat n. Potongan di sumber tidak jatuh pada ketukan (17% dalam ±45 ms, acak 20%), jadi susunan baru tidak diselaraskan ke ketukan.
+- Ducking musik −10,5 dB di bawah suara (antisipasi 60 ms, tahan sampai ±0,4 dtk setelah klip); suara −17,5 LUFS di bus sehingga campuran −14,0 LUFS, TP −1,5.
