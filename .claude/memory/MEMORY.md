@@ -21,4 +21,4 @@ Keep under 200 lines. Update project-current-state.md after every production rel
 - [reference-figma.md](reference-figma.md) — Owner's Figma file (UI 2.1.7 import), tools/figma-capture, Starter MCP limit
 - [reference-promo-video.md](reference-promo-video.md) — 60 s promo video v4: concept, owner rules, pipeline (tools/promo-video)
 - [reference-lms-video.md](reference-lms-video.md) — LMS training video: owner rules, voice Zephyr, pipeline, Gemini free-tier TTS limit
-- [reference-hut-video.md](reference-hut-video.md) — HUT ke-13 KRI Alamang-644 video: v10 on owner's 82.7 s cut (crew chant 69.75–74.5 s never narrated over); approved formal narration (Satkat Koarmada I, peresmian Batam 20 Des 2013, …), condensed to fit; voice Algieba
+- [reference-hut-video.md](reference-hut-video.md) — HUT ke-13 KRI Alamang-644 video: v11 on owner's 82.7 s cut (crew chant 69.75–74.5 s never narrated over; no narrated motto at the end); approved formal narration (Satkat Koarmada I, peresmian Batam 20 Des 2013, …), condensed to fit; voice Algieba

@@ -142,3 +142,6 @@ python3 tools/hut-video/v2/build2.py HUT-KRI-Alamang-644-v10.mp4
 Pelajaran v10:
 - Setiap unggahan baru harus diperiksa ulang dari nol (durasi, potongan adegan, level per detik, dan ada-tidaknya suara orang di trek sumber): potongan ini tampak sama, tetapi yel-yel kru yang dulu dibuang muncul lagi.
 - Kalimat klimaks ("Seluruh pelaksanaan tugas …") terpaksa jatuh di adegan mal/bioskop/tarik tambang (55,9–62,3) karena kalimat tiga belas tahun harus selesai sebelum yel-yel; ini sudah disampaikan kepada pemilik.
+
+## Versi 11 (23 Des 2026): tanpa semboyan di akhir
+Pemilik: "Hilangkan bagian 9 dan 10" (narasi "Cepat, Serang, Berani." dan "Jalesveva Jayamahe."). Rencana = v10 tanpa klip `n9` dan `n10`; narasi berakhir di "Dirgahayu, KRI Alamang 644." (74,9–77,4) dan kartu penutup 79–82,7 tanpa suara, seperti di sumbernya. Selebihnya sama dengan v10 (gambar disalin, −14 LUFS, jendela yel-yel −1,6 dB).

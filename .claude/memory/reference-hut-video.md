@@ -64,6 +64,8 @@ is the backup); middle = original music + crew chant only. Mix −14.0 LUFS, TP 
 - **After v10 (23 Dec):** the owner wrote "Tetap harus ada … di bawah jajaran Satuan Kapal Cepat Koarmada I". The phrase was in the
   v10 audio all along; my report table had shortened sentence 1 with "…", so it read as if the phrase had been dropped. The phrase is
   mandatory in every version.
+- **v11 (delivered 23 Dec):** owner: "Hilangkan bagian 9 dan 10" → no narrated motto ("Cepat, Serang, Berani." / "Jalesveva
+  Jayamahe.") at the end; narration ends on "Dirgahayu, KRI Alamang-644." (74.9–77.4 s), end card silent. Otherwise identical to v10.
 - Lesson: "short" means fewer words about the sword's history, not removing the owner's own facts; when shortening, keep every fact from
   the owner's script unless they ask to drop it.
 - How to apply: when the owner sends a newer cut, keep their picture as-is (`-c:v copy`), re-time the same lines to its scenes, keep the
