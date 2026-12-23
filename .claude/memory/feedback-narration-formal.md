@@ -20,3 +20,7 @@ gunakan bahasa formal resmi." Scope in the owner's words: "apapun narasi" (any n
   record only after that (this replaces the earlier "langsung buatkan VO-nya" for that revision; ask if unsure which applies next time).
 - Never use the words "Kapal ini" in narration (owner, 23 Dec 2026: "Jangan pernah gunakan kata kata. Kapal ini"); name the subject
   ("KRI Alamang-644") or restructure the sentence.
+
+**Reporting narration (my inference, 23 Dec 2026):** when telling the owner what was recorded, write every sentence in full. The owner
+reads the reported text as the narration itself; a sentence shortened with "…" in a summary table was taken as a phrase having been
+cut ("Tetap harus ada … di bawah jajaran Satuan Kapal Cepat Koarmada I").
