@@ -159,3 +159,20 @@ Perbaikan `build2.py` (ditemukan pada bangun pertama v12): `loudnorm` pada bus n
 Pelajaran v12:
 - Periksa level tiap klip pada `vo.wav` setiap bangun, bukan hanya transkripsi: transkripsi tetap benar walau satu kalimat 10 dB lebih pelan.
 - Transkripsi otomatis menulis "sepuluh tahun" pada kedua versi; uji pilihan-paksa pada potongan itu (bus narasi dan campuran) memberi "tiga belas" 5/5.
+
+## Versi 13 (23 Des 2026): video diperpanjang menjadi 90 detik
+Koreksi teks pemilik: "Hilangkan kata pemukul" dan paragraf operasi/latihan baru (dua kalimat, 20 dtk; yang lama 11 dtk). Narasi itu tidak muat di 82,7 dtk; pemilik menjawab "Perpanjang 90 detik". Video diperpanjang di sini karena pemilik tidak mengirim potongan baru.
+
+Bahan perpanjangan (`v2/match.py` membandingkan potongan terbaru dengan potongan 96 dtk pemilik yang lama dan mendaftar gambar yang hanya ada di potongan lama):
+- `v2/extend_video.py` (resep per nomor frame, 50 fps): +103 frame tembakan meriam dan +113 frame transisi kilat + personel memberi isyarat dari lambung kapal, keduanya dari potongan 96 dtk di tempat pemilik dulu memasangnya; +12 dan +12 frame tahan dua foto diam; = +240 frame (4,800 dtk) sebelum yel-yel; +126 frame tahan kartu penutup yang diam. Hasil 4500 frame = 90,00 dtk. Gambar dienkode ulang sekali (x264 CRF 16, PSNR 45–57 dB terhadap berkas pemilik); sejak versi ini gambar bukan lagi salinan bit-per-bit.
+- `v2/extend_audio.py`: musiknya tepat 150 bpm (birama 1,6000 dtk; korelasi gelombang memuncak di 4,8000 dtk), jadi tiga birama diulang pada 35,63 dtk dengan cross-fade 30 ms; ujung yang sudah senyap ditambah sampai 90,000 dtk. Suara dan gambar sesudah sambungan bergeser sama persis (4,800 dtk), jadi yel-yel tetap sinkron.
+- `build2.py` dijalankan dengan `HUT_SRC=<ext90.wav>` (hanya suara), `HUT_VIDEO=<ext90-video.mp4>`, `HUT_DUR=90.0`, `HUT_CHANT="74.4,79.4"`.
+
+Narasi (9 kalimat; kalimat "menegakkan hukum dan menjaga kedaulatan" tidak dimuat karena butuh ±100 dtk): `z1-3` ×1,08 (jeda dalam ≤0,28) 8,10 · `w2-2` ×1,04 20,09 · `z3-1` ×1,05 30,03 · `z4-3` ×1,02 38,49 · `w5-1` ×1,04 51,14 · `w6-1` ×1,08 60,52 · `w7-1` ×1,08 68,11 · yel-yel 74,55–79,30 · `w8a` 79,60 · `w8b` 86,40. Tempo per klip dipilih agar laju tiap kalimat 14,0–15,5 huruf/dtk (tidak melebihi laju tercepat versi 11).
+
+Yang belum cocok: urutan gambar pemilik (latihan → operasi → baksos) berbeda dari urutan teks baru (operasi → latihan → baksos) dan blok baksos hanya 6 dtk, sehingga kalimat latihan tempur (0:38–0:51) jatuh di gambar baksos dan kalimat baksos (0:51–1:00) di gambar kapal/Ramadan.
+
+Pelajaran v13:
+- Pemeriksa audio (model) tidak bisa menilai sambungan musik: sambungan yang sengaja dibuat salah (4,6 dtk, tanpa cross-fade) juga dinilai "mulus". Pakai ukuran: posisi ketukan sebelum/sesudah sambungan (−6 ms di v13; kontrol salah −198 ms).
+- Uji pilihan-paksa untuk nomor lambung condong ke jawaban pertama: take `z1-1`, yang transkripsi terbuka `vo2.py` tulis "enam ratus empat puluh empat", juga dijawab "enam empat empat" 5/5. Pegang transkripsi terbuka dan panjang frasa (0,71 dtk hanya muat "enam empat empat").
+- Jangan pakai pola `cd X && ( … ) & ( … ) & wait`: subshell kedua berjalan di direktori semula.

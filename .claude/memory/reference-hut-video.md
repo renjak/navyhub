@@ -77,6 +77,12 @@ is the backup); middle = original music + crew chant only. Mix −14.0 LUFS, TP 
   without "sebagai kekuatan pemukul", z3 + z4 = the two new sentences; z1-3, z3-1/z3-3, z4-1..3 are clean). The revised 9-sentence
   text (law-and-sovereignty kept as its own sentence, my default) was sent for confirmation. It needs a video of ~100 s (~92 s
   without the law sentence) when the VO starts after the logo and the chant stays clear; the cut is 82.7 s. Waiting for the owner.
+- **v13 (delivered 23 Dec, late):** owner answered "Perpanjang 90 detik" → 90.00 s video built here from the 82.7 s cut: +4.8 s in the
+  ops/training block (cannon-firing shot and "hailing" shot re-inserted from the owner's own earlier 96 s cut, two still photos held
+  0.24 s longer), +2.5 s end-card hold, music lengthened by repeating three bars at 35.6 s. Narration = 9 sentences, VO from 8.1 s,
+  chant (now 74.55–79.30 s) clear; my extra "menegakkan hukum dan menjaga kedaulatan" sentence left out (does not fit in 90 s).
+  Told the owner that the "latihan tempur" sentence falls on baksos pictures and offered to lay the same VO on a 90 s cut of their own.
+  Owner's verdict on v13: not yet known.
 - Lesson: "short" means fewer words about the sword's history, not removing the owner's own facts; when shortening, keep every fact from
   the owner's script unless they ask to drop it.
 - How to apply: when the owner sends a newer cut, keep their picture as-is (`-c:v copy`), re-time the same lines to its scenes, keep the
