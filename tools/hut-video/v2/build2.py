@@ -150,4 +150,9 @@ db = lambda a: 20 * np.log10(np.sqrt(np.mean(a ** 2)) + 1e-12)
 print("seg   music-gain-under-voice(dB)")
 for sid, _, a, b in timeline:
     A, B = int(a * SR), int(b * SR); print(f"{sid:4s} {20 * np.log10(np.mean(gain_a[A:B])):6.1f}")
-if DUR < 83: cw = (int(62.0 * SR), int(66.0 * SR)); print("chant window 62-66 s gain: %.1f dB (should be about %.1f)" % (20 * np.log10(np.mean(gain_a[cw[0]:cw[1]])), MUSIC_BASE_DB))
+CHANT = os.environ.get("HUT_CHANT", "62,66" if 81.5 < DUR < 82.5 else "")  # "from,to" in seconds: crew chant in the source that no narration may cover
+if CHANT:
+    c0, c1 = [float(v) for v in CHANT.split(",")]; cw = (int(c0 * SR), int(c1 * SR))
+    print("chant window %.2f-%.2f s gain: %.1f dB (should be about %.1f)" % (c0, c1, 20 * np.log10(np.mean(gain_a[cw[0]:cw[1]])), MUSIC_BASE_DB))
+    for sid, _, a, b in timeline:
+        if a < c1 and b > c0: print("WARNING: narration clip %s (%.2f-%.2f) overlaps the chant window" % (sid, a, b))

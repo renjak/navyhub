@@ -122,3 +122,23 @@ Pelajaran v9:
 - Yang dipotong saat memadatkan harus kata-kata sambung, bukan isi kalimat yang diminta pemilik: "tugas pokok" tanpa uraiannya terasa terpotong.
 - `vo2.py gen <id>` memakai ulang berkas take yang sudah ada; untuk take baru dari teks yang sama pakai id baru (`y1`), jangan `gen` ulang id lama.
 - Pemeriksaan pilihan-paksa pada campuran dengan musik bisa keliru soal bunyi awal nama kapal; ulangi pada take mentah, dengan satu take yang sudah diketahui salah sebagai pembanding.
+
+## Versi 10 (23 Des 2026): potongan 82,7 dtk, yel-yel kru kembali
+Pemilik mengunggah potongan baru ("Pakai ini yang baru"): 82,685 dtk / 4134 frame. Dibanding potongan 77 dtk: bagian awal lebih panjang 5 dtk (logo 0–7,9; kapal dari udara 7,9–12,7; haluan 21,1–25,3; latihan 28,5–31,3), semua adegan sesudah 31,3 bergeser tepat +5,0 dtk, dan adegan seluruh kru di geladak (69,0–77,4) kini memuat yel-yel kru 69,75–74,5 lalu tepuk tangan sampai ±78,5; musik memudar 65–69,5; kartu penutup 79–82,7 tanpa suara.
+
+Narasi = teks v9, ditata ulang: kalimat bakti sosial kembali ke `w5-1` (frasa "bakti sosial dan bakti kesehatan" jatuh 41,65–43,7, tepat di spanduk 41,7–43,8), dan take penutup `w8-1` dibelah pada jedanya supaya yel-yel tidak tertimpa: "Selama tiga belas tahun … menjaga samudra." sebelum yel-yel, "Dirgahayu, KRI Alamang 644." sesudahnya.
+
+```
+python3 tools/hut-video/v2/tempo.py 1.04 takes2/y1-2.wav            # take lain sudah ada sebagai T-*.wav
+ffmpeg -i takes2/T-w8-1.wav -t 6.50 -af "afade=t=out:st=6.44:d=0.06" -c:a pcm_s16le takes2/T-w8a-1.wav
+ffmpeg -ss 6.70 -i takes2/T-w8-1.wav -af "afade=t=in:st=0:d=0.05" -c:a pcm_s16le takes2/T-w8b-1.wav
+HUT_WORK=<kerja> HUT_SRC=<video> HUT_VIDEO=<video> HUT_DUR=82.685 HUT_DEESS="-4,4,8" HUT_CHANT="69.6,74.6" \
+HUT_PLAN='[["y1","takes2/T-y1-2.wav",1.2,0.0,0.30,0.30,0.0],["w2","takes2/T-w2-2.wav",15.85,0.0,null,0.30,0.0],["w3","takes2/T-w3b-1.wav",25.95,0.0,null,0.30,0.0],["w5","takes2/T-w5-1.wav",37.9,0.0,null,0.30,0.0],["w6","takes2/T-w6-1.wav",47.6,0.0,null,0.35,0.0],["w7","takes2/T-w7-1.wav",55.9,0.0,null,0.30,0.0],["w8a","takes2/T-w8a-1.wav",63.0,0.0,null,0.30,0.0],["w8b","takes2/T-w8b-1.wav",74.9,0.0,null,0.30,0.0],["n9","takes2/T-m8-1.wav",78.3,0.5,null,0.30,0.0],["n10","takes2/T-n10-3.wav",80.45,1.0,null,0.45,0.0]]' \
+python3 tools/hut-video/v2/build2.py HUT-KRI-Alamang-644-v10.mp4
+```
+
+`HUT_CHANT="dari,sampai"` (baru) memeriksa bahwa musik asli tidak diturunkan pada jendela yel-yel dan memperingatkan bila ada klip narasi yang menimpanya. Hasil v10: gain jendela −1,6 dB, bus narasi senyap di 69,6–74,7.
+
+Pelajaran v10:
+- Setiap unggahan baru harus diperiksa ulang dari nol (durasi, potongan adegan, level per detik, dan ada-tidaknya suara orang di trek sumber): potongan ini tampak sama, tetapi yel-yel kru yang dulu dibuang muncul lagi.
+- Kalimat klimaks ("Seluruh pelaksanaan tugas …") terpaksa jatuh di adegan mal/bioskop/tarik tambang (55,9–62,3) karena kalimat tiga belas tahun harus selesai sebelum yel-yel; ini sudah disampaikan kepada pemilik.

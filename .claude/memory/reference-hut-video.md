@@ -56,6 +56,11 @@ is the backup); middle = original music + crew chant only. Mix −14.0 LUFS, TP 
   pemukul". Restored in full ("… untuk melumpuhkan kapal permukaan lawan serta menjaga keamanan laut", take y1-2); the extra ~5.6 s
   was absorbed by v8's music-only gap, lines 2–5 moved ~4 s later, baksos line re-recorded subject-first (x5-2). Lesson (mine): when
   condensing for time, trim connectives, never the substance of a sentence the owner asked for. Feedback on v9: none yet.
+- **v10 (delivered 23 Dec):** the owner uploaded another cut ("Pakai ini yang baru"): 82.685 s, front 5 s longer, every scene after
+  31.3 s shifted +5.0 s, and the crew chant is back (69.75–74.5 s, then applause; music fades 65–69.5; silent end card 79–82.7).
+  Same text as v9; baksos line back to the approved order (w5-1, lands on the banner); the closing take is split so "Selama tiga
+  belas tahun…" ends before the chant and "Dirgahayu…" follows it. Never narrate over the crew chant (`HUT_CHANT` check in build2).
+  Known weak spot told to the owner: the climax sentence falls on the mall/cinema/tug-of-war shots. Feedback on v10: none yet.
 - Lesson: "short" means fewer words about the sword's history, not removing the owner's own facts; when shortening, keep every fact from
   the owner's script unless they ask to drop it.
 - How to apply: when the owner sends a newer cut, keep their picture as-is (`-c:v copy`), re-time the same lines to its scenes, keep the
