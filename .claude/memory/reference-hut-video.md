@@ -33,6 +33,12 @@ is the backup); middle = original music + crew chant only. Mix −14.0 LUFS, TP 
   **v6** = same as v5 but opening `k1-2`: "Diresmikan di Batam pada 20 Desember 2013, KRI Alamang 644 menyandang nama pedang pusaka
   Bugis Makassar, simbol kedaulatan dan kewibawaan." Not included (owner never confirmed / asked): "KCR keempat buatan PT Palindo
   Marine" (reference audio) and "lahir dari karya anak bangsa" (original script) — offered as optional additions. Feedback on v6: none yet.
+- **Owner corrections after v6 (23 Dec, several messages):** opening must start with the subject "KRI Alamang-644" (not "Diresmikan …");
+  the exercises get only a title (owner: "latihan profesi" or a good title; no "menembak", no "di geladak"); law enforcement: do not
+  mention "penangkapan kapal" (already covered), add "jaga kedaulatan"; bakti sosial: there was also **bakti kesehatan**, add
+  "sebagai wujud …"; pembinaan personel: do not list the activities, "jiwa korsa" is fine; add a **closing climax sentence** after the
+  narration and before the "13 tahun" line; make everything flow; formal official language (see feedback-narration-formal.md);
+  **text first, then record**. v7 (three lines re-recorded) was built but not sent because these corrections arrived mid-work.
 - Lesson: "short" means fewer words about the sword's history, not removing the owner's own facts; when shortening, keep every fact from
   the owner's script unless they ask to drop it.
 - How to apply: when the owner sends a newer cut, keep their picture as-is (`-c:v copy`), re-time the same lines to its scenes, keep the

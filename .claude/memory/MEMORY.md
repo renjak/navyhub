@@ -10,6 +10,7 @@ Keep under 200 lines. Update project-current-state.md after every production rel
 - [feedback-release-naming.md](feedback-release-naming.md) — Branch/Preview per version `versi-X-Y-Z`, no feature names
 - [feedback-language-ui.md](feedback-language-ui.md) — Bahasa Indonesia UI except side menu + greeting; demo opens on Telemetri
 - [feedback-secrets.md](feedback-secrets.md) — Never use keys pasted in chat; env vars / credential form only
+- [feedback-narration-formal.md](feedback-narration-formal.md) — Any narration: formal official Indonesian, flowing, subject-first; full text to owner before recording
 
 ## Project
 - [project-current-state.md](project-current-state.md) — Production = 2.2.1 (8f6c482); release history, applied migrations, open items
