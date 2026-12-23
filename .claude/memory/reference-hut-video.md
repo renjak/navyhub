@@ -1,6 +1,6 @@
 ---
 name: reference-hut-video
-description: HUT ke-13 KRI Alamang-644 video — owner's upload + script, v1 (Zephyr, per-paragraph narration) and v2 (re-edited picture, male voice Algieba, narration only at start and end), pipeline and TTS lessons
+description: HUT ke-13 KRI Alamang-644 video — v1…v5 history, owner's narration concept (short history → operasi & latihan tempur → penangkapan → bakti sosial → pembinaan personel), firm male voice Algieba, pipeline and TTS lessons
 type: reference
 ---
 
@@ -14,13 +14,29 @@ formal enough, activities should not be explained one by one, "narasi hanya di a
 **v2** (delivered same day, `HUT-KRI-Alamang-644-v2.mp4` + `-v2-VO-saja.mp3`): picture re-ordered by theme and stabilised (vidstab; opening
 = steadiest ship shots), length kept 82.012 s/2460 frames, frames 1117+ copied from the source; narration = owner's paragraph 1 as opening
 and paragraph 7 + "Dirgahayu" + "Cepat, serang, berani." + "Jalesveva Jayamahe." as closing; voice **Algieba** (best of 8 male voices; Charon
-is the backup); middle = original music + crew chant only. Mix −14.0 LUFS, TP −1.5. Owner feedback on v2: none yet.
+is the backup); middle = original music + crew chant only. Mix −14.0 LUFS, TP −1.5.
 
-- Owner decisions: narration only at the beginning and end; formal/official tone; elegant male voice; no per-activity explanations.
+**23 Dec 2026 — the owner changed direction (this supersedes "narration only at start and end"):**
+- Uploaded a reference narration (mp3, "Sejarah Alamang": the Bugis-Makassar sword, symbol of kemakmuran/kedaulatan/kewibawaan) to base the
+  opening on, and wanted the VO text for correction first. Its shipbuilder / "KCR keempat" claims were only heard by ASR and never confirmed
+  by the owner → not used.
+- **Narration concept (owner's words, authoritative):** history opening must NOT be long → "telah melaksanakan berbagai operasi dan
+  latihan tempur" → "penangkapan kapal aktivitas ilegal" → "melaksanakan kegiatan bakti sosial sesuai perintah pimpinan" → "di sela-sela
+  operasi dan kegiatan melaksanakan pembinaan personel". **Operation names must not be mentioned.** Voice: "tegas berwibawa pria"; make the
+  VO directly, do not wait for text approval.
+- v3 (second upload, 95.83 s; narration followed the video's own order) → owner: "Narasi nya masih belum sesuai". v4 = I re-ordered the
+  picture to the concept. Then the owner uploaded their own newest re-cut (96.153 s, 50 fps, 4807 frames, already in concept order):
+  **v5** = that picture untouched (video stream md5 identical) + narration h2-2 / t2-2 / t3-2 / t4-1 / q1-1 / c3-1 / m8-1 / n10-3; plan,
+  onsets and build command are in `tools/hut-video/README.md` ("Versi 4 dan 5"). Owner feedback on v5: none yet.
+- How to apply: when the owner sends a newer cut, keep their picture as-is (`-c:v copy`), re-time the same lines to its scenes, keep the
+  crew chant/cheer and the logo sting unducked, and only say what is visible or what the owner stated.
+- Still valid from v2: formal/official tone; no activity-by-activity commentary beyond the concept lines.
 - **TTS artefact:** every `gemini-3.8-flash-tts` take starts with a ~1 ms click and ends with 3960 samples (0.165 s) of full-scale noise
   after the speech. v1 contained these as short bursts at the end of each sentence (audio-model review did not notice). Removed in v2 by
   `say.clean_pcm()`; always measure RMS at clip ends instead of trusting an audio-model review.
 - Plain text only per paragraph (style prefixes get read aloud); "!" makes a shrill register; keep "ka-er-i" for KRI; check final vowel/syllable
   of "Jalesveva Jayamahe" with a forced-choice audio-model question (4 passes); pick takes with low >5 kHz energy for sibilant words ("serang").
 - TTS quota ≈100 requests/day/model (resets ≈08:00 UTC); 22 Dec used ≈90+ before v2 audition, so plan takes sparingly.
+- Sibilance: the opening take was ~5 dB hotter above 5 kHz than the rest → `HUT_DEESS="-4,4,8"` in `build2.py` (off by default). The audio-model
+  reviewer cannot reliably A/B sibilance (reasons flip with order); use the per-clip HF measurement.
 - The source video's own end card text ("TERIMA KASIH ATAS 13 TAHUN PENGABDIAN…") is clipped at the frame edges (baked in the source; not changed).

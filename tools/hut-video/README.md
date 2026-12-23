@@ -71,3 +71,21 @@ Tutup (67,9–81,0 dtk): "Tiga belas tahun membelah ombak, selalu siaga di garis
 Pemilik mengunggah potongan baru dan meminta narasi sesuai kegiatan (urutan: sejarah singkat, bakti sosial, operasi/latihan tempur, pembinaan personel), suara pria tegas berwibawa.
 Gambar dipakai apa adanya (`-c:v copy`); `build2.py` dengan `HUT_SRC`, `HUT_VIDEO`, `HUT_DUR=95.828`, `HUT_PLAN` (take + detik mulai). Sorak "Number one!" ±69–74 dtk dan hening digital 78–85 dtk dihormati.
 Narasi: s1 0,8 · s2 14,7 (bakti sosial) · s3 28,5 (tempur) · s4 43,3 (Ramadan/kebersamaan) · penutup 75,0 / 83,0 / 85,3. Suara Algieba (paling mirip narator referensi menurut penilai audio).
+
+## Versi 4 dan 5 (23 Des 2026): urutan narasi menurut konsep pemilik
+Koreksi pemilik atas v3: "narasi belum sesuai". Konsep yang berlaku: sejarah **singkat** → telah melaksanakan berbagai operasi dan latihan tempur → penangkapan kapal pelaku aktivitas ilegal → bakti sosial sesuai perintah pimpinan → di sela-sela operasi dan kegiatan, pembinaan personel. Nama operasi tidak disebut. Suara pria tegas berwibawa (Algieba).
+- **v4**: blok gambar video kedua disusun ulang mengikuti konsep (`t1`–`t4` di `vo2.py`).
+- **v5**: pemilik mengunggah potongan revisi terbaru (96,153 dtk, 50 fps, 4807 frame) yang urutannya sudah sesuai konsep, jadi gambar disalin apa adanya (md5 stream video sama dengan sumber) dan hanya narasi yang ditempatkan.
+
+Penempatan v5 (detik mulai → adegan): `h2-2` 0,7 (kapal dari udara, selesai 9,5 sebelum dentuman senapan mesin di 10) · `t2-2` 13,1 ("penembakan meriam" jatuh di meriam 17,8–20,6; "latihan prajurit di geladak" di 20,6) · `t3-2` 22,3 (malam, kapal tangkapan 24,3, foto penangkapan 24,9–27,3) · `t4-1` 28,2 (lambung, perahu nelayan, penyerahan bantuan 31,6–35,6) · `q1-1` 41,2 (judul "ramadan mubarak", doa 44,5–48,6, makan bersama 48,6–54) · `c3-1` 77,9 (RIB + kartu "Terima kasih" 82,8–85,9; sorak kru 68–78 dibiarkan utuh) · `m8-1` 91,3 dan `n10-3` 93,55 (lambang berwarna, sesudah sting logo 86,7–91).
+
+```
+HUT_WORK=<kerja> HUT_SRC=<video> HUT_VIDEO=<video> HUT_DUR=96.153 HUT_DEESS="-4,4,8" \
+HUT_PLAN='[["h2","takes2/h2-2.wav",0.7,0.0,null,0.25,0.0],["t2","takes2/t2-2.wav",13.1,0.0,null,0.35,0.0],["t3","takes2/t3-2.wav",22.3,0.0,null,0.35,0.0],["t4","takes2/t4-1.wav",28.2,0.0,null,0.35,0.0],["q1","takes2/q1-1.wav",41.2,0.0,null,0.35,0.0],["c3","takes2/c3-1.wav",77.9,0.0,null,0.30,0.0],["n9","takes2/m8-1.wav",91.3,0.5,null,0.30,0.0],["n10","takes2/n10-3.wav",93.55,1.0,null,0.45,0.0]]' \
+python3 tools/hut-video/v2/build2.py HUT-KRI-Alamang-644-v5.mp4
+```
+
+Pelajaran v5:
+- `HUT_DEESS="ambang_dB,rasio,maks_dB"` menyalakan peredam desis pita-terpisah (>5 kHz) pada bus narasi. Take pembuka `h2-2` punya puncak desis +7 dB di atas rata-rata ucapan (take lain +1…+3); dengan `-4,4,8` menjadi +0,6 dan take lain −1…−2. Default mati, sehingga v2–v4 tetap dapat direproduksi.
+- Penilai audio tidak konsisten membedakan dua versi yang hanya berbeda di desis (alasan berbalik saat urutan ditukar); pakai ukuran pita tinggi per klip, bukan penilaian model.
+- Baris sejarah harus pendek (≤ 9 dtk) agar selesai sebelum efek tembakan; ukur jeda antarfrasa tiap take supaya kata kunci jatuh pada adegannya.

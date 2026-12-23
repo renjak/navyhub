@@ -6,6 +6,13 @@ import say, prosody
 WORK = os.path.abspath(os.environ.get("HUT_WORK", os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "work"))); TK = os.path.join(WORK, "takes2"); os.makedirs(TK, exist_ok=True)
 MODEL = "gemini-3.8-flash-tts"; VOICE = os.environ.get("HUT_VOICE", "Algieba")
 SEGS = {
+ "h1": "Alamang, pedang pusaka Bugis Makassar, simbol kemakmuran, kedaulatan, dan kewibawaan. Nama itu kini disandang ka-er-i Alamang.",
+ "h2": "Alamang, pedang pusaka Bugis Makassar, simbol kedaulatan dan kewibawaan. Nama itu kini disandang ka-er-i Alamang enam empat empat.",
+ "q1": "Di sela-sela operasi dan kegiatan, pembinaan personel tetap dilaksanakan: menyambut bulan Ramadan, berdoa dan bersantap bersama, hingga kebersamaan yang mempererat jiwa korsa.",
+ "t1": "Alamang, pedang pusaka tanah Bugis dan Makassar, simbol kemakmuran, kedaulatan, dan kewibawaan. Nama itu kini disandang ka-er-i Alamang enam empat empat.",
+ "t2": "Ka-er-i Alamang telah melaksanakan berbagai operasi dan latihan tempur, dari penembakan meriam hingga latihan prajurit di geladak.",
+ "t3": "Menegakkan hukum di laut melalui penangkapan kapal pelaku aktivitas ilegal.",
+ "t4": "Melaksanakan kegiatan bakti sosial sesuai perintah pimpinan, menyapa para nelayan di tengah laut.",
  "s1": "Alamang, pedang pusaka tanah Bugis dan Makassar, simbol kemakmuran, kedaulatan, dan kewibawaan. Dari makna itulah, ka-er-i Alamang enam empat empat menyandang namanya.",
  "s2": "Sesuai perintah pimpinan, bakti sosial dilaksanakan, menyapa masyarakat hingga para nelayan di tengah laut.",
  "s3": "Kesiapan tempur terus diasah melalui berbagai operasi dan latihan tempur, dari penembakan meriam hingga latihan prajurit di geladak.",
@@ -28,7 +35,7 @@ SEGS = {
  "c3": "Tiga belas tahun membelah ombak, selalu siaga di garis depan. Dirgahayu, ka-er-i Alamang enam empat empat.",
  "n10": "Jalesveva Jayamahe.",
 }
-NT = {"s1": 3, "s2": 2, "s3": 2, "s4": 2, "n9": 3, "n10": 4, "o1": 7, "c3": 4, "p1": 6}  # takes per segment (default 3)
+NT = {"h1": 2, "h2": 2, "q1": 2, "t1": 2, "t2": 2, "t3": 2, "t4": 2, "s1": 3, "s2": 2, "s3": 2, "s4": 2, "n9": 3, "n10": 4, "o1": 7, "c3": 4, "p1": 6}  # takes per segment (default 3)
 def norm(s):
     s = s.lower()
     s = re.sub(r"\bka[\s-]*er[\s-]*i\b|\bkari\b|\bkarei\b|\bk\.?r\.?i\.?\b", "kri", s)

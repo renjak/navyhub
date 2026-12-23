@@ -4,7 +4,7 @@
 untouched video stream. Usage: build.py [out.mp4]"""
 import json, os, re, subprocess, sys, wave
 import numpy as np
-HERE = os.path.dirname(os.path.abspath(__file__)); os.chdir(HERE)
+HERE = os.path.abspath(os.environ.get("HUT_WORK", os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "work"))); os.chdir(HERE)
 SR = 48000; DUR = float(os.environ.get("HUT_DUR", "82.012")); SRC = os.environ.get("HUT_SRC", "src.mp4")
 OUT = sys.argv[1] if len(sys.argv) > 1 else "HUT-KRI-Alamang-644-v2.mp4"
 # id, wav, speech onset in the video (s), gain dB, max internal pause (s) or None, release of the ducking after this clip (s)
@@ -28,6 +28,22 @@ def clean_take(x, sr, name=""):
     else: print("WARNING: no TTS trailer found in", name)
     x[:int(0.003 * sr)] = 0.0
     return x
+def deess(x, sr, split=(4200.0, 5600.0), thr_rel_db=-11.0, ratio=3.0, max_red_db=7.0):
+    """Gentle split-band de-esser (zero phase). The band above ~5 kHz is turned down only while its level exceeds
+    (active speech RMS + thr_rel_db); at most max_red_db. Returns (y, reduction_dB_per_sample)."""
+    n = len(x); X = np.fft.rfft(x); f = np.fft.rfftfreq(n, 1 / sr)
+    w = np.clip((f - split[0]) / (split[1] - split[0]), 0, 1); w = 0.5 - 0.5 * np.cos(np.pi * w)
+    hf = np.fft.irfft(X * w, n); lf = x - hf
+    k = int(0.004 * sr); env = np.sqrt(np.convolve(hf ** 2, np.ones(k) / k, mode="same") + 1e-12)
+    fr = int(0.02 * sr); m = n // fr; rms = np.sqrt(np.mean(x[:m * fr].reshape(m, fr) ** 2, axis=1)); ref = np.sqrt(np.mean(rms[rms > 0.02] ** 2)) if (rms > 0.02).any() else 0.1
+    over = 20 * np.log10(env / (ref * 10 ** (thr_rel_db / 20)) + 1e-12); red = np.clip(over * (1 - 1 / ratio), 0, max_red_db)
+    # smooth the gain: fast attack (1 ms), slower release (35 ms), run at 1 kHz control rate
+    c = int(sr / 1000); r = red[:n // c * c].reshape(-1, c).max(axis=1); g = np.zeros(len(r)); cur = 0.0
+    for i in range(len(r)):
+        tau = 0.001 if r[i] > cur else 0.035
+        cur += (r[i] - cur) * (1 - np.exp(-0.001 / tau)); g[i] = cur
+    ga = np.interp(np.arange(n) / sr, (np.arange(len(g)) + 0.5) / 1000, g)
+    return lf + hf * 10 ** (-ga / 20), ga
 def to48(x, sr):
     if sr == SR: return x
     p = subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "f64le", "-ar", str(sr), "-ac", "1", "-i", "-", "-f", "f64le", "-ar", str(SR), "-ac", "1", "-af", "aresample=resampler=soxr", "-"],
@@ -80,7 +96,11 @@ with wave.open(raw, "wb") as w: w.setnchannels(1); w.setsampwidth(2); w.setframe
 # ---- VO chain: EQ + compression (ffmpeg), light room reverb (numpy), two-pass loudnorm to -16 LUFS
 EQ = "highpass=f=85,lowpass=f=15000,equalizer=f=250:t=q:w=1:g=-1.5,equalizer=f=3200:t=q:w=1:g=2.2,acompressor=threshold=0.0501:ratio=3:attack=8:release=150:makeup=1"
 run(["ffmpeg", "-y", "-loglevel", "error", "-i", raw, "-af", EQ, "-ar", str(SR), "-ac", "1", "vo-eq.wav"])
-x, _ = load("vo-eq.wav"); rng = np.random.default_rng(7); n = int(0.95 * SR); t = np.arange(n) / SR
+x, _ = load("vo-eq.wav")
+if os.environ.get("HUT_DEESS", "0") != "0":      # "thr_rel_dB,ratio,max_reduction_dB", e.g. "-4,4,8"; "0" = off (v2 was built without)
+    _t, _r, _m = (float(v) for v in os.environ["HUT_DEESS"].split(","))
+    x, _ga = deess(x, SR, thr_rel_db=_t, ratio=_r, max_red_db=_m); print("de-esser: max reduction %.1f dB, active %.1f s" % (_ga.max(), (_ga > 1.0).sum() / SR))
+rng = np.random.default_rng(7); n = int(0.95 * SR); t = np.arange(n) / SR
 spec = rng.standard_normal(n // 2 + 1) + 1j * rng.standard_normal(n // 2 + 1); fq = np.fft.rfftfreq(n, 1 / SR)
 band = np.exp(-0.5 * (np.log2(np.maximum(fq, 1) / 1400) / 1.5) ** 2); ir = np.fft.irfft(spec * band, n) * np.exp(-6.9 * t / 0.55)
 ir = np.concatenate([np.zeros(int(0.014 * SR)), ir]); ir /= np.sqrt(np.sum(ir ** 2))
