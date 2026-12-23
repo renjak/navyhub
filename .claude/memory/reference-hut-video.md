@@ -27,7 +27,14 @@ is the backup); middle = original music + crew chant only. Mix −14.0 LUFS, TP 
 - v3 (second upload, 95.83 s; narration followed the video's own order) → owner: "Narasi nya masih belum sesuai". v4 = I re-ordered the
   picture to the concept. Then the owner uploaded their own newest re-cut (96.153 s, 50 fps, 4807 frames, already in concept order):
   **v5** = that picture untouched (video stream md5 identical) + narration h2-2 / t2-2 / t3-2 / t4-1 / q1-1 / c3-1 / m8-1 / n10-3; plan,
-  onsets and build command are in `tools/hut-video/README.md` ("Versi 4 dan 5"). Owner feedback on v5: none yet.
+  onsets and build command are in `tools/hut-video/README.md` ("Versi 4 dan 5").
+- **Owner feedback on v5: "Loh mana bagian awal yang di resmikan di mana tanggal brp dll?"** — the opening MUST state the inauguration
+  place and date from the owner's original script (**diresmikan di Batam, 20 Desember 2013**); I had dropped it while shortening.
+  **v6** = same as v5 but opening `k1-2`: "Diresmikan di Batam pada 20 Desember 2013, KRI Alamang 644 menyandang nama pedang pusaka
+  Bugis Makassar, simbol kedaulatan dan kewibawaan." Not included (owner never confirmed / asked): "KCR keempat buatan PT Palindo
+  Marine" (reference audio) and "lahir dari karya anak bangsa" (original script) — offered as optional additions. Feedback on v6: none yet.
+- Lesson: "short" means fewer words about the sword's history, not removing the owner's own facts; when shortening, keep every fact from
+  the owner's script unless they ask to drop it.
 - How to apply: when the owner sends a newer cut, keep their picture as-is (`-c:v copy`), re-time the same lines to its scenes, keep the
   crew chant/cheer and the logo sting unducked, and only say what is visible or what the owner stated.
 - Still valid from v2: formal/official tone; no activity-by-activity commentary beyond the concept lines.

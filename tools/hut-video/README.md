@@ -89,3 +89,8 @@ Pelajaran v5:
 - `HUT_DEESS="ambang_dB,rasio,maks_dB"` menyalakan peredam desis pita-terpisah (>5 kHz) pada bus narasi. Take pembuka `h2-2` punya puncak desis +7 dB di atas rata-rata ucapan (take lain +1…+3); dengan `-4,4,8` menjadi +0,6 dan take lain −1…−2. Default mati, sehingga v2–v4 tetap dapat direproduksi.
 - Penilai audio tidak konsisten membedakan dua versi yang hanya berbeda di desis (alasan berbalik saat urutan ditukar); pakai ukuran pita tinggi per klip, bukan penilaian model.
 - Baris sejarah harus pendek (≤ 9 dtk) agar selesai sebelum efek tembakan; ukur jeda antarfrasa tiap take supaya kata kunci jatuh pada adegannya.
+
+## Versi 6 (23 Des 2026): pembuka memuat peresmian
+Koreksi pemilik atas v5: "mana bagian awal yang diresmikan di mana, tanggal berapa, dll?" Kalimat peresmian dari naskah asli pemilik (Batam, 20 Desember 2013) hilang saat pembuka dipersingkat. Pembuka diganti `k1-2` (11 dtk, mulai 0,5): "Diresmikan di Batam pada dua puluh Desember dua ribu tiga belas, KRI Alamang 644 menyandang nama pedang pusaka Bugis Makassar, simbol kedaulatan dan kewibawaan." Sisa rencana sama dengan v5 (ganti entri pertama `HUT_PLAN` menjadi `["k1","takes2/k1-2.wav",0.5,0.0,null,0.25,0.0]`). Ekor kalimat menimpa ±1,5 dtk awal tembakan senapan mesin (10–12 dtk).
+- TTS membaca "enam empat empat" sebagai "enam ratus empat puluh empat" pada 2 dari 3 take `k1`; selalu periksa kolom transkripsi dan tanya ulang penilai audio (kota, tanggal, nomor) sebelum dipakai.
+- Jangan membuang fakta dari naskah pemilik saat mempersingkat: tempat dan tanggal peresmian wajib ada di pembuka.

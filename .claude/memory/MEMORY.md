@@ -20,4 +20,4 @@ Keep under 200 lines. Update project-current-state.md after every production rel
 - [reference-figma.md](reference-figma.md) — Owner's Figma file (UI 2.1.7 import), tools/figma-capture, Starter MCP limit
 - [reference-promo-video.md](reference-promo-video.md) — 60 s promo video v4: concept, owner rules, pipeline (tools/promo-video)
 - [reference-lms-video.md](reference-lms-video.md) — LMS training video: owner rules, voice Zephyr, pipeline, Gemini free-tier TTS limit
-- [reference-hut-video.md](reference-hut-video.md) — HUT ke-13 KRI Alamang-644 video: v5 on owner's newest cut; narration concept order, no operation names, firm male voice Algieba; TTS lessons
+- [reference-hut-video.md](reference-hut-video.md) — HUT ke-13 KRI Alamang-644 video: v6 on owner's newest cut; opening must state inauguration (Batam, 20 Des 2013); concept order, no operation names, voice Algieba
