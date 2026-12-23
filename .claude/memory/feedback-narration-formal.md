@@ -18,3 +18,5 @@ gunakan bahasa formal resmi." Scope in the owner's words: "apapun narasi" (any n
 - Sentences must connect and flow ("lebih mengalir"), with a closing sentence that works as the climax.
 - Same day the owner also said "Buatkan semua teksnya dahulu": for a narration revision, send the complete text for correction first and
   record only after that (this replaces the earlier "langsung buatkan VO-nya" for that revision; ask if unsure which applies next time).
+- Never use the words "Kapal ini" in narration (owner, 23 Dec 2026: "Jangan pernah gunakan kata kata. Kapal ini"); name the subject
+  ("KRI Alamang-644") or restructure the sentence.
