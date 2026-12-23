@@ -4,8 +4,8 @@
 untouched video stream. Usage: build.py [out.mp4]"""
 import json, os, re, subprocess, sys, wave
 import numpy as np
-HERE = os.path.abspath(os.environ.get("HUT_WORK", os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "work"))); os.chdir(HERE)
-SR = 48000; DUR = 82.012; SRC = "src.mp4"
+HERE = os.path.dirname(os.path.abspath(__file__)); os.chdir(HERE)
+SR = 48000; DUR = float(os.environ.get("HUT_DUR", "82.012")); SRC = os.environ.get("HUT_SRC", "src.mp4")
 OUT = sys.argv[1] if len(sys.argv) > 1 else "HUT-KRI-Alamang-644-v2.mp4"
 # id, wav, speech onset in the video (s), gain dB, max internal pause (s) or None, release of the ducking after this clip (s)
 VIDEO = os.environ.get("HUT_VIDEO", "edit/video-v2.mp4")
@@ -130,4 +130,4 @@ db = lambda a: 20 * np.log10(np.sqrt(np.mean(a ** 2)) + 1e-12)
 print("seg   music-gain-under-voice(dB)")
 for sid, _, a, b in timeline:
     A, B = int(a * SR), int(b * SR); print(f"{sid:4s} {20 * np.log10(np.mean(gain_a[A:B])):6.1f}")
-cw = (int(62.0 * SR), int(66.0 * SR)); print("chant window 62-66 s gain: %.1f dB (should be about %.1f)" % (20 * np.log10(np.mean(gain_a[cw[0]:cw[1]])), MUSIC_BASE_DB))
+if DUR < 83: cw = (int(62.0 * SR), int(66.0 * SR)); print("chant window 62-66 s gain: %.1f dB (should be about %.1f)" % (20 * np.log10(np.mean(gain_a[cw[0]:cw[1]])), MUSIC_BASE_DB))

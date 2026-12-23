@@ -66,3 +66,8 @@ Tutup (67,9–81,0 dtk): "Tiga belas tahun membelah ombak, selalu siaga di garis
 - Stabilisasi: vidstab smoothing 30 (pembuka) / 15 / 10; ukuran goyang = RMS translasi kumulatif ber-high-pass (px @1280×720) — tidak andal di rentang dengan banyak potongan keras.
   Retime `minterpolate` bisa kehilangan 2–4 frame: minta n+pad lalu potong tepat n. Potongan di sumber tidak jatuh pada ketukan (17% dalam ±45 ms, acak 20%), jadi susunan baru tidak diselaraskan ke ketukan.
 - Ducking musik −10,5 dB di bawah suara (antisipasi 60 ms, tahan sampai ±0,4 dtk setelah klip); suara −17,5 LUFS di bus sehingga campuran −14,0 LUFS, TP −1,5.
+
+## Versi 3 (23 Des 2026): video baru `HUT_ALG.mp4` 95,8 dtk, 50 fps
+Pemilik mengunggah potongan baru dan meminta narasi sesuai kegiatan (urutan: sejarah singkat, bakti sosial, operasi/latihan tempur, pembinaan personel), suara pria tegas berwibawa.
+Gambar dipakai apa adanya (`-c:v copy`); `build2.py` dengan `HUT_SRC`, `HUT_VIDEO`, `HUT_DUR=95.828`, `HUT_PLAN` (take + detik mulai). Sorak "Number one!" ±69–74 dtk dan hening digital 78–85 dtk dihormati.
+Narasi: s1 0,8 · s2 14,7 (bakti sosial) · s3 28,5 (tempur) · s4 43,3 (Ramadan/kebersamaan) · penutup 75,0 / 83,0 / 85,3. Suara Algieba (paling mirip narator referensi menurut penilai audio).

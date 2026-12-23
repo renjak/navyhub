@@ -6,6 +6,10 @@ import say, prosody
 WORK = os.path.abspath(os.environ.get("HUT_WORK", os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "work"))); TK = os.path.join(WORK, "takes2"); os.makedirs(TK, exist_ok=True)
 MODEL = "gemini-3.8-flash-tts"; VOICE = os.environ.get("HUT_VOICE", "Algieba")
 SEGS = {
+ "s1": "Alamang, pedang pusaka tanah Bugis dan Makassar, simbol kemakmuran, kedaulatan, dan kewibawaan. Dari makna itulah, ka-er-i Alamang enam empat empat menyandang namanya.",
+ "s2": "Sesuai perintah pimpinan, bakti sosial dilaksanakan, menyapa masyarakat hingga para nelayan di tengah laut.",
+ "s3": "Kesiapan tempur terus diasah melalui berbagai operasi dan latihan tempur, dari penembakan meriam hingga latihan prajurit di geladak.",
+ "s4": "Di sela-sela operasi dan kegiatan, pembinaan personel tetap berjalan: menyambut bulan Ramadan, berdoa dan bersantap bersama, serta menonton bersama saat bersandar.",
  "n1": "Dua puluh Desember dua ribu tiga belas, di Batam, ka-er-i Alamang enam empat empat diresmikan. Kapal cepat rudal karya anak bangsa, yang menyandang nama pedang pusaka Sulawesi Selatan, lambang kedaulatan dan kewibawaan.",
  "n2": "Ketangguhan ditempa lewat penembakan meriam tiga puluh dan dua belas koma tujuh milimeter, peran tempur bahaya udara, serta Uji Glagaspur Tingkat Satu dan Dua.",
  "n3": "Di balik ketegasan, terjalin kehangatan: menonton bersama di bioskop saat bersandar di Belawan.",
@@ -24,7 +28,7 @@ SEGS = {
  "c3": "Tiga belas tahun membelah ombak, selalu siaga di garis depan. Dirgahayu, ka-er-i Alamang enam empat empat.",
  "n10": "Jalesveva Jayamahe.",
 }
-NT = {"n9": 3, "n10": 4, "o1": 7, "c3": 4, "p1": 6}  # takes per segment (default 3)
+NT = {"s1": 3, "s2": 2, "s3": 2, "s4": 2, "n9": 3, "n10": 4, "o1": 7, "c3": 4, "p1": 6}  # takes per segment (default 3)
 def norm(s):
     s = s.lower()
     s = re.sub(r"\bka[\s-]*er[\s-]*i\b|\bkari\b|\bkarei\b|\bk\.?r\.?i\.?\b", "kri", s)
