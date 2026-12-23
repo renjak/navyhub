@@ -176,3 +176,13 @@ Pelajaran v13:
 - Pemeriksa audio (model) tidak bisa menilai sambungan musik: sambungan yang sengaja dibuat salah (4,6 dtk, tanpa cross-fade) juga dinilai "mulus". Pakai ukuran: posisi ketukan sebelum/sesudah sambungan (−6 ms di v13; kontrol salah −198 ms).
 - Uji pilihan-paksa untuk nomor lambung condong ke jawaban pertama: take `z1-1`, yang transkripsi terbuka `vo2.py` tulis "enam ratus empat puluh empat", juga dijawab "enam empat empat" 5/5. Pegang transkripsi terbuka dan panjang frasa (0,71 dtk hanya muat "enam empat empat").
 - Jangan pakai pola `cd X && ( … ) & ( … ) & wait`: subshell kedua berjalan di direktori semula.
+
+## Versi 14 (23 Des 2026): potongan 85,5 detik buatan pemilik
+Sesudah versi 13 pemilik mengunggah potongannya sendiri ("Gunakan video yang ini"): 85,541 dtk, 4276 frame. Sama dengan potongan 82,7 dtk sampai 31,3 dtk; sesudah itu adegan operasi dipanjangkan 2,84 dtk (laser malam 3,74 dtk, kapal malam 1,0, awak diamankan 1,0) dan seluruh suara sesudah ±5 dtk bergeser 2,84 dtk. Yel-yel 72,70–77,35; senyap mulai 82,70. Perpanjangan versi 13 (adegan sisipan, musik diulang) tidak dipakai.
+
+Agar sembilan kalimat muat tanpa menimpa yel-yel:
+- Sebelum yel-yel tersedia 64,3 dtk: tempo per klip `z1-3` ×1,10 · `w2-2` ×1,055 · `z3-1` ×1,065 · `z4-3` ×1,035 · `w5-1` ×1,055 · `w6-1` ×1,10 · `w7-1` ×1,10, jeda di dalam kalimat dibatasi 0,25 dtk (kolom ke-5 rencana), jeda antarkalimat ±0,38 dtk. Awal klip: 8,10 · 19,83 · 29,61 · 37,90 · 50,09 · 59,25 · 66,48.
+- Sesudah yel-yel hanya 8,2 dtk, sedangkan dua kalimat penutup butuh 8,7 dtk bicara. Frame terakhir (kartu penutup yang diam) ditahan 1,5 dtk tanpa enkode ulang:
+  `ffmpeg -i src.mp4 -an -c:v copy -bsf:v "setts=duration='if(eq(N,4275),1.5/TB,DURATION)'" hold.mp4`
+  (md5 stream gambar tetap sama dengan berkas pemilik). `w8a` 77,55 · `w8b` 84,09; `HUT_DUR=87.0`, `HUT_CHANT="72.60,77.40"`.
+- Diperiksa: konversi ke 50 fps tetap menghasilkan 4348 frame (86,96 dtk), dan Chromium memutar sampai 87,0 dtk dengan kartu penutup tampil di 86,5 dtk.

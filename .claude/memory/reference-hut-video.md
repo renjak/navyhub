@@ -83,6 +83,12 @@ is the backup); middle = original music + crew chant only. Mix −14.0 LUFS, TP 
   chant (now 74.55–79.30 s) clear; my extra "menegakkan hukum dan menjaga kedaulatan" sentence left out (does not fit in 90 s).
   Told the owner that the "latihan tempur" sentence falls on baksos pictures and offered to lay the same VO on a 90 s cut of their own.
   Owner's verdict on v13: not yet known.
+- **v14 (delivered 23 Dec, late):** after v13 the owner uploaded their own longer cut ("Gunakan video yang ini"): 85.54 s (not 90),
+  ops scenes lengthened by 2.84 s, chant now 72.70–77.35 s. My v13 picture/music extension was not used. v14 = all 9 sentences on that
+  cut with the picture stream untouched; slightly faster pace (in-sentence pauses capped at 0.25 s) and the static end card held 1.5 s
+  (last-frame duration only, no re-encode) → 87.0 s, because the two closing lines do not fit in the 8.2 s after the chant.
+  My reading (not stated by the owner): the owner cuts the picture themselves; when a narration does not fit, say how many seconds
+  are missing and where, and do not re-edit their picture beyond a hold of the static end card. Owner's verdict on v14: not yet known.
 - Lesson: "short" means fewer words about the sword's history, not removing the owner's own facts; when shortening, keep every fact from
   the owner's script unless they ask to drop it.
 - How to apply: when the owner sends a newer cut, keep their picture as-is (`-c:v copy`), re-time the same lines to its scenes, keep the
