@@ -71,6 +71,12 @@ is the backup); middle = original music + crew chant only. Mix −14.0 LUFS, TP 
   crew chant for all 8 sentences at a dignified pace, so two builds were sent for the owner to choose: v12a = all 8 sentences,
   sentence 7 spoken over the chant; v12b = chant clear, sentence 6 (climax) left out. Third way offered: add ~7 s of picture before
   the chant scene. Owner's choice: not yet known.
+- **After v12 (23 Dec, late):** owner did not pick a/b; instead: "Hilangkan kata pemukul" and "gunakan ini" + the full operations /
+  latihan paragraph verbatim ("KRI Alamang-644 telah melaksanakan berbagai operasi dalam rangka menjaga keamanan dan stabilitas wilayah
+  perairan Indonesia. Kesiapan tersebut ditopang oleh latihan tempur … dalam menghadapi setiap penugasan."). Takes recorded (z1 = S1
+  without "sebagai kekuatan pemukul", z3 + z4 = the two new sentences; z1-3, z3-1/z3-3, z4-1..3 are clean). The revised 9-sentence
+  text (law-and-sovereignty kept as its own sentence, my default) was sent for confirmation. It needs a video of ~100 s (~92 s
+  without the law sentence) when the VO starts after the logo and the chant stays clear; the cut is 82.7 s. Waiting for the owner.
 - Lesson: "short" means fewer words about the sword's history, not removing the owner's own facts; when shortening, keep every fact from
   the owner's script unless they ask to drop it.
 - How to apply: when the owner sends a newer cut, keep their picture as-is (`-c:v copy`), re-time the same lines to its scenes, keep the
