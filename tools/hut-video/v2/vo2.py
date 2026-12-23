@@ -6,6 +6,14 @@ import say, prosody
 WORK = os.path.abspath(os.environ.get("HUT_WORK", os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "work"))); TK = os.path.join(WORK, "takes2"); os.makedirs(TK, exist_ok=True)
 MODEL = "gemini-3.8-flash-tts"; VOICE = os.environ.get("HUT_VOICE", "Algieba")
 SEGS = {
+ "w3b": "Ka-er-i Alamang telah melaksanakan berbagai operasi dan latihan tempur guna meningkatkan profesionalisme prajurit, serta menegakkan hukum dan menjaga kedaulatan di wilayah perairan Indonesia.",
+ "w1": "Ka-er-i Alamang enam-empat-empat merupakan kapal cepat rudal di bawah jajaran Satuan Kapal Cepat Koarmada Satu, dengan tugas pokok sebagai kekuatan pemukul.",
+ "w2": "Ka-er-i Alamang diresmikan di Batam pada tanggal dua puluh Desember dua ribu tiga belas, dengan nama pedang pusaka Bugis Makassar yang melambangkan kedaulatan dan kewibawaan.",
+ "w3": "Sejak diresmikan, ka-er-i Alamang telah melaksanakan berbagai operasi dan latihan tempur guna meningkatkan profesionalisme prajurit, serta menegakkan hukum dan menjaga kedaulatan di wilayah perairan Indonesia.",
+ "w5": "Sesuai perintah pimpinan, ka-er-i Alamang juga menyelenggarakan bakti sosial dan bakti kesehatan sebagai wujud kepedulian TNI Angkatan Laut terhadap masyarakat.",
+ "w6": "Di sela-sela operasi dan kegiatan tersebut, pembinaan personel tetap dilaksanakan untuk memperkokoh jiwa korsa prajurit.",
+ "w7": "Seluruh pelaksanaan tugas tersebut merupakan wujud pengabdian ka-er-i Alamang kepada bangsa dan negara.",
+ "w8": "Selama tiga belas tahun, ka-er-i Alamang senantiasa siaga di garis depan dalam menjaga samudra. Dirgahayu, ka-er-i Alamang enam-empat-empat.",
  "g1": "Kapal ini menegakkan hukum dan menjaga kedaulatan di wilayah laut yurisdiksi nasional.",
  "j1": "Sesuai perintah pimpinan, kegiatan bakti sosial dan bakti kesehatan dilaksanakan sebagai wujud kepedulian TNI Angkatan Laut terhadap masyarakat.",
  "a1": "Ka-er-i Alamang enam-empat-empat diresmikan di Batam pada dua puluh Desember dua ribu tiga belas, menyandang nama pedang pusaka Bugis Makassar, simbol kedaulatan dan kewibawaan.",

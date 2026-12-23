@@ -39,6 +39,19 @@ is the backup); middle = original music + crew chant only. Mix −14.0 LUFS, TP 
   "sebagai wujud …"; pembinaan personel: do not list the activities, "jiwa korsa" is fine; add a **closing climax sentence** after the
   narration and before the "13 tahun" line; make everything flow; formal official language (see feedback-narration-formal.md);
   **text first, then record**. v7 (three lines re-recorded) was built but not sent because these corrections arrived mid-work.
+- **Owner-approved full narration (text only, 23 Dec, built up over several messages):** P1 "KRI Alamang-644 merupakan kapal cepat rudal
+  yang berada di bawah jajaran Satuan Kapal Cepat Koarmada I, dengan tugas pokok sebagai kekuatan pemukul …" (the owner supplied
+  "di bawah jajaran Satkat Koarmada I … tugas pokok sebagai pemukul … kapal cepat rudal"; no official wording was found on the web, the
+  "melumpuhkan kapal permukaan lawan / keamanan laut" tail was mine and is unverified) · P2 peresmian Batam 20 Des 2013 + nama pedang
+  pusaka Bugis-Makassar · P3 "telah melaksanakan berbagai operasi … wilayah perairan Indonesia" + latihan tempur (owner's exact
+  corrections: "senantiasa" → "telah melaksanakan"; add "Indonesia") · P4 hukum dan kedaulatan · P5 bakti sosial dan bakti kesehatan
+  "sebagai wujud kepedulian TNI Angkatan Laut terhadap masyarakat" · P6 pembinaan personel, jiwa korsa · P7 klimaks "wujud pengabdian
+  … kepada bangsa dan negara" · P8 "Selama tiga belas tahun … Dirgahayu" · semboyan. Never the words "Kapal ini".
+- **v8 (delivered 23 Dec):** the owner then uploaded a NEW 77.229 s cut (logo at the start 0–6.7 s, "Terima kasih" card at the end
+  73–77 s with no music) and said "Buatkan VO nya dan sesuaikan dengan videonya". The full text needs ~105 s, so I condensed it to seven
+  lines (w1–w8, w3b; every topic kept, modifiers dropped, law and sovereignty merged into the operations sentence), sped the takes up
+  4 % (`tools/hut-video/v2/tempo.py`) and placed each line on its scene; picture untouched. I told the owner what was shortened and
+  that the complete text needs a ~110 s video. Feedback on v8: none yet.
 - Lesson: "short" means fewer words about the sword's history, not removing the owner's own facts; when shortening, keep every fact from
   the owner's script unless they ask to drop it.
 - How to apply: when the owner sends a newer cut, keep their picture as-is (`-c:v copy`), re-time the same lines to its scenes, keep the

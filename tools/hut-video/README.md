@@ -94,3 +94,21 @@ Pelajaran v5:
 Koreksi pemilik atas v5: "mana bagian awal yang diresmikan di mana, tanggal berapa, dll?" Kalimat peresmian dari naskah asli pemilik (Batam, 20 Desember 2013) hilang saat pembuka dipersingkat. Pembuka diganti `k1-2` (11 dtk, mulai 0,5): "Diresmikan di Batam pada dua puluh Desember dua ribu tiga belas, KRI Alamang 644 menyandang nama pedang pusaka Bugis Makassar, simbol kedaulatan dan kewibawaan." Sisa rencana sama dengan v5 (ganti entri pertama `HUT_PLAN` menjadi `["k1","takes2/k1-2.wav",0.5,0.0,null,0.25,0.0]`). Ekor kalimat menimpa ±1,5 dtk awal tembakan senapan mesin (10–12 dtk).
 - TTS membaca "enam empat empat" sebagai "enam ratus empat puluh empat" pada 2 dari 3 take `k1`; selalu periksa kolom transkripsi dan tanya ulang penilai audio (kota, tanggal, nomor) sebelum dipakai.
 - Jangan membuang fakta dari naskah pemilik saat mempersingkat: tempat dan tanggal peresmian wajib ada di pembuka.
+
+## Versi 8 (23 Des 2026): potongan 77 dtk, narasi formal
+Pemilik menyusun ulang narasi menjadi teks formal resmi (subjek "KRI Alamang-644" di awal, tanpa kata "Kapal ini", Satkat Koarmada I dan tugas pokok pemukul, peresmian, operasi dan latihan, hukum dan kedaulatan, bakti sosial dan bakti kesehatan, pembinaan personel, kalimat klimaks, tiga belas tahun, semboyan), lalu mengunggah potongan baru 77,229 dtk / 3861 frame: logo di awal (0–6,7), kartu "Terima kasih" di akhir (73–77, tanpa musik). Teks lengkap butuh ±105 dtk, jadi dipadatkan (`w1`–`w8`, `w3b` di `vo2.py`) dan take dipercepat 4 % dengan `tempo.py` (nada tetap) supaya tiap kalimat jatuh pada adegannya.
+
+Penempatan (detik mulai → adegan): `w1-1` 2,4 (lambang berwarna, kapal dari udara) · `w2-2` 11,3 (komandan, isyarat bendera, haluan) · `w3b-1` 21,2 (meriam 21,2–24,4, latihan; "menegakkan hukum…" 27,8 di kapal tangkapan dan foto 27,9–31) · `w5-1` 32,85 ("bakti sosial dan bakti kesehatan" 36,5 tepat di spanduk 36,7–38,8) · `w6-1` 42,7 (Ramadan, foto bersama) · `w7-1` 56,2 (teropong, sekoci berbendera) · `w8-1` 63,3 (seluruh kru di geladak; "Dirgahayu" 69,9) · `m8-1` 73,0 dan `n10-3` 75,1 (kartu penutup).
+
+```
+python3 tools/hut-video/v2/tempo.py 1.04 takes2/w1-1.wav takes2/w2-2.wav takes2/w3b-1.wav takes2/w5-1.wav takes2/w6-1.wav takes2/w7-1.wav takes2/w8-1.wav takes2/m8-1.wav takes2/n10-3.wav
+HUT_WORK=<kerja> HUT_SRC=<video> HUT_VIDEO=<video> HUT_DUR=77.229 HUT_DEESS="-4,4,8" \
+HUT_PLAN='[["w1","takes2/T-w1-1.wav",2.4,0.0,0.30,0.30,0.0],["w2","takes2/T-w2-2.wav",11.3,0.0,null,0.30,0.0],["w3","takes2/T-w3b-1.wav",21.2,0.0,null,0.30,0.0],["w5","takes2/T-w5-1.wav",32.85,0.0,null,0.30,0.0],["w6","takes2/T-w6-1.wav",42.7,0.0,null,0.35,0.0],["w7","takes2/T-w7-1.wav",56.2,0.0,null,0.30,0.0],["w8","takes2/T-w8-1.wav",63.3,0.0,0.45,0.30,0.0],["n9","takes2/T-m8-1.wav",73.0,0.5,null,0.30,0.0],["n10","takes2/T-n10-3.wav",75.1,1.0,null,0.45,0.0]]' \
+python3 tools/hut-video/v2/build2.py HUT-KRI-Alamang-644-v8.mp4
+```
+
+Pelajaran v8:
+- Hitung dulu lama baca teks (±16 karakter terucap per detik untuk Algieba bertempo resmi) terhadap durasi video sebelum merekam; teks yang disetujui bisa jauh lebih panjang daripada potongan videonya.
+- Id baris di `vo2.py` harus unik: `n1`/`n2` sudah dipakai naskah lama, sehingga perintah `gen n1 n2` merekam ulang teks lama dan membuang kuota. Pakai awalan baru per revisi.
+- TTS sesekali mengganti nama kapal ("Elamang", "Alugoro"); kolom transkripsi wajib dibaca sebelum take dipakai.
+- Baris "chant window 62-66 s" pada keluaran `build2.py` hanya berlaku untuk sumber pertama (82 dtk); abaikan untuk potongan lain.
