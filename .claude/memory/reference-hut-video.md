@@ -66,6 +66,11 @@ is the backup); middle = original music + crew chant only. Mix −14.0 LUFS, TP 
   mandatory in every version.
 - **v11 (delivered 23 Dec):** owner: "Hilangkan bagian 9 dan 10" → no narrated motto ("Cepat, Serang, Berani." / "Jalesveva
   Jayamahe.") at the end; narration ends on "Dirgahayu, KRI Alamang-644." (74.9–77.4 s), end card silent. Otherwise identical to v10.
+- **v12a / v12b (delivered 23 Dec):** owner re-uploaded the same 82.7 s cut and said "tunggu intro logo nya selesai baru mulai" →
+  narration may start only after the logo intro ends (logo gone at 7.9 s; VO from 8.1 s). That leaves too little time before the
+  crew chant for all 8 sentences at a dignified pace, so two builds were sent for the owner to choose: v12a = all 8 sentences,
+  sentence 7 spoken over the chant; v12b = chant clear, sentence 6 (climax) left out. Third way offered: add ~7 s of picture before
+  the chant scene. Owner's choice: not yet known.
 - Lesson: "short" means fewer words about the sword's history, not removing the owner's own facts; when shortening, keep every fact from
   the owner's script unless they ask to drop it.
 - How to apply: when the owner sends a newer cut, keep their picture as-is (`-c:v copy`), re-time the same lines to its scenes, keep the

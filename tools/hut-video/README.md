@@ -145,3 +145,17 @@ Pelajaran v10:
 
 ## Versi 11 (23 Des 2026): tanpa semboyan di akhir
 Pemilik: "Hilangkan bagian 9 dan 10" (narasi "Cepat, Serang, Berani." dan "Jalesveva Jayamahe."). Rencana = v10 tanpa klip `n9` dan `n10`; narasi berakhir di "Dirgahayu, KRI Alamang 644." (74,9–77,4) dan kartu penutup 79–82,7 tanpa suara, seperti di sumbernya. Selebihnya sama dengan v10 (gambar disalin, −14 LUFS, jendela yel-yel −1,6 dB).
+
+## Versi 12 (23 Des 2026): narasi mulai setelah logo selesai
+Pemilik mengunggah berkas baru dan meminta "tunggu intro logo nya selesai baru mulai". Berkas itu ekspor ulang dari potongan v10/v11: suara identik (md5 PCM sama), potongan adegan sama, gambar hanya berbeda oleh enkode ulang (PSNR median 46,7 dB). Logo memudar 7,0–7,9 dtk, jadi narasi mulai 8,1 dtk.
+
+Akibatnya waktu narasi sebelum yel-yel (69,75–74,5) tinggal 61 dtk, sedangkan kalimat 1–7 butuh ±64 dtk + jeda pada tempo 1,04 (perlu tempo ±1,10 agar muat: terlalu terburu-buru). Dua versi dikirim agar pemilik memilih:
+- **v12a** (semua 8 kalimat): `y1` 8,1 · `w2` 22,6 · `w3b` 32,6 · `w5` 44,35 · `w6` 53,8 · `w7` 61,7 · `w8a` 68,5 (di atas yel-yel, yel-yel turun −12 dB) · `w8b` 75,4.
+- **v12b** (yel-yel utuh, tanpa kalimat 6 `w7`): `y1` 8,1 · `w2` 22,65 · `w3b` 32,75 · `w5` 44,6 · `w6` 54,2 · `w8a` 62,7 · `w8b` 74,9.
+Jalan ketiga yang disampaikan ke pemilik: menambah ±7 dtk gambar sebelum adegan yel-yel.
+
+Perbaikan `build2.py` (ditemukan pada bangun pertama v12): `loudnorm` pada bus narasi berjalan dalam mode dinamis dan menaikkan gain perlahan sesudah senyap di awal, sehingga dengan narasi mulai 8 dtk kalimat pertama 8–10 dB lebih pelan (−28 dBFS, kalimat lain −17). Sekarang bus narasi dinormalkan tanpa senyap awalnya lalu disisipkan kembali (`LEAD`), dan skrip mencetak kerataan gain tahap kenyaringan akhir (min/median/maks per detik). Hasil v12: tiap kalimat −16,3…−17,3 dBFS, gain tahap akhir +0,2…+2,5 dB.
+
+Pelajaran v12:
+- Periksa level tiap klip pada `vo.wav` setiap bangun, bukan hanya transkripsi: transkripsi tetap benar walau satu kalimat 10 dB lebih pelan.
+- Transkripsi otomatis menulis "sepuluh tahun" pada kedua versi; uji pilihan-paksa pada potongan itu (bus narasi dan campuran) memberi "tiga belas" 5/5.

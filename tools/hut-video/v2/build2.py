@@ -106,7 +106,10 @@ band = np.exp(-0.5 * (np.log2(np.maximum(fq, 1) / 1400) / 1.5) ** 2); ir = np.ff
 ir = np.concatenate([np.zeros(int(0.014 * SR)), ir]); ir /= np.sqrt(np.sum(ir ** 2))
 N = 1 << int(np.ceil(np.log2(len(x) + len(ir)))); wet = np.fft.irfft(np.fft.rfft(x, N) * np.fft.rfft(ir, N), N)[:len(x)]
 vo = x + 0.10 * wet
-with wave.open("vo-pre.wav", "wb") as w: w.setnchannels(1); w.setsampwidth(2); w.setframerate(SR); w.writeframes((np.clip(vo, -1, 1) * 32767).astype(np.int16).tobytes())
+# loudnorm (dynamic mode) ramps its gain up after leading silence, which made the first sentence 8-10 dB too quiet when the narration
+# started at 8 s. Normalise the VO bus without the leading silence and pad it back afterwards.
+LEAD = max(0, int((min(t[2] for t in timeline) - 0.5) * SR))
+with wave.open("vo-pre.wav", "wb") as w: w.setnchannels(1); w.setsampwidth(2); w.setframerate(SR); w.writeframes((np.clip(vo[LEAD:], -1, 1) * 32767).astype(np.int16).tobytes())
 def lnj(path, I, TP, LRA):
     r = run(["ffmpeg", "-hide_banner", "-nostats", "-i", path, "-af", f"loudnorm=I={I}:TP={TP}:LRA={LRA}:print_format=json", "-f", "null", "-"]).stderr
     return json.loads(r[r.rindex("{"):r.rindex("}") + 1])
@@ -116,6 +119,9 @@ def ln2(src, dst, I, TP, LRA, pcm="pcm_s16le", ac=1):
     run(["ffmpeg", "-y", "-loglevel", "error", "-i", src, "-af", af, "-ar", str(SR), "-ac", str(ac), "-c:a", pcm, dst]); return j, lnj(dst, I, TP, LRA)
 j, k = ln2("vo-pre.wav", "vo.wav", float(os.environ.get("VO_LUFS", "-17.5")), -1.5, 7)
 print("VO bus  before I=%s TP=%s | after I=%s TP=%s LRA=%s" % (j["input_i"], j["input_tp"], k["input_i"], k["input_tp"], k["input_lra"]))
+if LEAD:
+    with wave.open("vo.wav") as w: _vo = np.frombuffer(w.readframes(w.getnframes()), np.int16)
+    with wave.open("vo.wav", "wb") as w: w.setnchannels(1); w.setsampwidth(2); w.setframerate(SR); w.writeframes(np.concatenate([np.zeros(LEAD, np.int16), _vo]).tobytes())
 # ---- original audio (music): EQ pocket for the voice, then the explicit ducking envelope
 run(["ffmpeg", "-y", "-loglevel", "error", "-i", SRC, "-vn", "-af", "aresample=48000,equalizer=f=2800:t=q:w=0.9:g=-2.5", "-ac", "2", "-c:a", "pcm_f32le", "mus.wav"])
 m = subprocess.run(["ffmpeg", "-loglevel", "error", "-i", "mus.wav", "-f", "f32le", "-ac", "2", "-"], capture_output=True, check=True).stdout
@@ -142,6 +148,11 @@ mix = mus * gain_a[:, None] + voice[:, None]
 with wave.open("mix-pre.wav", "wb") as w: w.setnchannels(2); w.setsampwidth(2); w.setframerate(SR); w.writeframes((np.clip(mix, -1, 1) * 32767).astype(np.int16).reshape(-1).tobytes())
 j, k = ln2("mix-pre.wav", "mix-final.wav", -14.0, -1.5, 9, ac=2)
 print("MIX     before I=%s TP=%s LRA=%s | after I=%s TP=%s LRA=%s" % (j["input_i"], j["input_tp"], j["input_lra"], k["input_i"], k["input_tp"], k["input_lra"]))
+# how flat was the final loudness stage? (gain mix-final / mix-pre per second, where there is signal)
+_a, _ = load("mix-pre.wav"); _b, _ = load("mix-final.wav"); _w = 2 * SR; _n = min(len(_a), len(_b)) // _w   # interleaved stereo: 2*SR samples = 1 s
+_r = lambda y, i: np.sqrt(np.mean(y[i * _w:(i + 1) * _w] ** 2)) + 1e-9
+_g = [20 * np.log10(_r(_b, i) / _r(_a, i)) for i in range(_n) if _r(_a, i) > 0.01]
+print("final loudness stage gain per second: min %.1f dB, median %.1f dB, max %.1f dB" % (min(_g), float(np.median(_g)), max(_g)))
 run(["ffmpeg", "-y", "-loglevel", "error", "-i", VIDEO, "-i", "mix-final.wav", "-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy", "-c:a", "aac", "-b:a", "256k", "-ar", "48000", "-ac", "2",
      "-movflags", "+faststart", "-t", str(DUR), "-metadata", "title=HUT ke-13 KRI Alamang-644", OUT])
 print("wrote", OUT, os.path.getsize(OUT) // 1024, "KB")
