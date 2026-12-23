@@ -6,6 +6,10 @@ import say, prosody
 WORK = os.path.abspath(os.environ.get("HUT_WORK", os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "work"))); TK = os.path.join(WORK, "takes2"); os.makedirs(TK, exist_ok=True)
 MODEL = "gemini-3.8-flash-tts"; VOICE = os.environ.get("HUT_VOICE", "Algieba")
 SEGS = {
+ "y1": "Ka-er-i Alamang enam-empat-empat merupakan kapal cepat rudal di bawah jajaran Satuan Kapal Cepat Koarmada Satu, dengan tugas pokok sebagai kekuatan pemukul untuk melumpuhkan kapal permukaan lawan serta menjaga keamanan laut.",
+ "x1": "Ka-er-i Alamang enam-empat-empat merupakan kapal cepat rudal di bawah jajaran Satuan Kapal Cepat Koarmada Satu, dengan tugas pokok sebagai kekuatan pemukul untuk melumpuhkan kapal permukaan lawan serta menjaga keamanan laut.",
+ "x2": "Ka-er-i Alamang diresmikan di Batam pada tanggal dua puluh Desember dua ribu tiga belas, menyandang nama pedang pusaka Bugis Makassar, lambang kedaulatan dan kewibawaan.",
+ "x5": "Ka-er-i Alamang juga menyelenggarakan bakti sosial dan bakti kesehatan sesuai perintah pimpinan, sebagai wujud kepedulian TNI Angkatan Laut terhadap masyarakat.",
  "w3b": "Ka-er-i Alamang telah melaksanakan berbagai operasi dan latihan tempur guna meningkatkan profesionalisme prajurit, serta menegakkan hukum dan menjaga kedaulatan di wilayah perairan Indonesia.",
  "w1": "Ka-er-i Alamang enam-empat-empat merupakan kapal cepat rudal di bawah jajaran Satuan Kapal Cepat Koarmada Satu, dengan tugas pokok sebagai kekuatan pemukul.",
  "w2": "Ka-er-i Alamang diresmikan di Batam pada tanggal dua puluh Desember dua ribu tiga belas, dengan nama pedang pusaka Bugis Makassar yang melambangkan kedaulatan dan kewibawaan.",

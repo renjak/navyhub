@@ -112,3 +112,13 @@ Pelajaran v8:
 - Id baris di `vo2.py` harus unik: `n1`/`n2` sudah dipakai naskah lama, sehingga perintah `gen n1 n2` merekam ulang teks lama dan membuang kuota. Pakai awalan baru per revisi.
 - TTS sesekali mengganti nama kapal ("Elamang", "Alugoro"); kolom transkripsi wajib dibaca sebelum take dipakai.
 - Baris "chant window 62-66 s" pada keluaran `build2.py` hanya berlaku untuk sumber pertama (82 dtk); abaikan untuk potongan lain.
+
+## Versi 9 (23 Des 2026): kalimat tugas pokok utuh
+Pemilik menanyakan mengapa kalimat pertama v8 berhenti di "kekuatan pemukul". Kalimat itu dikembalikan utuh (`y1`: "… kekuatan pemukul untuk melumpuhkan kapal permukaan lawan serta menjaga keamanan laut", 14,1 dtk setelah `tempo.py 1.04`). Tambahan ±5,6 dtk diserap oleh jeda musik 50–56 dtk milik v8, sehingga kalimat 2–5 bergeser 4 dtk lebih lambat; kalimat bakti sosial diganti `x5` (subjek di depan) supaya dimulai saat spanduk masih tampil. Paruh akhir (mulai 56,2 dtk) sama dengan v8.
+
+Penempatan: `y1-2` 0,8 · `w2-2` 15,4 · `w3b-1` 25,45 · `x5-2` 37,2 · `w6-1` 46,5 · `w7-1` 56,2 · `w8-1` 63,3 · `m8-1` 73,0 · `n10-3` 75,1. Perintah build sama dengan v8 dengan rencana ini (jeda dalam `y1` dibatasi 0,30 dtk).
+
+Pelajaran v9:
+- Yang dipotong saat memadatkan harus kata-kata sambung, bukan isi kalimat yang diminta pemilik: "tugas pokok" tanpa uraiannya terasa terpotong.
+- `vo2.py gen <id>` memakai ulang berkas take yang sudah ada; untuk take baru dari teks yang sama pakai id baru (`y1`), jangan `gen` ulang id lama.
+- Pemeriksaan pilihan-paksa pada campuran dengan musik bisa keliru soal bunyi awal nama kapal; ulangi pada take mentah, dengan satu take yang sudah diketahui salah sebagai pembanding.

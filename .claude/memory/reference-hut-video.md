@@ -52,6 +52,10 @@ is the backup); middle = original music + crew chant only. Mix −14.0 LUFS, TP 
   lines (w1–w8, w3b; every topic kept, modifiers dropped, law and sovereignty merged into the operations sentence), sped the takes up
   4 % (`tools/hut-video/v2/tempo.py`) and placed each line on its scene; picture untouched. I told the owner what was shortened and
   that the complete text needs a ~110 s video. Feedback on v8: none yet.
+- **v9 (delivered 23 Dec):** the owner asked of v8 "Kok cuman sampe pemukul?" — the first sentence had been cut at "kekuatan
+  pemukul". Restored in full ("… untuk melumpuhkan kapal permukaan lawan serta menjaga keamanan laut", take y1-2); the extra ~5.6 s
+  was absorbed by v8's music-only gap, lines 2–5 moved ~4 s later, baksos line re-recorded subject-first (x5-2). Lesson (mine): when
+  condensing for time, trim connectives, never the substance of a sentence the owner asked for. Feedback on v9: none yet.
 - Lesson: "short" means fewer words about the sword's history, not removing the owner's own facts; when shortening, keep every fact from
   the owner's script unless they ask to drop it.
 - How to apply: when the owner sends a newer cut, keep their picture as-is (`-c:v copy`), re-time the same lines to its scenes, keep the
