@@ -24,6 +24,8 @@ gunakan bahasa formal resmi." Scope in the owner's words: "apapun narasi" (any n
 **Fit to picture (owner, 24 Dec 2026):** "di pas kan agar cukup narasi nya dan pas timing nya sesuai video ini narasi dan video nya".
 My reading: place each sentence on the scenes it describes and leave breathing room; condense or reorder for that, and list what changed.
 
+**Voice (owner, 24 Dec 2026):** "Suara pria yang lebih tegas resmi formal" (said while Algieba was in use). Now Iapetus for the HUT video.
+
 **Reporting narration (my inference, 23 Dec 2026):** when telling the owner what was recorded, write every sentence in full. The owner
 reads the reported text as the narration itself; a sentence shortened with "…" in a summary table was taken as a phrase having been
 cut ("Tetap harus ada … di bawah jajaran Satuan Kapal Cepat Koarmada I").

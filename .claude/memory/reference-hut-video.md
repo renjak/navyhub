@@ -92,6 +92,9 @@ is the backup); middle = original music + crew chant only. Mix −14.0 LUFS, TP 
 - **v15 text stage (24 Dec):** owner uploaded an 86.28 s cut and asked "Buatkan teks nya dulu, di pas kan agar cukup narasi nya dan pas
   timing nya sesuai video ini". Sent a 9-sentence scene-aligned text (tools/hut-video/README.md "Versi 15"): latihan sentence moved
   before operations to match the cannon pictures; sentences 2, latihan and the closing condensed. Record only after approval.
+- **v15 (delivered 24 Dec):** owner approved the text ("Setuju, rekam dan pasang di video"), then mid-work: "Suara pria yang lebih
+  tegas resmi formal" → voice changed from Algieba to **Iapetus** (chosen by blind model review among voices that fit the timing).
+  Built on the 86.28 s cut, picture untouched, chant clear. Owner's verdict: not yet known. Details: tools/hut-video/README.md.
 - Lesson: "short" means fewer words about the sword's history, not removing the owner's own facts; when shortening, keep every fact from
   the owner's script unless they ask to drop it.
 - How to apply: when the owner sends a newer cut, keep their picture as-is (`-c:v copy`), re-time the same lines to its scenes, keep the

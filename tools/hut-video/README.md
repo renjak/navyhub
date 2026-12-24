@@ -187,7 +187,7 @@ Agar sembilan kalimat muat tanpa menimpa yel-yel:
   (md5 stream gambar tetap sama dengan berkas pemilik). `w8a` 77,55 · `w8b` 84,09; `HUT_DUR=87.0`, `HUT_CHANT="72.60,77.40"`.
 - Diperiksa: konversi ke 50 fps tetap menghasilkan 4348 frame (86,96 dtk), dan Chromium memutar sampai 87,0 dtk dengan kartu penutup tampil di 86,5 dtk.
 
-## Versi 15: teks untuk potongan 86,28 detik (menunggu persetujuan pemilik; belum direkam)
+## Versi 15: potongan 86,28 detik (teks disetujui: "Setuju, rekam dan pasang di video")
 Permintaan pemilik: "Buatkan teks nya dulu, di pas kan agar cukup narasi nya dan pas timing nya sesuai video ini".
 Adegan: logo 0–7,9 · kapal/perwira jaga/Komandan/personel 7,9–19,2 · isyarat bendera + haluan 644 19,2–25,3 · meriam + senapan mesin 25,3–31,3 · operasi malam, penangkapan, kapal di antara perahu nelayan 31,3–40,5 · baksos 40,5–46,5 · transisi kapal 46,5–52,1 · Ramadan, foto, mal, bioskop, tarik tambang 52,1–65,3 · latihan menembak, teropong, RIB 65,6–73,2 · yel-yel 74,0–78,7 · hitam putih + kartu penutup 78,7–86,28.
 
@@ -202,3 +202,11 @@ Adegan: logo 0–7,9 · kapal/perwira jaga/Komandan/personel 7,9–19,2 · isyar
 | 66,0 | Seluruh pelaksanaan tugas tersebut merupakan wujud pengabdian KRI Alamang kepada bangsa dan negara. |
 | 78,8 | Selama tiga belas tahun, KRI Alamang setia menjaga samudra. |
 | 83,2 | Dirgahayu, KRI Alamang-644. |
+
+### Rekaman dan mix versi 15 (24 Des 2026)
+Permintaan susulan: "Suara pria yang lebih tegas resmi formal" → suara **Iapetus** (bukan Algieba).
+- Diuji: Algieba, Orus, Alnilam, Charon, Algenib, Fenrir, Rasalgethi, Sadaltager, Iapetus, Schedar, dengan dan tanpa arahan gaya; pemeriksa model menilai buta. Arahan gaya "upacara" paling tegas tetapi 26 dtk untuk kalimat 1 (slot 11 dtk), arahan "cepat" terdengar buruk, dan arahan kadang ikut terbaca atau merusak nama. Dipilih Iapetus tanpa arahan (tegas 8,3 vs 7,45 suara lama).
+- Jebakan lafal Iapetus: "enam-empat-empat" bertanda hubung di kalimat 1 dibaca "enam ratus empat puluh empat" (tulis tanpa tanda hubung); "Selama tiga belas" sering terdengar "Selamat" (tulis "Selama, tiga belas", jeda dibatasi 0,12 dtk).
+- Take: S1 `z9-1`, S2 `q2-1`, S3 `q3-2`, S4 `z3-2`, S5 `w5-2`, S6 `w6-3`, S7 `w7-2`, S8 `q12-3`, S9 `q9-1`; tempo ×1,04 (S1–S7), ×1,08 (S8–S9); jeda dalam kalimat maks 0,2 dtk.
+- Awal klip: 8,10 · 19,72 · 27,85 · 34,90 · 42,85 · 53,00 · 66,00 · 78,45 · 82,82; `HUT_DUR=86.284`, `HUT_CHANT="74.0,78.4"`. Gambar disalin apa adanya (md5 sama); kata terakhir 0,36 dtk sebelum video habis.
+- Transkripsi berkas panjang sempat menulis "berlanjut"; potongan terpisah (6× tanpa petunjuk) menulis "berkelanjutan".

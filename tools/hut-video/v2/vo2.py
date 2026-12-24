@@ -1,11 +1,19 @@
 #!/usr/bin/env python3
-"""HUT v2 narration: formal script, male voice (Algieba). Generates takes per paragraph (plain text), checks transcription + pace + F0."""
+"""HUT v2 narration: formal script, male voice (Iapetus since v15). Generates takes per paragraph (plain text), checks transcription + pace + F0."""
 import sys, os, re, json, time, base64, wave, difflib, urllib.error, concurrent.futures as cf
 sys.path.insert(0, "/home/user/navyhub/tools/lms-video/vo")
 import say, prosody
 WORK = os.path.abspath(os.environ.get("HUT_WORK", os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "work"))); TK = os.path.join(WORK, "takes2"); os.makedirs(TK, exist_ok=True)
-MODEL = "gemini-3.8-flash-tts"; VOICE = os.environ.get("HUT_VOICE", "Algieba")
+MODEL = "gemini-3.8-flash-tts"; VOICE = os.environ.get("HUT_VOICE", "Iapetus")
 SEGS = {
+ "q11": "Selama tiga belas tahun, ka-er-i Alamang setia menjaga samudra.",
+ "q12": "Selama, tiga belas tahun, ka-er-i Alamang setia menjaga samudra.",
+ "z9": "Ka-er-i Alamang enam empat empat merupakan kapal cepat rudal di bawah jajaran Satuan Kapal Cepat Koarmada Satu, dengan tugas pokok melumpuhkan kapal permukaan lawan serta menjaga keamanan laut.",
+ "z10": "Ka-er-i Alamang, enam, empat, empat, merupakan kapal cepat rudal di bawah jajaran Satuan Kapal Cepat Koarmada Satu, dengan tugas pokok melumpuhkan kapal permukaan lawan serta menjaga keamanan laut.",
+ "q9": "Dirgahayu, ka-er-i Alamang enam-empat-empat.",
+ "q2": "Ka-er-i Alamang diresmikan di Batam pada tanggal dua puluh Desember dua ribu tiga belas, dengan nama pedang pusaka Bugis Makassar.",
+ "q3": "Latihan tempur yang bertingkat dan berkelanjutan senantiasa memelihara profesionalisme serta kesiapsiagaan prajurit.",
+ "q8": "Selama tiga belas tahun, ka-er-i Alamang setia menjaga samudra.",
  "z1": "Ka-er-i Alamang enam-empat-empat merupakan kapal cepat rudal di bawah jajaran Satuan Kapal Cepat Koarmada Satu, dengan tugas pokok melumpuhkan kapal permukaan lawan serta menjaga keamanan laut.",
  "z3": "Ka-er-i Alamang enam-empat-empat telah melaksanakan berbagai operasi dalam rangka menjaga keamanan dan stabilitas wilayah perairan Indonesia.",
  "z4": "Kesiapan tersebut ditopang oleh latihan tempur yang dilaksanakan secara bertingkat dan berkelanjutan guna memelihara serta meningkatkan profesionalisme dan kesiapsiagaan prajurit dalam menghadapi setiap penugasan.",
