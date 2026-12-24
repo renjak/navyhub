@@ -26,6 +26,9 @@ My reading: place each sentence on the scenes it describes and leave breathing r
 
 **Voice (owner, 24 Dec 2026):** "Suara pria yang lebih tegas resmi formal" (said while Algieba was in use). Now Iapetus for the HUT video.
 
+**Delivery (owner, 24 Dec 2026):** "Buat lebih smooth lagi VO nya lebih bold" (said of the Iapetus v15 voice-over). v16 answers it
+with Algenib, one continuous take, natural tempo, gentler music dips and a louder master; verdict not yet known.
+
 **Reporting narration (my inference, 23 Dec 2026):** when telling the owner what was recorded, write every sentence in full. The owner
 reads the reported text as the narration itself; a sentence shortened with "…" in a summary table was taken as a phrase having been
 cut ("Tetap harus ada … di bawah jajaran Satuan Kapal Cepat Koarmada I").

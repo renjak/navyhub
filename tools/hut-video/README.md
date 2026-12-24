@@ -210,3 +210,23 @@ Permintaan susulan: "Suara pria yang lebih tegas resmi formal" → suara **Iapet
 - Take: S1 `z9-1`, S2 `q2-1`, S3 `q3-2`, S4 `z3-2`, S5 `w5-2`, S6 `w6-3`, S7 `w7-2`, S8 `q12-3`, S9 `q9-1`; tempo ×1,04 (S1–S7), ×1,08 (S8–S9); jeda dalam kalimat maks 0,2 dtk.
 - Awal klip: 8,10 · 19,72 · 27,85 · 34,90 · 42,85 · 53,00 · 66,00 · 78,45 · 82,82; `HUT_DUR=86.284`, `HUT_CHANT="74.0,78.4"`. Gambar disalin apa adanya (md5 sama); kata terakhir 0,36 dtk sebelum video habis.
 - Transkripsi berkas panjang sempat menulis "berlanjut"; potongan terpisah (6× tanpa petunjuk) menulis "berkelanjutan".
+
+## Versi 16: potongan 90,09 detik ("Buat lebih smooth lagi VO nya lebih bold", 24 Des 2026)
+Teks 9 kalimat sama dengan versi 15.
+
+**Berkas unggahan sudah berisi narasi versi 15** (diedit pemilik di atas hasil kiriman), jadi VO baru tidak boleh ditumpuk di atasnya.
+Musik dibangun ulang dari potongan bersih 86,28 dtk (`src11.mp4`); gambar pemilik disalin apa adanya (md5 `720e12cb…`).
+Peta musik (detik potongan baru → sumber): 0–7,7 berkas pemilik · 7,7–59,15 bersih t+0,396 · 59,15–65,65 bersih t+3,10 ·
+65,65–68,0 bersih t+0,396 · 68,0–77,3 bersih t−4,404 (ulang tiga bar; pudar asli lagu mengantar ke yel-yel) · 77,3–akhir bersih t−3,86.
+Yel-yel dinaikkan 6,4 dB seperti pada berkas pemilik; habis ±82,2 dtk. Di berkas pemilik 73,30–77,64 hening total (diisi musik).
+
+**Suara:** **Algenib** (F0 ±135), dinilai buta lebih tebal daripada Iapetus (13 dari 15), halusnya setara (7:8). Diolah hanya EQ ringan;
+pergeseran nada/penebalan bass dicoba dan dinilai kurang alami. Seluruh naskah direkam sekali napas (`v2/fulltake.py`), take 2 untuk
+S1–S7, take 1 untuk S8–S9; tempo asli kecuali S9 ×1,025; tanpa pemotongan jeda.
+
+**Mix (`v2/build2.py`):** awal klip 8,10 · 20,60 · 28,70 · 36,15 · 44,80 · 58,00 · 68,60 · 82,34 · 86,88;
+`HUT_DUR=90.092 HUT_CHANT=77.9,82.2 HUT_NODUCK=77.6,82.22 HUT_PRE=0.30 HUT_ATTACK=0.12 HUT_BRIDGE=1.6 HUT_FADE=0.025 VO_LUFS=-16.5`
+`HUT_DEESS=-4,4,8 HUT_BOOST_DB=3.3`, release 0,70 dtk,
+`HUT_EQ=highpass=f=70,lowpass=f=15000,equalizer=f=130:t=q:w=0.9:g=1.5,equalizer=f=300:t=q:w=1:g=-1.2,equalizer=f=3000:t=q:w=1:g=1.6,acompressor=threshold=0.0501:ratio=3:attack=12:release=220:makeup=1`
+Hasil: −11,7 LUFS (puncak −0,5 dBFS; berkas unggahan pemilik −9,3 LUFS dengan puncak +0,8). Kata terakhir ±0,27 dtk sebelum video habis.
+Transkripsi berkas penuh: 9 kalimat, satu narator, tidak menimpa yel-yel; "Selama" kadang tertulis "Selamat" (potongan terpisah 6/6 "Selama").

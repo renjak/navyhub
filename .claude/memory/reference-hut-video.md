@@ -95,6 +95,11 @@ is the backup); middle = original music + crew chant only. Mix −14.0 LUFS, TP 
 - **v15 (delivered 24 Dec):** owner approved the text ("Setuju, rekam dan pasang di video"), then mid-work: "Suara pria yang lebih
   tegas resmi formal" → voice changed from Algieba to **Iapetus** (chosen by blind model review among voices that fit the timing).
   Built on the 86.28 s cut, picture untouched, chant clear. Owner's verdict: not yet known. Details: tools/hut-video/README.md.
+- **v16 (delivered 24 Dec):** on a 90.09 s upload the owner asked "Buat lebih smooth lagi VO nya lebih bold". The upload already had
+  the v15 narration baked in → rebuilt the music from the clean 86.28 s cut (picture untouched), filled 4.34 s of silence before the
+  yel-yel, voice **Algenib** recorded as one continuous take (`tools/hut-video/v2/fulltake.py`), master −11.7 LUFS. Verdict: not yet known.
+- Owner edits my delivered video and uploads it again with my narration still in it: check for existing speech first, keep the last
+  clean-audio cut to rebuild from, and ask for an export without the old VO next time.
 - Lesson: "short" means fewer words about the sword's history, not removing the owner's own facts; when shortening, keep every fact from
   the owner's script unless they ask to drop it.
 - How to apply: when the owner sends a newer cut, keep their picture as-is (`-c:v copy`), re-time the same lines to its scenes, keep the

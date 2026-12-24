@@ -16,7 +16,8 @@ PLAN = json.loads(os.environ["HUT_PLAN"]) if os.environ.get("HUT_PLAN") else [
     ["n9", "takes2/m8-1.wav", 76.35, 0.5, None, 0.30, 0.0],
     ["n10", "takes2/n10-3.wav", 79.15, 1.0, None, 0.45, 0.0]]
 MUSIC_BASE_DB = float(os.environ.get("MUS_DB", "-1.5")); DUCK_DB = float(os.environ.get("DUCK_DB", "10.5"))
-LOOKAHEAD = 0.06; ATTACK = 0.05; BRIDGE = 0.60          # s: ducking starts before the voice, falls with this time constant, bridges gaps shorter than BRIDGE
+LOOKAHEAD = 0.06; ATTACK = float(os.environ.get("HUT_ATTACK", "0.05")); BRIDGE = float(os.environ.get("HUT_BRIDGE", "0.60"))  # s: ducking starts before the voice, falls with this time constant, bridges gaps shorter than BRIDGE
+PRE = float(os.environ.get("HUT_PRE", "0")); FADE = float(os.environ.get("HUT_FADE", "0.012"))   # s: extra ducking before each entry (release unchanged); clip fade in/out
 def run(cmd, **k): return subprocess.run(cmd, capture_output=True, text=True, check=True, **k)
 def load(path):
     w = wave.open(path); x = np.frombuffer(w.readframes(w.getnframes()), np.int16).astype(np.float64) / 32768; return x, w.getframerate()
@@ -78,7 +79,7 @@ for sid, path, onset, gdb, maxp, release, hold in PLAN:
     if maxp: x = shorten_pauses(x, maxp); x, lead = trim(x)
     fr = int(SR * 0.02); v = frames_db(x, fr); v = 10 ** (v / 20); loud = np.sqrt(np.mean(v[v > np.percentile(v, 35)] ** 2))
     x = x * (0.095 / loud) * 10 ** (gdb / 20)
-    f = int(0.012 * SR); x[:f] *= np.linspace(0, 1, f); x[-f:] *= np.linspace(1, 0, f)
+    f = int(FADE * SR); x[:f] *= np.linspace(0, 1, f); x[-f:] *= np.linspace(1, 0, f)
     start = int(round((onset - lead) * SR)); end = start + len(x); assert 0 <= start and end <= len(bus), (sid, start, end, len(bus))
     assert not act[start:end].any(), f"{sid} overlaps another clip"
     bus[start:end] += x
@@ -94,7 +95,7 @@ json.dump(timeline, open("timeline2.json", "w"))
 raw = "vo-raw.wav"
 with wave.open(raw, "wb") as w: w.setnchannels(1); w.setsampwidth(2); w.setframerate(SR); w.writeframes((np.clip(bus, -1, 1) * 32767).astype(np.int16).tobytes())
 # ---- VO chain: EQ + compression (ffmpeg), light room reverb (numpy), two-pass loudnorm to -16 LUFS
-EQ = "highpass=f=85,lowpass=f=15000,equalizer=f=250:t=q:w=1:g=-1.5,equalizer=f=3200:t=q:w=1:g=2.2,acompressor=threshold=0.0501:ratio=3:attack=8:release=150:makeup=1"
+EQ = os.environ.get("HUT_EQ") or "highpass=f=85,lowpass=f=15000,equalizer=f=250:t=q:w=1:g=-1.5,equalizer=f=3200:t=q:w=1:g=2.2,acompressor=threshold=0.0501:ratio=3:attack=8:release=150:makeup=1"
 run(["ffmpeg", "-y", "-loglevel", "error", "-i", raw, "-af", EQ, "-ar", str(SR), "-ac", "1", "vo-eq.wav"])
 x, _ = load("vo-eq.wav")
 if os.environ.get("HUT_DEESS", "0") != "0":      # "thr_rel_dB,ratio,max_reduction_dB", e.g. "-4,4,8"; "0" = off (v2 was built without)
@@ -136,6 +137,10 @@ while i < n1:
     while j2 < n1 and not a1[j2]: j2 += 1
     if i > 0 and j2 < n1 and (j2 - i) < BRIDGE * 1000: a1[i:j2] = True
     i = j2
+if PRE > 0:
+    for _i in np.nonzero(a1[1:] & ~a1[:-1])[0]: a1[max(0, _i - int(PRE * 1000)):_i + 1] = True
+if os.environ.get("HUT_NODUCK"):   # "from,to" s: never lower the source here (crew chant), whatever the pre-ducking says
+    _a, _b = (int(float(v) * 1000) for v in os.environ["HUT_NODUCK"].split(",")); a1[_a:_b] = False
 tgt = np.where(a1, -DUCK_DB, 0.0); la = int(LOOKAHEAD * 1000); tgt = np.concatenate([tgt[la:], np.full(la, 0.0)])
 g = np.zeros(n1); cur = 0.0
 for i in range(n1):
@@ -153,7 +158,10 @@ _a, _ = load("mix-pre.wav"); _b, _ = load("mix-final.wav"); _w = 2 * SR; _n = mi
 _r = lambda y, i: np.sqrt(np.mean(y[i * _w:(i + 1) * _w] ** 2)) + 1e-9
 _g = [20 * np.log10(_r(_b, i) / _r(_a, i)) for i in range(_n) if _r(_a, i) > 0.01]
 print("final loudness stage gain per second: min %.1f dB, median %.1f dB, max %.1f dB" % (min(_g), float(np.median(_g)), max(_g)))
-run(["ffmpeg", "-y", "-loglevel", "error", "-i", VIDEO, "-i", "mix-final.wav", "-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy", "-c:a", "aac", "-b:a", "256k", "-ar", "48000", "-ac", "2",
+FINAL = "mix-final.wav"
+if os.environ.get("HUT_BOOST_DB"):   # louder master than the -14 LUFS mix, peaks held by a limiter
+    FINAL = "mix-loud.wav"; run(["ffmpeg", "-y", "-loglevel", "error", "-i", "mix-final.wav", "-af", "volume=%sdB,alimiter=limit=0.84:attack=5:release=90:level=false" % os.environ["HUT_BOOST_DB"], "-ar", str(SR), "-c:a", "pcm_s16le", FINAL])
+run(["ffmpeg", "-y", "-loglevel", "error", "-i", VIDEO, "-i", FINAL, "-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy", "-c:a", "aac", "-b:a", "256k", "-ar", "48000", "-ac", "2",
      "-movflags", "+faststart", "-t", str(DUR), "-metadata", "title=HUT ke-13 KRI Alamang-644", OUT])
 print("wrote", OUT, os.path.getsize(OUT) // 1024, "KB")
 # music level report under the voice
