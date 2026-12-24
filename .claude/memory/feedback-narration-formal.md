@@ -21,6 +21,9 @@ gunakan bahasa formal resmi." Scope in the owner's words: "apapun narasi" (any n
 - Never use the words "Kapal ini" in narration (owner, 23 Dec 2026: "Jangan pernah gunakan kata kata. Kapal ini"); name the subject
   ("KRI Alamang-644") or restructure the sentence.
 
+**Fit to picture (owner, 24 Dec 2026):** "di pas kan agar cukup narasi nya dan pas timing nya sesuai video ini narasi dan video nya".
+My reading: place each sentence on the scenes it describes and leave breathing room; condense or reorder for that, and list what changed.
+
 **Reporting narration (my inference, 23 Dec 2026):** when telling the owner what was recorded, write every sentence in full. The owner
 reads the reported text as the narration itself; a sentence shortened with "…" in a summary table was taken as a phrase having been
 cut ("Tetap harus ada … di bawah jajaran Satuan Kapal Cepat Koarmada I").

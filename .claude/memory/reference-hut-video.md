@@ -89,6 +89,9 @@ is the backup); middle = original music + crew chant only. Mix −14.0 LUFS, TP 
   (last-frame duration only, no re-encode) → 87.0 s, because the two closing lines do not fit in the 8.2 s after the chant.
   My reading (not stated by the owner): the owner cuts the picture themselves; when a narration does not fit, say how many seconds
   are missing and where, and do not re-edit their picture beyond a hold of the static end card. Owner's verdict on v14: not yet known.
+- **v15 text stage (24 Dec):** owner uploaded an 86.28 s cut and asked "Buatkan teks nya dulu, di pas kan agar cukup narasi nya dan pas
+  timing nya sesuai video ini". Sent a 9-sentence scene-aligned text (tools/hut-video/README.md "Versi 15"): latihan sentence moved
+  before operations to match the cannon pictures; sentences 2, latihan and the closing condensed. Record only after approval.
 - Lesson: "short" means fewer words about the sword's history, not removing the owner's own facts; when shortening, keep every fact from
   the owner's script unless they ask to drop it.
 - How to apply: when the owner sends a newer cut, keep their picture as-is (`-c:v copy`), re-time the same lines to its scenes, keep the

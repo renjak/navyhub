@@ -186,3 +186,19 @@ Agar sembilan kalimat muat tanpa menimpa yel-yel:
   `ffmpeg -i src.mp4 -an -c:v copy -bsf:v "setts=duration='if(eq(N,4275),1.5/TB,DURATION)'" hold.mp4`
   (md5 stream gambar tetap sama dengan berkas pemilik). `w8a` 77,55 · `w8b` 84,09; `HUT_DUR=87.0`, `HUT_CHANT="72.60,77.40"`.
 - Diperiksa: konversi ke 50 fps tetap menghasilkan 4348 frame (86,96 dtk), dan Chromium memutar sampai 87,0 dtk dengan kartu penutup tampil di 86,5 dtk.
+
+## Versi 15: teks untuk potongan 86,28 detik (menunggu persetujuan pemilik; belum direkam)
+Permintaan pemilik: "Buatkan teks nya dulu, di pas kan agar cukup narasi nya dan pas timing nya sesuai video ini".
+Adegan: logo 0–7,9 · kapal/perwira jaga/Komandan/personel 7,9–19,2 · isyarat bendera + haluan 644 19,2–25,3 · meriam + senapan mesin 25,3–31,3 · operasi malam, penangkapan, kapal di antara perahu nelayan 31,3–40,5 · baksos 40,5–46,5 · transisi kapal 46,5–52,1 · Ramadan, foto, mal, bioskop, tarik tambang 52,1–65,3 · latihan menembak, teropong, RIB 65,6–73,2 · yel-yel 74,0–78,7 · hitam putih + kartu penutup 78,7–86,28.
+
+| Mulai | Kalimat |
+|---|---|
+| 8,1 | KRI Alamang-644 merupakan kapal cepat rudal di bawah jajaran Satuan Kapal Cepat Koarmada I, dengan tugas pokok melumpuhkan kapal permukaan lawan serta menjaga keamanan laut. |
+| 19,9 | KRI Alamang diresmikan di Batam pada tanggal 20 Desember 2013, dengan nama pedang pusaka Bugis-Makassar. |
+| 27,5 | Latihan tempur yang bertingkat dan berkelanjutan senantiasa memelihara profesionalisme serta kesiapsiagaan prajurit. |
+| 35,0 | KRI Alamang-644 telah melaksanakan berbagai operasi dalam rangka menjaga keamanan dan stabilitas wilayah perairan Indonesia. |
+| 43,5 | Sesuai perintah pimpinan, KRI Alamang juga menyelenggarakan bakti sosial dan bakti kesehatan sebagai wujud kepedulian TNI Angkatan Laut terhadap masyarakat. |
+| 53,2 | Di sela-sela operasi dan kegiatan tersebut, pembinaan personel tetap dilaksanakan untuk memperkokoh jiwa korsa prajurit. |
+| 66,0 | Seluruh pelaksanaan tugas tersebut merupakan wujud pengabdian KRI Alamang kepada bangsa dan negara. |
+| 78,8 | Selama tiga belas tahun, KRI Alamang setia menjaga samudra. |
+| 83,2 | Dirgahayu, KRI Alamang-644. |
