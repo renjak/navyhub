@@ -6,6 +6,7 @@ import say, prosody
 WORK = os.path.abspath(os.environ.get("HUT_WORK", os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "work"))); TK = os.path.join(WORK, "takes2"); os.makedirs(TK, exist_ok=True)
 MODEL = "gemini-3.8-flash-tts"; VOICE = os.environ.get("HUT_VOICE", "Iapetus")
 SEGS = {
+ "q13": "Melaksanakan berbagai operasi dalam rangka menjaga keamanan dan stabilitas wilayah perairan Indonesia.",
  "q11": "Selama tiga belas tahun, ka-er-i Alamang setia menjaga samudra.",
  "q12": "Selama, tiga belas tahun, ka-er-i Alamang setia menjaga samudra.",
  "z9": "Ka-er-i Alamang enam empat empat merupakan kapal cepat rudal di bawah jajaran Satuan Kapal Cepat Koarmada Satu, dengan tugas pokok melumpuhkan kapal permukaan lawan serta menjaga keamanan laut.",

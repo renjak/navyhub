@@ -230,3 +230,16 @@ S1–S7, take 1 untuk S8–S9; tempo asli kecuali S9 ×1,025; tanpa pemotongan j
 `HUT_EQ=highpass=f=70,lowpass=f=15000,equalizer=f=130:t=q:w=0.9:g=1.5,equalizer=f=300:t=q:w=1:g=-1.2,equalizer=f=3000:t=q:w=1:g=1.6,acompressor=threshold=0.0501:ratio=3:attack=12:release=220:makeup=1`
 Hasil: −11,7 LUFS (puncak −0,5 dBFS; berkas unggahan pemilik −9,3 LUFS dengan puncak +0,8). Kata terakhir ±0,27 dtk sebelum video habis.
 Transkripsi berkas penuh: 9 kalimat, satu narator, tidak menimpa yel-yel; "Selama" kadang tertulis "Selamat" (potongan terpisah 6/6 "Selama").
+
+## Versi 17: kalimat 4 dipendekkan, waktu mengikuti kegiatan (25 Des 2026)
+Permintaan: "Bagian 0:36 hilangkan \"kri alamang-644 telah\"" lalu "Pas kan timing narasi dan kegiatannya".
+
+Kalimat 4 menjadi: "Melaksanakan berbagai operasi dalam rangka menjaga keamanan dan stabilitas wilayah perairan Indonesia."
+(rekaman baru `q13`, Algenib take 1; memotong take lama ditolak karena sisa "telah" sulit dibuang bersih). Kalimat lain, musik, mix
+dan setelan sama dengan versi 16; hanya waktu mulai yang berubah: 8,10 · 20,40 · 28,45 · 35,75 · 42,20 · 61,80 · 70,30 · 82,34 · 86,88.
+
+Peta kegiatan → kata (potongan 90,09 dtk): meriam/operasi malam 28,5–34,8 "latihan tempur…" · penangkapan/kapal nelayan 35,8–40,5
+"melaksanakan berbagai operasi…" · bansos + periksa kesehatan 40,5–46,3 "sesuai perintah pimpinan…" · spanduk Bakti Sosial &
+Kesehatan 46,3–48,4 "bakti sosial dan bakti kesehatan" · Ramadan/foto bersama 54,1–60,6 musik saja · push-up 64,5–66,6 "pembinaan
+personel…" · tarik tambang 66,6–70,2 "memperkokoh jiwa korsa prajurit" · RIB berbendera 73,3–77,2 "…kepada bangsa dan negara".
+Cara periksa: potong `vo.wav` per rentang adegan lalu transkripsikan.
