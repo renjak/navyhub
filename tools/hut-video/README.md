@@ -243,3 +243,16 @@ Peta kegiatan → kata (potongan 90,09 dtk): meriam/operasi malam 28,5–34,8 "l
 Kesehatan 46,3–48,4 "bakti sosial dan bakti kesehatan" · Ramadan/foto bersama 54,1–60,6 musik saja · push-up 64,5–66,6 "pembinaan
 personel…" · tarik tambang 66,6–70,2 "memperkokoh jiwa korsa prajurit" · RIB berbendera 73,3–77,2 "…kepada bangsa dan negara".
 Cara periksa: potong `vo.wav` per rentang adegan lalu transkripsikan.
+
+## Versi 18: potongan 92,09 detik dari pemilik ("Sesuaikan ulang dengan video ini", 25 Des 2026)
+Gambar `src13.mp4` (md5 `44aa5247…`) disalin apa adanya. Audionya musik pemilik tanpa narasi (dicek: transkripsi tidak menemukan
+suara bicara; 12–62 dtk cocok dengan musik bersih). Karena itu musiknya dipakai langsung sebagai `HUT_SRC`.
+Kalimat tetap sembilan dari versi 17 (Algenib); tempo ×1,04 untuk kalimat 8–9.
+
+Waktu mulai: 8,10 · 20,40 · 28,45 · 35,75 · 42,20 · 62,50 · 70,50 · 84,40 · 88,85 (akhir 91,77).
+Yel-yel 79,0–84,0 dtk tidak ditimpa narasi (`HUT_CHANT=79.0,84.2`). Peta adegan: spanduk Bakti Sosial & Kesehatan 42–44,
+push-up 64,5–66,6, tarik tambang 66,6–70,2, perahu berbendera 73,3–77,2, barisan dengan kapal 79–85, kartu penutup 86–92.
+Mix: −11,5 LUFS, puncak −0,9 dBFS. Transkripsi mix penuh: sembilan kalimat, tidak ada yang bertumpuk.
+Catatan: pada gambar ini kalimat 4 jatuh di adegan penangkapan/kapal nelayan dan kalimat 5 di bakti sosial; antara 50 dan 62 dtk
+hanya musik (Ramadan, foto bersama, pusat perbelanjaan, bioskop, menembak).
+File: `HUT-KRI-Alamang-644-v18.mp4`, `HUT-KRI-Alamang-644-v18-VO-saja.mp3`.

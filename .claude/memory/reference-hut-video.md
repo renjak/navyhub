@@ -102,6 +102,9 @@ is the backup); middle = original music + crew chant only. Mix −14.0 LUFS, TP 
   operasi …") then "Pas kan timing narasi dan kegiatannya" → key words placed on their scenes (table in tools/hut-video/README.md
   "Versi 17"); Ramadan/group photos 54–61 s left to music. Verdict: not yet known.
 - How to apply "pas kan": find picture cuts, then check which words fall inside each activity's window, not just sentence starts.
+- **v18 (delivered 25 Dec):** owner uploaded a 92.09 s cut "Sesuaikan ulang dengan video ini". Its audio is the owner's music with NO
+  narration (checked by transcription and by matching against clean music), so the music was used as the bed directly. Same 9 sentences as
+  v17, re-timed to the new cut (table in tools/hut-video/README.md "Versi 18"). Verdict: not yet known.
 - Owner edits my delivered video and uploads it again with my narration still in it: check for existing speech first, keep the last
   clean-audio cut to rebuild from, and ask for an export without the old VO next time.
 - Lesson: "short" means fewer words about the sword's history, not removing the owner's own facts; when shortening, keep every fact from
