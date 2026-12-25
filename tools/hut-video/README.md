@@ -274,4 +274,12 @@ halamannya sendiri tidak bisa dibuka dari sesi ini).
   Yel-yel 79,0–84,2 tidak ditimpa; `release` kalimat 8 = 0,15 dtk agar awal yel-yel tidak teredam.
 - Hasil: −11,5 LUFS, puncak −1,0 dBFS; transkripsi penuh memuat semua kata. File `HUT-KRI-Alamang-644-v19.mp4` dan `-v19-VO-saja.mp3`.
 - Belum selaras gambar–kata: kalimat latihan jatuh di adegan bakti sosial (35,7–43,6) dan kalimat bakti sosial di adegan latihan
-  (58,5–67,4). Saran ke pemilik: tukar dua potongan itu (menunggu keputusan).
+  (58,5–67,4). Saran ke pemilik: tukar dua potongan itu (disetujui → versi 20).
+
+## Versi 20: potongan latihan dan bakti sosial ditukar (pemilik: "Ya", 25 Des 2026)
+Urutan bingkai `src13.mp4` (50 fps): [0,1784) · latihan [2926,3370) · [2179,2926) · bakti sosial [1784,2179) · [3370,akhir], lalu
+kartu penutup ditahan 6,42 dtk (CRF 17). Audio disalin dari versi 19 tanpa diubah (md5 aliran sama); VO saja tidak berubah.
+Diperiksa per bingkai: semua bingkai sumber terpakai sekali. Potongan pemilik tidak mengikuti ketukan musik (5 dari 22), jadi
+pergeseran 0,98 dtk di bagian tengah tidak merusak irama. Sisa yang belum selaras: kalimat operasi (48,9–56,7) jatuh di adegan
+Ramadan, foto bersama, dan pusat perbelanjaan. File `HUT-KRI-Alamang-644-v20.mp4`.
+
