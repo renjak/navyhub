@@ -256,3 +256,22 @@ Mix: −11,5 LUFS, puncak −0,9 dBFS. Transkripsi mix penuh: sembilan kalimat, 
 Catatan: pada gambar ini kalimat 4 jatuh di adegan penangkapan/kapal nelayan dan kalimat 5 di bakti sosial; antara 50 dan 62 dtk
 hanya musik (Ramadan, foto bersama, pusat perbelanjaan, bioskop, menembak).
 File: `HUT-KRI-Alamang-644-v18.mp4`, `HUT-KRI-Alamang-644-v18-VO-saja.mp3`.
+
+## Versi 19: teks baru dari pemilik, dibaca utuh ("jangan ada yang di potong", 25 Des 2026)
+Pemilik mengirim teks sendiri (sejarah → latihan → operasi → bakti sosial → pembinaan → penutup dengan semboyan) dan meminta VO
+"dengan teks ini saja". Satu-satunya tambahan adalah bagian yang ia minta dijabarkan: "…yang merupakan senjata sakral para raja dan
+bangsawan serta melambangkan kedaulatan, kemakmuran, dan kewibawaan." (ringkasan hasil pencarian: en.wikipedia.org/wiki/Alamang;
+halamannya sendiri tidak bisa dibuka dari sesi ini).
+
+- Sebelas kalimat: kunci `r1`–`r11` (`r4b`, `r5b`, `r6b`, `r8b` = koma sesudah nama, supaya "Alamang" tidak terbaca "Alaluang/Alamak").
+  Suara Algenib, satu rekaman utuh per take (`fulltake.py`). Dipakai: r1-take1, r2-take1, r3-take3, r4b-take1, r5b-take2, r6b-take3,
+  r7-take3, r8b-take4, r9-take1, r10-take1, r11-take3.
+- `fulltake.py` sekarang memilih batas kalimat dari perkiraan panjang (jumlah vokal), bukan hanya jeda terpanjang.
+- Teks ±83 dtk tidak muat di video 92,09 dtk di luar yel-yel. Gambar diperpanjang dengan menahan kartu penutup sampai 98,5 dtk
+  (`tpad=stop_mode=clone:stop_duration=6.42`, CRF 17). Audio pemilik tidak diubah: musiknya selesai di detik 89, jadi dua kalimat
+  terakhir tanpa musik. Tempo kalimat 1–8 ×1,03 (rubberband); versi VO saja memakai tempo asli (90,7 dtk).
+- Waktu mulai (video): 8,10 · 19,87 · 24,70 · 35,71 · 48,90 · 56,88 · 66,44 · 72,70 · 84,40 · 92,41 · 95,66 (akhir 97,1).
+  Yel-yel 79,0–84,2 tidak ditimpa; `release` kalimat 8 = 0,15 dtk agar awal yel-yel tidak teredam.
+- Hasil: −11,5 LUFS, puncak −1,0 dBFS; transkripsi penuh memuat semua kata. File `HUT-KRI-Alamang-644-v19.mp4` dan `-v19-VO-saja.mp3`.
+- Belum selaras gambar–kata: kalimat latihan jatuh di adegan bakti sosial (35,7–43,6) dan kalimat bakti sosial di adegan latihan
+  (58,5–67,4). Saran ke pemilik: tukar dua potongan itu (menunggu keputusan).

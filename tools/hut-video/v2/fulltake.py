@@ -3,7 +3,7 @@
 pauses into s1..sN. Usage: HUT_WORK=<work dir> HUT_VOICE=Algenib python3 fulltake.py <out dir> <take numbers, e.g. 1,2,3> <vo2 keys...>
 Writes full-<n>.wav and s<k>-<n>.wav (24 kHz mono, TTS click/noise trailer removed). Existing takes are not re-recorded (quota).
 Always transcribe every piece afterwards: a take can sound fine and still say the ship's name wrong."""
-import base64, os, sys, time, wave
+import base64, os, re, sys, time, wave
 import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import vo2, say
@@ -37,8 +37,24 @@ for i in takes:
             if j - k >= 15: pauses.append((j - k, k, j))
             k = j
         else: k += 1
-    cuts = sorted(sorted(pauses, reverse=True)[:len(keys) - 1], key=lambda p: p[1])
-    bounds = [a] + [v for p in cuts for v in (p[1], p[2])] + [b]
+    # choose the sentence boundaries among all pauses so that every piece is close to its expected share of the speech
+    # (by vowel count), preferring longer pauses. The longest pauses alone are not enough for long sentences.
+    syl = [len(re.findall(r"[aeiou]", vo2.SEGS[k].lower())) for k in keys]
+    speech = (b - a) - sum(p[0] for p in pauses if p[0] >= 40)
+    exp = [speech * v / sum(syl) for v in syl]
+    ends = [(a, a, 0)] + [(st, en, ln) for ln, st, en in pauses] + [(b, b, 0)]     # (piece ends here, next piece starts here)
+    best = {(0, 0): (0.0, None)}
+    for m in range(len(keys)):
+        for (mm, q), (cost, _) in list(best.items()):
+            if mm != m: continue
+            for j in range(q + 1, len(ends)):
+                if (m == len(keys) - 1) != (j == len(ends) - 1): continue
+                c = cost + ((ends[j][0] - ends[q][1] - exp[m]) / exp[m]) ** 2 - 0.004 * min(ends[j][2], 100)
+                if (m + 1, j) not in best or c < best[(m + 1, j)][0]: best[(m + 1, j)] = (c, q)
+    j = len(ends) - 1; chain = [j]
+    for m in range(len(keys), 0, -1): j = best[(m, j)][1]; chain.append(j)
+    chain.reverse()
+    bounds = [v for m in range(len(keys)) for v in (ends[chain[m]][1], ends[chain[m + 1]][0])]
     for m in range(len(keys)):
         s, e = bounds[2 * m], bounds[2 * m + 1]
         save(f"{out}/s{m + 1}-{i}.wav", x[max(0, s - 4) * fr:(e + 14) * fr], sr)

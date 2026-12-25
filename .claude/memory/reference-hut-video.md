@@ -121,3 +121,9 @@ is the backup); middle = original music + crew chant only. Mix −14.0 LUFS, TP 
 - Sibilance: the opening take was ~5 dB hotter above 5 kHz than the rest → `HUT_DEESS="-4,4,8"` in `build2.py` (off by default). The audio-model
   reviewer cannot reliably A/B sibilance (reasons flip with order); use the per-clip HF measurement.
 - The source video's own end card text ("TERIMA KASIH ATAS 13 TAHUN PENGABDIAN…") is clipped at the frame edges (baked in the source; not changed).
+- **v19 (25 Dec 2026):** owner sent their own new full script and asked for VO "dengan teks ini saja… jangan ada yang di potong" (this replaces
+  the v18 narration). It names the motto "Cepat, Serang, Berani", "Dirgahayu", "Jalesveva Jayamahe", and asked me to elaborate "alamang"
+  briefly. Text is longer than the 92 s cut: video extended to 98.5 s by holding the end card; their audio untouched. Offered to swap the
+  bakti sosial and latihan picture blocks so pictures match words — awaiting answer. Pipeline and take list: README "Versi 19".
+  TTS lesson: a comma right after "Alamang" (before the verb) stops it being read as "Alaluang/Alamak".
+
